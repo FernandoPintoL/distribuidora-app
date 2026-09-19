@@ -366,8 +366,20 @@ class ProformaService {
       } else {
         // 🔴 Manejo mejorado de errores de stock insuficiente
         String errorMessage = responseData['message'] as String? ?? 'Error al crear proforma';
+        Map<String, dynamic>? additionalData;
 
-        if (responseData['tipo_error'] == 'STOCK_INSUFICIENTE') {
+        debugPrint('📦 Response error detectado:');
+        debugPrint('  message: ${responseData['message']}');
+        debugPrint('  tipo_error: ${responseData['tipo_error']}');
+        debugPrint('  productos_sin_stock: ${responseData['productos_sin_stock']}');
+
+        // Verificar si hay productos_sin_stock en la respuesta
+        if (responseData['productos_sin_stock'] != null) {
+          additionalData = {
+            'productos_sin_stock': responseData['productos_sin_stock'],
+          };
+          debugPrint('✅ productos_sin_stock extraído: ${responseData['productos_sin_stock']}');
+        } else if (responseData['tipo_error'] == 'STOCK_INSUFICIENTE') {
           final detallesError = responseData['detalles_error'] as Map<String, dynamic>?;
           if (detallesError != null) {
             final producto = detallesError['producto'] as Map<String, dynamic>?;
@@ -378,10 +390,9 @@ class ProformaService {
               final disponible = stockInfo['disponible'] ?? 0;
               final solicitado = stockInfo['solicitado'] ?? 0;
 
-              errorMessage = '❌ Stock insuficiente para "$nombreProducto"\n'
+              errorMessage = 'Stock insuficiente para "$nombreProducto"\n'
                   'Disponible: $disponible unidades\n'
-                  'Solicitado: $solicitado unidades\n\n'
-                  '${responseData['sugerencia'] ?? 'Por favor, ajusta las cantidades.'}';
+                  'Solicitado: $solicitado unidades';
 
               debugPrint('⚠️  Error de stock: $errorMessage');
             }
@@ -392,24 +403,39 @@ class ProformaService {
           success: false,
           message: errorMessage,
           data: null,
+          additionalData: additionalData,
         );
       }
     } on DioException catch (e) {
       String errorMessage = _getErrorMessage(e);
       Map<String, dynamic>? additionalData;
 
-      if (e.response?.statusCode == 422 && e.response?.data is Map<String, dynamic>) {
-        final responseData = e.response!.data as Map<String, dynamic>;
+      debugPrint('DioException en crearProforma:');
+      debugPrint('  statusCode: ${e.response?.statusCode}');
+      debugPrint('  responseData type: ${e.response?.data.runtimeType}');
+      debugPrint('  responseData: ${e.response?.data}');
 
-        if (responseData['message'] != null) {
-          errorMessage = responseData['message'] as String;
-        }
+      if (e.response?.statusCode == 422) {
+        final responseData = e.response?.data;
 
-        if (responseData['productos_sin_stock'] != null) {
-          additionalData = {
-            'productos_sin_stock': responseData['productos_sin_stock'],
-          };
-          debugPrint('Stock insuficiente para: ${responseData['productos_sin_stock']}');
+        if (responseData is Map<String, dynamic>) {
+          debugPrint('Response parseado como Map correctamente');
+
+          if (responseData['message'] != null) {
+            errorMessage = responseData['message'] as String;
+          }
+
+          if (responseData['productos_sin_stock'] != null) {
+            additionalData = {
+              'productos_sin_stock': responseData['productos_sin_stock'],
+            };
+            debugPrint('✅ Stock insuficiente parseado: ${responseData['productos_sin_stock']}');
+          } else {
+            debugPrint('⚠️  productos_sin_stock no encontrado en response');
+            debugPrint('   Keys disponibles: ${responseData.keys.toList()}');
+          }
+        } else {
+          debugPrint('⚠️  Response no es Map, es: ${responseData.runtimeType}');
         }
       }
 
