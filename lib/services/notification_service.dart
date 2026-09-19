@@ -9,7 +9,7 @@ class NotificationService {
   /// Obtener todas las notificaciones no leídas
   Future<List<AppNotification>> getUnreadNotifications() async {
     try {
-      final response = await _apiService.get('/notificaciones/no-leidas');
+      final response = await _apiService.get('/mis-notificaciones/no-leidas');
 
       if (response.statusCode == 200 && response.data['success'] == true) {
         final List data = response.data['data'] as List;
@@ -43,7 +43,7 @@ class NotificationService {
   }) async {
     try {
       final response = await _apiService.get(
-        '/notificaciones/por-tipo/$type',
+        '/mis-notificaciones/por-tipo/$type',
         queryParameters: {'limit': limit},
       );
 
@@ -63,7 +63,7 @@ class NotificationService {
   Future<bool> markAsRead(int notificationId) async {
     try {
       final response = await _apiService.post(
-        '/notificaciones/$notificationId/marcar-leida',
+        '/mis-notificaciones/$notificationId/marcar-leida',
       );
 
       return response.statusCode == 200 && response.data['success'] == true;
@@ -77,7 +77,7 @@ class NotificationService {
   Future<bool> markAsUnread(int notificationId) async {
     try {
       final response = await _apiService.post(
-        '/notificaciones/$notificationId/marcar-no-leida',
+        '/mis-notificaciones/$notificationId/marcar-no-leida',
       );
 
       return response.statusCode == 200 && response.data['success'] == true;
@@ -91,7 +91,7 @@ class NotificationService {
   Future<bool> markAllAsRead() async {
     try {
       final response = await _apiService.post(
-        '/notificaciones/marcar-todas-leidas',
+        '/mis-notificaciones/marcar-todas-leidas',
       );
 
       return response.statusCode == 200 && response.data['success'] == true;
@@ -104,7 +104,7 @@ class NotificationService {
   /// Obtener estadísticas de notificaciones
   Future<NotificationStats?> getStats() async {
     try {
-      final response = await _apiService.get('/notificaciones/estadisticas');
+      final response = await _apiService.get('/mis-notificaciones/estadisticas');
 
       if (response.statusCode == 200 && response.data['success'] == true) {
         return NotificationStats.fromJson(response.data['data'] as Map<String, dynamic>);
@@ -121,7 +121,7 @@ class NotificationService {
   Future<AppNotification?> getNotification(int notificationId) async {
     try {
       final response = await _apiService.get(
-        '/notificaciones/$notificationId',
+        '/mis-notificaciones/$notificationId',
       );
 
       if (response.statusCode == 200 && response.data['success'] == true) {
@@ -139,7 +139,7 @@ class NotificationService {
   Future<bool> deleteNotification(int notificationId) async {
     try {
       final response = await _apiService.delete(
-        '/notificaciones/$notificationId',
+        '/mis-notificaciones/$notificationId',
       );
 
       return response.statusCode == 200 && response.data['success'] == true;
@@ -153,7 +153,7 @@ class NotificationService {
   Future<bool> deleteAllNotifications() async {
     try {
       final response = await _apiService.delete(
-        '/notificaciones/eliminar-todas',
+        '/mis-notificaciones/eliminar-todas',
       );
 
       return response.statusCode == 200 && response.data['success'] == true;
