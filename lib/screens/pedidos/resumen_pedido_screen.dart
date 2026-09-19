@@ -210,6 +210,23 @@ class _ResumenPedidoScreenState extends State<ResumenPedidoScreen> {
                 ),
               ),
               const SizedBox(height: 16),
+              Container(
+                padding: const EdgeInsets.all(12),
+                decoration: BoxDecoration(
+                  color: Colors.blue.shade50,
+                  border: Border.all(color: Colors.blue.shade200),
+                  borderRadius: BorderRadius.circular(8),
+                ),
+                child: Text(
+                  'Nota: Es posible que otro cliente o vendedor haya solicitado o generado una venta con estos productos antes que tú. Ajusta las cantidades según el stock disponible actual.',
+                  style: TextStyle(
+                    fontSize: 12,
+                    color: Colors.blue.shade900,
+                    height: 1.5,
+                  ),
+                ),
+              ),
+              const SizedBox(height: 16),
               if (productosSinStock.isNotEmpty)
                 ...productosSinStock.map((producto) {
                   final nombre = producto['producto'] ?? 'Producto desconocido';
