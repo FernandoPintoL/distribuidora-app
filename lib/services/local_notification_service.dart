@@ -21,9 +21,10 @@ class LocalNotificationService {
 
     _notificationsPlugin = FlutterLocalNotificationsPlugin();
 
-    // Configuración para Android
+    // ✅ SOLUCIÓN UNIVERSAL: Funciona en DEBUG y RELEASE
+    // Usa el logo customizado desde drawable
     const AndroidInitializationSettings androidSettings =
-        AndroidInitializationSettings('');
+        AndroidInitializationSettings('@drawable/ic_notification');
 
     // Configuración para iOS
     const DarwinInitializationSettings iOSSettings =
@@ -52,7 +53,9 @@ class LocalNotificationService {
     await _requestPermissions();
 
     _isInitialized = true;
-    // debugPrint('✅ LocalNotificationService inicializado');
+    debugPrint(
+      '✅ LocalNotificationService inicializado con ícono @mipmap/ic_launcher',
+    );
   }
 
   /// Crear canales de notificación para Android
@@ -90,7 +93,7 @@ class LocalNotificationService {
       'Proformas',
       description:
           'Notificaciones de proformas (aprobadas, rechazadas, convertidas)',
-      importance: Importance.max,  // ✅ Cambiar a max para heads-up
+      importance: Importance.max, // ✅ Cambiar a max para heads-up
       enableVibration: true,
       enableLights: true,
       playSound: true,
@@ -127,7 +130,7 @@ class LocalNotificationService {
           'notificaciones_recurrentes',
           'Notificaciones Recurrentes',
           description: 'Anuncios, promociones y ofertas',
-          importance: Importance.max,  // ✅ Cambiar a max para heads-up
+          importance: Importance.max, // ✅ Cambiar a max para heads-up
           enableVibration: true,
           enableLights: true,
           playSound: true,
@@ -1053,14 +1056,20 @@ class LocalNotificationService {
   }
 
   // Generar título e icono basado en tipo_confirmacion
-  Map<String, String> _generarTituloIconoConfirmacion(String? tipoConfirmacion) {
+  Map<String, String> _generarTituloIconoConfirmacion(
+    String? tipoConfirmacion,
+  ) {
     return {
-      'COMPLETA': {'titulo': '✅ Venta Entregada', 'icono': '✅'},
-      'RECHAZADO': {'titulo': '❌ Venta Rechazada', 'icono': '❌'},
-      'DEVOLUCION_PARCIAL': {'titulo': '⚠️ Devolución Parcial', 'icono': '⚠️'},
-      'CLIENTE_CERRADO': {'titulo': '🏪 Local Cerrado', 'icono': '🏪'},
-      'NO_CONTACTADO': {'titulo': '📞 No Contactado', 'icono': '📞'},
-    }[tipoConfirmacion ?? 'COMPLETA'] ?? {'titulo': 'ℹ️ Actualización de Entrega', 'icono': 'ℹ️'};
+          'COMPLETA': {'titulo': '✅ Venta Entregada', 'icono': '✅'},
+          'RECHAZADO': {'titulo': '❌ Venta Rechazada', 'icono': '❌'},
+          'DEVOLUCION_PARCIAL': {
+            'titulo': '⚠️ Devolución Parcial',
+            'icono': '⚠️',
+          },
+          'CLIENTE_CERRADO': {'titulo': '🏪 Local Cerrado', 'icono': '🏪'},
+          'NO_CONTACTADO': {'titulo': '📞 No Contactado', 'icono': '📞'},
+        }[tipoConfirmacion ?? 'COMPLETA'] ??
+        {'titulo': 'ℹ️ Actualización de Entrega', 'icono': 'ℹ️'};
   }
 
   /// ✅ NUEVO: Mostrar notificación cuando entrega está lista para entrega
@@ -1073,7 +1082,8 @@ class LocalNotificationService {
   }) async {
     final chofer = choferNombre ?? 'Chofer asignado';
     final vehiculo = vehiculoPlaca ?? 'Vehículo';
-    final body = '📤 $entregaNumero con $ventasCount ventas. Chofer: $chofer | Vehículo: $vehiculo';
+    final body =
+        '📤 $entregaNumero con $ventasCount ventas. Chofer: $chofer | Vehículo: $vehiculo';
 
     await _showNotification(
       id: entregaId,
@@ -1093,7 +1103,8 @@ class LocalNotificationService {
   }) async {
     final vehiculo = vehiculoPlaca ?? 'Vehículo';
     final chofer = choferNombre ?? 'Chofer';
-    final body = '📤 Tu pedido #$ventaNumero está en $vehiculo. Chofer: $chofer';
+    final body =
+        '📤 Tu pedido #$ventaNumero está en $vehiculo. Chofer: $chofer';
 
     await _showNotification(
       id: ventaNumero.hashCode,
@@ -1115,7 +1126,8 @@ class LocalNotificationService {
     final cliente = clienteNombre ?? 'Cliente';
     final chofer = choferNombre ?? 'Chofer';
     final tipo = tipoConfirmacion ?? 'COMPLETA';
-    final body = '✅ Venta #$ventaNumero de $cliente confirmada por $chofer - $tipo';
+    final body =
+        '✅ Venta #$ventaNumero de $cliente confirmada por $chofer - $tipo';
 
     await _showNotification(
       id: ventaNumero.hashCode,
@@ -1179,7 +1191,8 @@ class LocalNotificationService {
     final cliente = clienteNombre ?? 'Cliente';
     final chofer = choferNombre ?? 'Chofer';
     String titulo = '✅ Tu Venta Fue Confirmada';
-    String body = '✅ Tu venta #$ventaNumero a $cliente fue confirmada y entregada';
+    String body =
+        '✅ Tu venta #$ventaNumero a $cliente fue confirmada y entregada';
 
     // Ajustar mensaje según tipo de confirmación
     switch (tipoConfirmacion) {
@@ -1200,7 +1213,8 @@ class LocalNotificationService {
         body = '📞 Tu venta #$ventaNumero a $cliente - no contactado';
         break;
       default:
-        body = '✅ Tu venta #$ventaNumero a $cliente ha sido confirmada por $chofer';
+        body =
+            '✅ Tu venta #$ventaNumero a $cliente ha sido confirmada por $chofer';
     }
 
     await _showNotification(
@@ -1221,7 +1235,8 @@ class LocalNotificationService {
   }) async {
     final chofer = choferNombre ?? 'Chofer';
     final vehiculo = vehiculoPlaca ?? 'Vehículo';
-    final body = '🚚 Tu pedido #$ventaNumero está en $vehiculo. Chofer: $chofer';
+    final body =
+        '🚚 Tu pedido #$ventaNumero está en $vehiculo. Chofer: $chofer';
 
     await _showNotification(
       id: ventaNumero.hashCode,
@@ -1243,7 +1258,8 @@ class LocalNotificationService {
     final cliente = clienteNombre ?? 'Cliente';
     final chofer = choferNombre ?? 'Chofer';
     final vehiculo = vehiculoPlaca ?? 'Vehículo';
-    final body = '🚚 Tu venta #$ventaNumero a $cliente está en $vehiculo. Chofer: $chofer';
+    final body =
+        '🚚 Tu venta #$ventaNumero a $cliente está en $vehiculo. Chofer: $chofer';
 
     await _showNotification(
       id: ventaNumero.hashCode,
@@ -1262,7 +1278,8 @@ class LocalNotificationService {
     String? creadorNombre,
   }) async {
     final creator = creadorNombre ?? 'Sistema';
-    final body = '🎁 Se creó un préstamo a $clienteNombre con $cantidad artículos. Creador: $creator';
+    final body =
+        '🎁 Se creó un préstamo a $clienteNombre con $cantidad artículos. Creador: $creator';
 
     await _showNotification(
       id: prestamoId,
@@ -1281,7 +1298,8 @@ class LocalNotificationService {
     String? creadorNombre,
   }) async {
     final creator = creadorNombre ?? 'Sistema';
-    final body = '🎁 Se creó un préstamo para el evento $nombreEvento con $cantidad artículos. Creador: $creator';
+    final body =
+        '🎁 Se creó un préstamo para el evento $nombreEvento con $cantidad artículos. Creador: $creator';
 
     await _showNotification(
       id: prestamoId,
@@ -1302,7 +1320,8 @@ class LocalNotificationService {
   }) async {
     final cliente = clienteNombre ?? 'Cliente';
     final chofer = choferNombre ?? 'Chofer';
-    final body = '🔄 Devolución registrada: $prestamoNumero - $cliente ($totalDevuelto items). Chofer: $chofer';
+    final body =
+        '🔄 Devolución registrada: $prestamoNumero - $cliente ($totalDevuelto items). Chofer: $chofer';
 
     await _showNotification(
       id: devolucionId,

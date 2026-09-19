@@ -395,41 +395,32 @@ class ProformaService {
         );
       }
     } on DioException catch (e) {
-      // 🔴 Manejo mejorado de errores de stock durante la reserva
       String errorMessage = _getErrorMessage(e);
+      Map<String, dynamic>? additionalData;
 
       if (e.response?.statusCode == 422 && e.response?.data is Map<String, dynamic>) {
         final responseData = e.response!.data as Map<String, dynamic>;
 
-        // Si es error de stock insuficiente
-        if (responseData['tipo_error'] == 'STOCK_INSUFICIENTE') {
-          final detallesError = responseData['detalles_error'] as Map<String, dynamic>?;
-          if (detallesError != null) {
-            final producto = detallesError['producto'] as Map<String, dynamic>?;
-            final stockInfo = detallesError['stock_info'] as Map<String, dynamic>?;
+        if (responseData['message'] != null) {
+          errorMessage = responseData['message'] as String;
+        }
 
-            if (producto != null && stockInfo != null) {
-              final nombreProducto = producto['nombre'] ?? 'Producto';
-              final disponible = stockInfo['disponible'] ?? 0;
-              final solicitado = stockInfo['solicitado'] ?? 0;
-
-              errorMessage = '❌ Stock insuficiente para "$nombreProducto"\n'
-                  'Disponible: $disponible unidades\n'
-                  'Solicitado: $solicitado unidades\n\n'
-                  '${responseData['sugerencia'] ?? 'Por favor, ajusta las cantidades.'}';
-
-              debugPrint('⚠️  Error de stock: $errorMessage');
-            }
-          }
+        if (responseData['productos_sin_stock'] != null) {
+          additionalData = {
+            'productos_sin_stock': responseData['productos_sin_stock'],
+          };
+          debugPrint('Stock insuficiente para: ${responseData['productos_sin_stock']}');
         }
       }
 
-      debugPrint('❌ Error creando proforma: $errorMessage');
-      return ApiResponse<Pedido>(
+      debugPrint('Error creando proforma: $errorMessage');
+      final apiResponse = ApiResponse<Pedido>(
         success: false,
         message: errorMessage,
         data: null,
+        additionalData: additionalData,
       );
+      return apiResponse;
     } catch (e) {
       debugPrint('❌ Error inesperado al crear proforma: $e');
       return ApiResponse<Pedido>(

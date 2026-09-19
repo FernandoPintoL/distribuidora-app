@@ -171,6 +171,123 @@ class _ResumenPedidoScreenState extends State<ResumenPedidoScreen> {
     }
   }
 
+  void _mostrarDialogoStockInsuficiente(dynamic response) {
+    List<Map<String, dynamic>> productosSinStock = [];
+    if (response.additionalData != null) {
+      final additionalData = response.additionalData as Map<String, dynamic>;
+      if (additionalData['productos_sin_stock'] != null) {
+        productosSinStock = List<Map<String, dynamic>>.from(
+          additionalData['productos_sin_stock'] ?? [],
+        );
+      }
+    }
+
+    showDialog(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: const Text('Stock Insuficiente'),
+        content: SingleChildScrollView(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(
+                response.message,
+                style: const TextStyle(
+                  fontSize: 14,
+                  fontWeight: FontWeight.w500,
+                ),
+              ),
+              const SizedBox(height: 16),
+              if (productosSinStock.isNotEmpty)
+                ...productosSinStock.map((producto) {
+                  final nombre = producto['producto'] ?? 'Producto desconocido';
+                  final requerido = producto['requerido'] ?? 0;
+                  final disponible =
+                      double.tryParse(producto['disponible'].toString()) ?? 0;
+                  final faltante = producto['faltante'] ?? 0;
+
+                  return Padding(
+                    padding: const EdgeInsets.only(bottom: 12),
+                    child: Container(
+                      padding: const EdgeInsets.all(12),
+                      decoration: BoxDecoration(
+                        color: Colors.red.shade50,
+                        border: Border.all(color: Colors.red.shade200),
+                        borderRadius: BorderRadius.circular(8),
+                      ),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            nombre,
+                            style: const TextStyle(
+                              fontWeight: FontWeight.bold,
+                              fontSize: 13,
+                            ),
+                          ),
+                          const SizedBox(height: 8),
+                          Row(
+                            mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                            children: [
+                              Text(
+                                'Disponible: ${disponible.toStringAsFixed(0)} un.',
+                                style: TextStyle(
+                                  fontSize: 12,
+                                  color: Colors.grey.shade700,
+                                ),
+                              ),
+                              Text(
+                                'Requerido: ${requerido.toStringAsFixed(0)} un.',
+                                style: TextStyle(
+                                  fontSize: 12,
+                                  color: Colors.grey.shade700,
+                                ),
+                              ),
+                            ],
+                          ),
+                          const SizedBox(height: 6),
+                          Container(
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 8,
+                              vertical: 4,
+                            ),
+                            decoration: BoxDecoration(
+                              color: Colors.red.shade200,
+                              borderRadius: BorderRadius.circular(4),
+                            ),
+                            child: Text(
+                              'Faltante: ${faltante.toStringAsFixed(0)} un.',
+                              style: const TextStyle(
+                                fontSize: 12,
+                                fontWeight: FontWeight.bold,
+                                color: Colors.red,
+                              ),
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  );
+                }).toList()
+              else
+                const Text(
+                  'No se pudieron cargar los detalles del stock.',
+                  style: TextStyle(fontSize: 12, color: Colors.grey),
+                ),
+            ],
+          ),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(context),
+            child: const Text('Ajustar cantidad'),
+          ),
+        ],
+      ),
+    );
+  }
+
   Future<void> _confirmarPedido() async {
     final carritoProvider = context.read<CarritoProvider>();
     final authProvider = Provider.of<AuthProvider>(context, listen: false);
@@ -315,19 +432,7 @@ class _ResumenPedidoScreenState extends State<ResumenPedidoScreen> {
         } else {
           if (mounted) {
             if (response.message.contains('Stock insuficiente')) {
-              showDialog(
-                context: context,
-                builder: (context) => AlertDialog(
-                  title: const Text('âŒ Stock Insuficiente'),
-                  content: Text(response.message),
-                  actions: [
-                    TextButton(
-                      onPressed: () => Navigator.pop(context),
-                      child: const Text('Ajustar cantidad'),
-                    ),
-                  ],
-                ),
-              );
+              _mostrarDialogoStockInsuficiente(response);
             } else {
               ScaffoldMessenger.of(context).showSnackBar(
                 SnackBar(
