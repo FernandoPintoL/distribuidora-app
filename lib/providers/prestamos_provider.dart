@@ -297,8 +297,12 @@ class PrestamosProvider extends ChangeNotifier {
 
         return true;
       } else {
-        _error = 'Error creando préstamo: ${response.statusCode}';
-        debugPrint('❌ Error status: ${response.statusCode}');
+        // ✅ Extraer mensaje de error del backend
+        final mensaje = response.data is Map
+            ? response.data['message'] ?? 'Error creando préstamo'
+            : 'Error creando préstamo';
+        _error = mensaje;
+        debugPrint('❌ Error status: ${response.statusCode}, mensaje: $mensaje');
         notifyListeners();
         return false;
       }
@@ -329,8 +333,12 @@ class PrestamosProvider extends ChangeNotifier {
 
         return true;
       } else {
-        _error = 'Error creando préstamo: ${response.statusCode}';
-        debugPrint('❌ Error status: ${response.statusCode}');
+        // ✅ Extraer mensaje de error del backend
+        final mensaje = response.data is Map
+            ? response.data['message'] ?? 'Error creando préstamo'
+            : 'Error creando préstamo';
+        _error = mensaje;
+        debugPrint('❌ Error status: ${response.statusCode}, mensaje: $mensaje');
         notifyListeners();
         return false;
       }
@@ -361,8 +369,12 @@ class PrestamosProvider extends ChangeNotifier {
 
         return true;
       } else {
-        _error = 'Error creando préstamo: ${response.statusCode}';
-        debugPrint('❌ Error status: ${response.statusCode}');
+        // ✅ Extraer mensaje de error del backend
+        final mensaje = response.data is Map
+            ? response.data['message'] ?? 'Error creando préstamo'
+            : 'Error creando préstamo';
+        _error = mensaje;
+        debugPrint('❌ Error status: ${response.statusCode}, mensaje: $mensaje');
         notifyListeners();
         return false;
       }
