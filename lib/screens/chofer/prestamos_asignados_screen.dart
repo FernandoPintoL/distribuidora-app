@@ -98,13 +98,18 @@ class _PrestamosAsignadosScreenState extends State<PrestamosAsignadosScreen>
 
                   if (resultado == true && mounted) {
                     _cargarPrestamos();
-                    ScaffoldMessenger.of(context).showSnackBar(
-                      const SnackBar(
-                        content:
-                            Text('✅ Préstamo a cliente creado exitosamente'),
-                        backgroundColor: Colors.green,
-                      ),
-                    );
+                    // ✅ Mostrar SnackBar de forma segura después de que el frame se estabilice
+                    Future.microtask(() {
+                      if (mounted) {
+                        ScaffoldMessenger.of(context).showSnackBar(
+                          const SnackBar(
+                            content:
+                                Text('✅ Préstamo a cliente creado exitosamente'),
+                            backgroundColor: Colors.green,
+                          ),
+                        );
+                      }
+                    });
                   }
                 },
               ),
@@ -123,13 +128,18 @@ class _PrestamosAsignadosScreenState extends State<PrestamosAsignadosScreen>
 
                   if (resultado == true && mounted) {
                     _cargarPrestamos();
-                    ScaffoldMessenger.of(context).showSnackBar(
-                      const SnackBar(
-                        content:
-                            Text('✅ Préstamo a evento creado exitosamente'),
-                        backgroundColor: Colors.green,
-                      ),
-                    );
+                    // ✅ Mostrar SnackBar de forma segura después de que el frame se estabilice
+                    Future.microtask(() {
+                      if (mounted) {
+                        ScaffoldMessenger.of(context).showSnackBar(
+                          const SnackBar(
+                            content:
+                                Text('✅ Préstamo a evento creado exitosamente'),
+                            backgroundColor: Colors.green,
+                          ),
+                        );
+                      }
+                    });
                   }
                 },
               ),
