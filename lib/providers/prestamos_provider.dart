@@ -386,6 +386,105 @@ class PrestamosProvider extends ChangeNotifier {
     }
   }
 
+  /// Anular préstamo a cliente
+  Future<bool> anularPrestamoCliente(int prestamoId, {String? razonAnulacion}) async {
+    try {
+      debugPrint('📤 Anulando préstamo a cliente: $prestamoId');
+
+      final response = await _apiService.post(
+        '/prestamos-cliente/$prestamoId/anular',
+        data: {
+          'razon_anulacion': razonAnulacion,
+        },
+      );
+
+      if (response.statusCode == 200) {
+        _prestamosClientes.removeWhere((p) => p.id == prestamoId);
+        notifyListeners();
+        return true;
+      } else {
+        final mensaje = response.data is Map
+            ? response.data['message'] ?? 'Error anulando préstamo'
+            : 'Error anulando préstamo';
+        _error = mensaje;
+        debugPrint('❌ Error: $mensaje');
+        notifyListeners();
+        return false;
+      }
+    } catch (e) {
+      _error = 'Error: $e';
+      debugPrint('❌ Exception: $e');
+      notifyListeners();
+      return false;
+    }
+  }
+
+  /// Anular préstamo a evento
+  Future<bool> anularPrestamoEvento(int prestamoId, {String? razonAnulacion}) async {
+    try {
+      debugPrint('📤 Anulando préstamo a evento: $prestamoId');
+
+      final response = await _apiService.post(
+        '/prestamos-evento/$prestamoId/anular',
+        data: {
+          'razon_anulacion': razonAnulacion,
+        },
+      );
+
+      if (response.statusCode == 200) {
+        _prestamosEventos.removeWhere((p) => p.id == prestamoId);
+        notifyListeners();
+        return true;
+      } else {
+        final mensaje = response.data is Map
+            ? response.data['message'] ?? 'Error anulando préstamo'
+            : 'Error anulando préstamo';
+        _error = mensaje;
+        debugPrint('❌ Error: $mensaje');
+        notifyListeners();
+        return false;
+      }
+    } catch (e) {
+      _error = 'Error: $e';
+      debugPrint('❌ Exception: $e');
+      notifyListeners();
+      return false;
+    }
+  }
+
+  /// Anular préstamo a proveedor
+  Future<bool> anularPrestamoProveedor(int prestamoId, {String? razonAnulacion}) async {
+    try {
+      debugPrint('📤 Anulando préstamo a proveedor: $prestamoId');
+
+      final response = await _apiService.post(
+        '/prestamos-proveedor/$prestamoId/anular',
+        data: {
+          'razon_anulacion': razonAnulacion,
+        },
+      );
+
+      if (response.statusCode == 200) {
+        _prestamosProveedores.removeWhere((p) => p.id == prestamoId);
+        notifyListeners();
+        return true;
+      } else {
+        final mensaje = response.data is Map
+            ? response.data['message'] ?? 'Error anulando préstamo'
+            : 'Error anulando préstamo';
+        _error = mensaje;
+        debugPrint('❌ Error: $mensaje');
+        notifyListeners();
+        return false;
+      }
+    } catch (e) {
+      _error = 'Error: $e';
+      debugPrint('❌ Exception: $e');
+      notifyListeners();
+      return false;
+    }
+  }
+
   /// Limpiar errores
   void limpiarError() {
     _error = null;

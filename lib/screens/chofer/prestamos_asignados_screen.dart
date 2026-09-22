@@ -430,12 +430,143 @@ class _PrestamosAsignadosScreenState extends State<PrestamosAsignadosScreen>
                 ),
               ),
               const SizedBox(width: 8),
-              const Icon(Icons.arrow_forward_ios, size: 16),
+              PopupMenuButton(
+                itemBuilder: (context) => [
+                  PopupMenuItem(
+                    child: const Row(
+                      children: [
+                        Icon(Icons.cancel, color: Colors.red, size: 20),
+                        SizedBox(width: 8),
+                        Text('Anular', style: TextStyle(color: Colors.red)),
+                      ],
+                    ),
+                    onTap: () {
+                      Future.delayed(const Duration(milliseconds: 100), () {
+                        _mostrarDialogoAnular(context, prestamo, tipo);
+                      });
+                    },
+                  ),
+                ],
+                child: const Icon(Icons.more_vert, size: 20),
+              ),
             ],
           ),
         ),
       ),
     );
+  }
+
+  /// Mostrar diálogo para confirmar anulación
+  void _mostrarDialogoAnular(BuildContext context, dynamic prestamo, String tipo) {
+    final razonController = TextEditingController();
+
+    showDialog(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: const Text('Anular Préstamo'),
+        content: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            const Text('¿Está seguro de que desea anular este préstamo?'),
+            const SizedBox(height: 16),
+            TextField(
+              controller: razonController,
+              maxLines: 3,
+              decoration: InputDecoration(
+                hintText: 'Razón de anulación (opcional)',
+                border: OutlineInputBorder(
+                  borderRadius: BorderRadius.circular(8),
+                ),
+                fillColor: Colors.grey.shade100,
+                filled: true,
+              ),
+            ),
+          ],
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(context),
+            child: const Text('Cancelar'),
+          ),
+          FilledButton.tonal(
+            onPressed: () async {
+              Navigator.pop(context);
+              await _anularPrestamo(prestamo, tipo, razonController.text);
+            },
+            style: FilledButton.styleFrom(
+              backgroundColor: Colors.red,
+              foregroundColor: Colors.white,
+            ),
+            child: const Text('Anular Préstamo'),
+          ),
+        ],
+      ),
+    );
+  }
+
+  /// Anular préstamo
+  Future<void> _anularPrestamo(
+    dynamic prestamo,
+    String tipo,
+    String razon,
+  ) async {
+    try {
+      final prestamosProvider = context.read<PrestamosProvider>();
+      final prestamoId = prestamo.id;
+
+      bool resultado = false;
+
+      switch (tipo) {
+        case 'cliente':
+          resultado = await prestamosProvider.anularPrestamoCliente(
+            prestamoId,
+            razonAnulacion: razon.isNotEmpty ? razon : null,
+          );
+          break;
+        case 'evento':
+          resultado = await prestamosProvider.anularPrestamoEvento(
+            prestamoId,
+            razonAnulacion: razon.isNotEmpty ? razon : null,
+          );
+          break;
+        case 'proveedor':
+          resultado = await prestamosProvider.anularPrestamoProveedor(
+            prestamoId,
+            razonAnulacion: razon.isNotEmpty ? razon : null,
+          );
+          break;
+      }
+
+      if (mounted) {
+        if (resultado) {
+          ScaffoldMessenger.of(context).showSnackBar(
+            const SnackBar(
+              content: Text('✅ Préstamo anulado exitosamente'),
+              backgroundColor: Colors.green,
+            ),
+          );
+          _cargarPrestamos();
+        } else {
+          final error = prestamosProvider.error ?? 'Error anulando préstamo';
+          ScaffoldMessenger.of(context).showSnackBar(
+            SnackBar(
+              content: Text('❌ $error'),
+              backgroundColor: Colors.red,
+            ),
+          );
+        }
+      }
+    } catch (e) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text('❌ Error: $e'),
+            backgroundColor: Colors.red,
+          ),
+        );
+      }
+    }
   }
 
   IconData _getIconForType(String tipo) {
