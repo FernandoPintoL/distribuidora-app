@@ -159,6 +159,18 @@ class LocalNotificationService {
           playSound: true,
         );
 
+    // ✅ NUEVO: Canal para notificaciones de stock disponible
+    const AndroidNotificationChannel stockDisponibleChannel =
+        AndroidNotificationChannel(
+          'stock_disponible',
+          'Stock Disponible',
+          description: 'Notificaciones de nuevo stock disponible',
+          importance: Importance.max,
+          enableVibration: true,
+          enableLights: true,
+          playSound: true,
+        );
+
     await _notificationsPlugin
         .resolvePlatformSpecificImplementation<
           AndroidFlutterLocalNotificationsPlugin
@@ -212,6 +224,12 @@ class LocalNotificationService {
           AndroidFlutterLocalNotificationsPlugin
         >()
         ?.createNotificationChannel(devolucionesChannel);
+
+    await _notificationsPlugin
+        .resolvePlatformSpecificImplementation<
+          AndroidFlutterLocalNotificationsPlugin
+        >()
+        ?.createNotificationChannel(stockDisponibleChannel);
   }
 
   /// Solicitar permisos en iOS y Android 13+
@@ -1290,6 +1308,28 @@ class LocalNotificationService {
     );
   }
 
+  /// ✅ NUEVO: Mostrar notificación cuando se anula un préstamo a cliente
+  Future<void> showPrestamoClienteAnuladoNotification({
+    required int prestamoId,
+    required String clienteNombre,
+    required int cantidad,
+    String? razonAnulacion,
+    String? anuladorNombre,
+  }) async {
+    final anulador = anuladorNombre ?? 'Sistema';
+    final razon = razonAnulacion != null ? '\nRazón: $razonAnulacion' : '';
+    final body =
+        '❌ Se anuló el préstamo a $clienteNombre ($cantidad artículos). Anulado por: $anulador$razon';
+
+    await _showNotification(
+      id: prestamoId,
+      title: '❌ Préstamo Anulado',
+      body: body,
+      channelId: 'prestamos',
+      payload: 'prestamo_anulado_$prestamoId',
+    );
+  }
+
   /// ✅ NUEVO: Mostrar notificación cuando se crea un préstamo a evento
   Future<void> showPrestamoEventoCreatedNotification({
     required int prestamoId,
@@ -1307,6 +1347,50 @@ class LocalNotificationService {
       body: body,
       channelId: 'prestamos',
       payload: 'prestamo_evento_$prestamoId',
+    );
+  }
+
+  /// ✅ NUEVO: Mostrar notificación cuando se anula un préstamo a evento
+  Future<void> showPrestamoEventoAnuladoNotification({
+    required int prestamoId,
+    required String nombreEvento,
+    required int cantidad,
+    String? razonAnulacion,
+    String? anuladorNombre,
+  }) async {
+    final anulador = anuladorNombre ?? 'Sistema';
+    final razon = razonAnulacion != null ? '\nRazón: $razonAnulacion' : '';
+    final body =
+        '❌ Se anuló el préstamo al evento $nombreEvento ($cantidad artículos). Anulado por: $anulador$razon';
+
+    await _showNotification(
+      id: prestamoId,
+      title: '❌ Préstamo a Evento Anulado',
+      body: body,
+      channelId: 'prestamos',
+      payload: 'prestamo_evento_anulado_$prestamoId',
+    );
+  }
+
+  /// ✅ NUEVO: Mostrar notificación cuando se anula un préstamo a proveedor
+  Future<void> showPrestamoProveedorAnuladoNotification({
+    required int prestamoId,
+    required String proveedorNombre,
+    required int cantidad,
+    String? razonAnulacion,
+    String? anuladorNombre,
+  }) async {
+    final anulador = anuladorNombre ?? 'Sistema';
+    final razon = razonAnulacion != null ? '\nRazón: $razonAnulacion' : '';
+    final body =
+        '❌ Se anuló el préstamo al proveedor $proveedorNombre ($cantidad artículos). Anulado por: $anulador$razon';
+
+    await _showNotification(
+      id: prestamoId,
+      title: '❌ Préstamo a Proveedor Anulado',
+      body: body,
+      channelId: 'prestamos',
+      payload: 'prestamo_proveedor_anulado_$prestamoId',
     );
   }
 
@@ -1329,6 +1413,45 @@ class LocalNotificationService {
       body: body,
       channelId: 'devoluciones',
       payload: 'devolucion_$devolucionId',
+    );
+  }
+
+  /// ✅ NUEVO: Mostrar notificación cuando se anula una devolución de cliente
+  Future<void> showDevolucionAnuladaNotification({
+    required int devolucionId,
+    required String prestamoNumero,
+    String? clienteNombre,
+    int? cantidadDevuelto,
+    String? razonAnulacion,
+    String? anuladoPor,
+  }) async {
+    final cliente = clienteNombre ?? 'Cliente';
+    final anulador = anuladoPor ?? 'Sistema';
+    final razon = razonAnulacion != null ? '\nRazón: $razonAnulacion' : '';
+    final body =
+        '⚠️ Se anuló devolución: $prestamoNumero - $cliente ($cantidadDevuelto items). Anulado por: $anulador$razon';
+
+    await _showNotification(
+      id: devolucionId,
+      title: '⚠️ Devolución Anulada',
+      body: body,
+      channelId: 'devoluciones',
+      payload: 'devolucion_anulada_$devolucionId',
+    );
+  }
+
+  /// ✅ NUEVO: Mostrar notificación de stock disponible
+  Future<void> showStockDisponibleNotification({
+    required String titulo,
+    required String body,
+    required String compraNumero,
+  }) async {
+    await _showNotification(
+      id: compraNumero.hashCode,
+      title: titulo,
+      body: body,
+      channelId: 'stock_disponible',
+      payload: 'stock_$compraNumero',
     );
   }
 }

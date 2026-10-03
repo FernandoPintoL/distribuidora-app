@@ -163,6 +163,9 @@ void main() async {
           ChangeNotifierProvider(
             create: (_) => CuentaPorCobrarDetalleProvider(),
           ), // ✅ NUEVO: Provider de detalle de cuenta
+          ChangeNotifierProvider(
+            create: (_) => StockNotificationProvider(),
+          ), // ✅ NUEVO: Provider de notificaciones de stock
           ChangeNotifierProvider(create: (_) => TrackingProvider()),
           ChangeNotifierProvider(create: (_) => EntregaProvider()),
           ChangeNotifierProvider(create: (_) => EntregaEstadosProvider()),

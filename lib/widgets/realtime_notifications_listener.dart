@@ -39,6 +39,7 @@ class _RealtimeNotificationsListenerState
   _notificacionRecurrenteSubscription; // ✅ NUEVA FASE 3 para notificaciones recurrentes
   StreamSubscription? _prestamoSubscription; // ✅ NUEVO para préstamos
   StreamSubscription? _devolucionSubscription; // ✅ NUEVO para devoluciones
+  StreamSubscription? _stockDisponibleSubscription; // ✅ NUEVO para stock disponible
   StreamSubscription?
   _connectionSubscription; // ✅ NUEVO para monitorear estado de conexión
   Timer? _connectionWatchdog; // ✅ NUEVO para verificar conexión periódicamente
@@ -113,6 +114,7 @@ class _RealtimeNotificationsListenerState
         ?.cancel(); // ✅ Cancelar suscripción de notificaciones recurrentes
     _prestamoSubscription?.cancel(); // ✅ Cancelar suscripción de préstamos
     _devolucionSubscription?.cancel(); // ✅ Cancelar suscripción de devoluciones
+    _stockDisponibleSubscription?.cancel(); // ✅ Cancelar suscripción de stock disponible
     _connectionSubscription
         ?.cancel(); // ✅ Cancelar suscripción de estado de conexión
     _connectionWatchdog?.cancel(); // ✅ Cancelar watchdog de conexión
@@ -340,10 +342,25 @@ class _RealtimeNotificationsListenerState
           debugPrint('🎁 Préstamo a cliente creado - Mostrando notificación');
           _mostrarNotificacionPrestamoClienteCreado(data);
           break;
+        case 'cliente_anulado':
+          // ✅ NUEVO: Mostrar notificación cuando se anula un préstamo a cliente
+          debugPrint('❌ Préstamo a cliente anulado - Mostrando notificación');
+          _mostrarNotificacionPrestamoClienteAnulado(data);
+          break;
         case 'evento_creado':
           // ✅ Mostrar notificación cuando se crea un préstamo a evento
           debugPrint('🎁 Préstamo a evento creado - Mostrando notificación');
           _mostrarNotificacionPrestamoEventoCreado(data);
+          break;
+        case 'evento_anulado':
+          // ✅ NUEVO: Mostrar notificación cuando se anula un préstamo a evento
+          debugPrint('❌ Préstamo a evento anulado - Mostrando notificación');
+          _mostrarNotificacionPrestamoEventoAnulado(data);
+          break;
+        case 'proveedor_anulado':
+          // ✅ NUEVO: Mostrar notificación cuando se anula un préstamo a proveedor
+          debugPrint('❌ Préstamo a proveedor anulado - Mostrando notificación');
+          _mostrarNotificacionPrestamoProveedorAnulado(data);
           break;
       }
     });
@@ -363,7 +380,49 @@ class _RealtimeNotificationsListenerState
           );
           _mostrarNotificacionDevolucionRegistrada(data);
           break;
+        case 'cliente_registrada':
+          // ✅ NUEVO: Mostrar notificación cuando se registra una devolución a cliente (desde WebSocket)
+          debugPrint(
+            '🔄 Devolución de cliente registrada - Mostrando notificación',
+          );
+          _mostrarNotificacionDevolucionClienteRegistrada(data);
+          break;
+        case 'cliente_anulada':
+          // ✅ NUEVO: Mostrar notificación cuando se anula una devolución a cliente
+          debugPrint(
+            '⚠️ Devolución de cliente anulada - Mostrando notificación',
+          );
+          _mostrarNotificacionDevolucionClienteAnulada(data);
+          break;
         case 'evento_registrada':
+          // ✅ NUEVO: Mostrar notificación cuando se registra una devolución a evento (desde WebSocket)
+          debugPrint(
+            '🔄 Devolución de evento registrada - Mostrando notificación',
+          );
+          _mostrarNotificacionDevolucionEventoRegistrada(data);
+          break;
+        case 'evento_anulada':
+          // ✅ NUEVO: Mostrar notificación cuando se anula una devolución a evento
+          debugPrint(
+            '⚠️ Devolución de evento anulada - Mostrando notificación',
+          );
+          _mostrarNotificacionDevolucionEventoAnulada(data);
+          break;
+        case 'proveedor_registrada':
+          // ✅ NUEVO: Mostrar notificación cuando se registra una devolución a proveedor (desde WebSocket)
+          debugPrint(
+            '🔄 Devolución de proveedor registrada - Mostrando notificación',
+          );
+          _mostrarNotificacionDevolucionProveedorRegistrada(data);
+          break;
+        case 'proveedor_anulada':
+          // ✅ NUEVO: Mostrar notificación cuando se anula una devolución a proveedor
+          debugPrint(
+            '⚠️ Devolución de proveedor anulada - Mostrando notificación',
+          );
+          _mostrarNotificacionDevolucionProveedorAnulada(data);
+          break;
+        case 'evento_registrada_old':
           // ✅ Mostrar notificación cuando se registra una devolución a evento
           debugPrint(
             '🔄 Devolución de evento registrada - Mostrando notificación',
@@ -376,6 +435,22 @@ class _RealtimeNotificationsListenerState
             '🔄 Devolución de proveedor registrada - Mostrando notificación',
           );
           _mostrarNotificacionDevolucionRegistrada(data);
+          break;
+      }
+    });
+
+    // ✅ NUEVO: Escuchar eventos de stock disponible
+    _stockDisponibleSubscription = _webSocketService.stockDisponibleStream.listen((
+      event,
+    ) {
+      final type = event['type'] as String;
+      final data = event['data'] as Map<String, dynamic>;
+
+      switch (type) {
+        case 'disponible':
+          // ✅ Mostrar notificación cuando hay nuevo stock disponible
+          debugPrint('📦 Stock disponible - Mostrando notificación');
+          _mostrarNotificacionStockDisponible(data);
           break;
       }
     });
@@ -1465,6 +1540,80 @@ class _RealtimeNotificationsListenerState
     context.read<NotificationProvider>().loadStats();
   }
 
+  /// ✅ NUEVO: Mostrar notificación cuando se anula un préstamo a cliente
+  void _mostrarNotificacionPrestamoClienteAnulado(Map<String, dynamic> data) {
+    final prestamoId = data['id'] as int?;
+    final clienteNombre =
+        data['cliente_nombre'] as String? ??
+        data['cliente']?['nombre'] as String?;
+    final cantidad = data['cantidad'] as int?;
+    final razonAnulacion = data['razon_anulacion'] as String?;
+    final anuladorNombre = data['anulador_nombre'] as String?;
+
+    if (!mounted) return;
+
+    if (prestamoId != null && clienteNombre != null) {
+      _notificationService.showPrestamoClienteAnuladoNotification(
+        prestamoId: prestamoId,
+        clienteNombre: clienteNombre,
+        cantidad: cantidad ?? 0,
+        razonAnulacion: razonAnulacion,
+        anuladorNombre: anuladorNombre,
+      );
+    }
+
+    // ✅ Recargar estadísticas
+    context.read<NotificationProvider>().loadStats();
+  }
+
+  /// ✅ NUEVO: Mostrar notificación cuando se anula un préstamo a evento
+  void _mostrarNotificacionPrestamoEventoAnulado(Map<String, dynamic> data) {
+    final prestamoId = data['id'] as int?;
+    final nombreEvento = data['nombre_evento'] as String?;
+    final cantidad = data['cantidad'] as int?;
+    final razonAnulacion = data['razon_anulacion'] as String?;
+    final anuladorNombre = data['anulador_nombre'] as String?;
+
+    if (!mounted) return;
+
+    if (prestamoId != null && nombreEvento != null) {
+      _notificationService.showPrestamoEventoAnuladoNotification(
+        prestamoId: prestamoId,
+        nombreEvento: nombreEvento,
+        cantidad: cantidad ?? 0,
+        razonAnulacion: razonAnulacion,
+        anuladorNombre: anuladorNombre,
+      );
+    }
+
+    // ✅ Recargar estadísticas
+    context.read<NotificationProvider>().loadStats();
+  }
+
+  /// ✅ NUEVO: Mostrar notificación cuando se anula un préstamo a proveedor
+  void _mostrarNotificacionPrestamoProveedorAnulado(Map<String, dynamic> data) {
+    final prestamoId = data['id'] as int?;
+    final proveedorNombre = data['proveedor_nombre'] as String?;
+    final cantidad = data['cantidad'] as int?;
+    final razonAnulacion = data['razon_anulacion'] as String?;
+    final anuladorNombre = data['anulador_nombre'] as String?;
+
+    if (!mounted) return;
+
+    if (prestamoId != null && proveedorNombre != null) {
+      _notificationService.showPrestamoProveedorAnuladoNotification(
+        prestamoId: prestamoId,
+        proveedorNombre: proveedorNombre,
+        cantidad: cantidad ?? 0,
+        razonAnulacion: razonAnulacion,
+        anuladorNombre: anuladorNombre,
+      );
+    }
+
+    // ✅ Recargar estadísticas
+    context.read<NotificationProvider>().loadStats();
+  }
+
   /// ✅ NUEVO: Mostrar notificación cuando se crea un préstamo a evento
   void _mostrarNotificacionPrestamoEventoCreado(Map<String, dynamic> data) {
     final prestamoId = data['id'] as int?;
@@ -1552,6 +1701,205 @@ class _RealtimeNotificationsListenerState
 
     // ✅ Recargar estadísticas
     context.read<NotificationProvider>().loadStats();
+  }
+
+  /// ✅ NUEVO: Mostrar notificación cuando se registra una devolución de cliente (desde WebSocket)
+  void _mostrarNotificacionDevolucionClienteRegistrada(Map<String, dynamic> data) {
+    final devolucionId = data['id'] as int?;
+    final prestamoId = data['prestamo_id'] as int?;
+    final clienteNombre = data['cliente_nombre'] as String?;
+    final cantidadDevuelto = data['cantidad_devuelto'] as int?;
+    final registradoPor = data['registrado_por'] as String?;
+
+    if (!mounted) return;
+
+    if (devolucionId != null && prestamoId != null) {
+      _notificationService.showDevolucionRegistradaNotification(
+        devolucionId: devolucionId,
+        prestamoNumero: 'Folio #$prestamoId',
+        clienteNombre: clienteNombre,
+        choferNombre: registradoPor,
+        totalDevuelto: cantidadDevuelto ?? 0,
+      );
+    }
+
+    // ✅ Recargar estadísticas
+    context.read<NotificationProvider>().loadStats();
+  }
+
+  /// ✅ NUEVO: Mostrar notificación cuando se anula una devolución de cliente
+  void _mostrarNotificacionDevolucionClienteAnulada(Map<String, dynamic> data) {
+    final devolucionId = data['id'] as int?;
+    final prestamoId = data['prestamo_id'] as int?;
+    final clienteNombre = data['cliente_nombre'] as String?;
+    final cantidadDevuelto = data['cantidad_devuelto'] as int?;
+    final razonAnulacion = data['razon_anulacion'] as String?;
+    final anuladoPor = data['anulado_por'] as String?;
+
+    if (!mounted) return;
+
+    if (devolucionId != null && prestamoId != null) {
+      _notificationService.showDevolucionAnuladaNotification(
+        devolucionId: devolucionId,
+        prestamoNumero: 'Folio #$prestamoId',
+        clienteNombre: clienteNombre,
+        cantidadDevuelto: cantidadDevuelto ?? 0,
+        razonAnulacion: razonAnulacion,
+        anuladoPor: anuladoPor,
+      );
+    }
+
+    // ✅ Recargar estadísticas
+    context.read<NotificationProvider>().loadStats();
+  }
+
+  /// ✅ NUEVO: Mostrar notificación cuando se registra una devolución de evento (desde WebSocket)
+  void _mostrarNotificacionDevolucionEventoRegistrada(Map<String, dynamic> data) {
+    final devolucionId = data['id'] as int?;
+    final prestamoId = data['prestamo_id'] as int?;
+    final nombreEvento = data['nombre_evento'] as String?;
+    final cantidadDevuelto = data['cantidad_devuelto'] as int?;
+    final registradoPor = data['registrado_por'] as String?;
+
+    if (!mounted) return;
+
+    if (devolucionId != null && prestamoId != null) {
+      _notificationService.showDevolucionRegistradaNotification(
+        devolucionId: devolucionId,
+        prestamoNumero: 'Folio #$prestamoId',
+        clienteNombre: nombreEvento,
+        choferNombre: registradoPor,
+        totalDevuelto: cantidadDevuelto ?? 0,
+      );
+    }
+
+    // ✅ Recargar estadísticas
+    context.read<NotificationProvider>().loadStats();
+  }
+
+  /// ✅ NUEVO: Mostrar notificación cuando se anula una devolución de evento
+  void _mostrarNotificacionDevolucionEventoAnulada(Map<String, dynamic> data) {
+    final devolucionId = data['id'] as int?;
+    final prestamoId = data['prestamo_id'] as int?;
+    final nombreEvento = data['nombre_evento'] as String?;
+    final cantidadDevuelto = data['cantidad_devuelto'] as int?;
+    final razonAnulacion = data['razon_anulacion'] as String?;
+    final anuladoPor = data['anulado_por'] as String?;
+
+    if (!mounted) return;
+
+    if (devolucionId != null && prestamoId != null) {
+      _notificationService.showDevolucionAnuladaNotification(
+        devolucionId: devolucionId,
+        prestamoNumero: 'Folio #$prestamoId',
+        clienteNombre: nombreEvento,
+        cantidadDevuelto: cantidadDevuelto ?? 0,
+        razonAnulacion: razonAnulacion,
+        anuladoPor: anuladoPor,
+      );
+    }
+
+    // ✅ Recargar estadísticas
+    context.read<NotificationProvider>().loadStats();
+  }
+
+  /// ✅ NUEVO: Mostrar notificación cuando se registra una devolución de proveedor (desde WebSocket)
+  void _mostrarNotificacionDevolucionProveedorRegistrada(Map<String, dynamic> data) {
+    final devolucionId = data['id'] as int?;
+    final prestamoId = data['prestamo_id'] as int?;
+    final proveedorNombre = data['proveedor_nombre'] as String?;
+    final cantidadDevuelto = data['cantidad_devuelto'] as int?;
+    final registradoPor = data['registrado_por'] as String?;
+
+    if (!mounted) return;
+
+    if (devolucionId != null && prestamoId != null) {
+      _notificationService.showDevolucionRegistradaNotification(
+        devolucionId: devolucionId,
+        prestamoNumero: 'Folio #$prestamoId',
+        clienteNombre: proveedorNombre,
+        choferNombre: registradoPor,
+        totalDevuelto: cantidadDevuelto ?? 0,
+      );
+    }
+
+    // ✅ Recargar estadísticas
+    context.read<NotificationProvider>().loadStats();
+  }
+
+  /// ✅ NUEVO: Mostrar notificación cuando se anula una devolución de proveedor
+  void _mostrarNotificacionDevolucionProveedorAnulada(Map<String, dynamic> data) {
+    final devolucionId = data['id'] as int?;
+    final prestamoId = data['prestamo_id'] as int?;
+    final proveedorNombre = data['proveedor_nombre'] as String?;
+    final cantidadDevuelto = data['cantidad_devuelto'] as int?;
+    final razonAnulacion = data['razon_anulacion'] as String?;
+    final anuladoPor = data['anulado_por'] as String?;
+
+    if (!mounted) return;
+
+    if (devolucionId != null && prestamoId != null) {
+      _notificationService.showDevolucionAnuladaNotification(
+        devolucionId: devolucionId,
+        prestamoNumero: 'Folio #$prestamoId',
+        clienteNombre: proveedorNombre,
+        cantidadDevuelto: cantidadDevuelto ?? 0,
+        razonAnulacion: razonAnulacion,
+        anuladoPor: anuladoPor,
+      );
+    }
+
+    // ✅ Recargar estadísticas
+    context.read<NotificationProvider>().loadStats();
+  }
+
+  /// ✅ NUEVO: Mostrar notificación de stock disponible (simplificada)
+  void _mostrarNotificacionStockDisponible(Map<String, dynamic> data) {
+    final compraNumero = data['compra_numero'] as String? ?? 'N/A';
+    final productos = data['productos'] as List<dynamic>? ?? [];
+
+    if (!mounted) return;
+
+    // Notificación simplificada: solo nombre, SKU y cantidad
+    final productosSimple = productos
+        .whereType<Map<String, dynamic>>()
+        .map((p) =>
+            '${p['producto_nombre'] ?? 'Producto'} (SKU: ${p['sku'] ?? 'N/A'}) - ${p['cantidad_llegada'] ?? 0} unidades')
+        .join('\n');
+
+    _notificationService.showStockDisponibleNotification(
+      titulo: '📦 Nuevo Stock',
+      body: productosSimple,
+      compraNumero: compraNumero,
+    );
+
+    if (!mounted) return;
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(
+        content: Row(
+          children: [
+            const Icon(Icons.shopping_bag, color: Colors.white, size: 24),
+            const SizedBox(width: 12),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  const Text(
+                    '📦 Nuevo Stock',
+                    style: TextStyle(fontWeight: FontWeight.bold, fontSize: 16),
+                  ),
+                  Text(productosSimple, maxLines: 3),
+                ],
+              ),
+            ),
+          ],
+        ),
+        backgroundColor: Colors.green,
+        duration: const Duration(seconds: 5),
+        behavior: SnackBarBehavior.floating,
+      ),
+    );
   }
 
   @override

@@ -114,6 +114,23 @@ class WebSocketConfig {
   // ✅ Sincronizados con Laravel Broadcasting + Socket.IO
   static const String eventNotificacionRecurrente = 'notificacion-recurrente-emitida';
 
+  // Eventos de Préstamos
+  // ✅ Sincronizados con Laravel PrestamoWebSocketService
+  static const String eventPrestamoClienteCreado = 'prestamo.cliente.creado';
+  static const String eventPrestamoClienteAnulado = 'prestamo.cliente.anulado';
+  static const String eventPrestamoEventoCreado = 'prestamo.evento.creado';
+  static const String eventPrestamoEventoAnulado = 'prestamo.evento.anulado';
+  static const String eventPrestamoProveedorCreado = 'prestamo.proveedor.creado';
+  static const String eventPrestamoProveedorAnulado = 'prestamo.proveedor.anulado';
+
+  // Eventos de Devoluciones de Préstamos
+  static const String eventDevolucionClienteRegistrada = 'devolucion.cliente.registrada';
+  static const String eventDevolucionClienteAnulada = 'devolucion.cliente.anulada';
+  static const String eventDevolucionEventoRegistrada = 'devolucion.evento.registrada';
+  static const String eventDevolucionEventoAnulada = 'devolucion.evento.anulada';
+  static const String eventDevolucionProveedorRegistrada = 'devolucion.proveedor.registrada';
+  static const String eventDevolucionProveedorAnulada = 'devolucion.proveedor.anulada';
+
   // Eventos del Sistema
   static const String eventConnect = 'connect';
   static const String eventDisconnect = 'disconnect';

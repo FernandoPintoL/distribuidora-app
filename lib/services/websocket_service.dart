@@ -29,6 +29,7 @@ class WebSocketService {
   final _notificacionRecurrenteController = StreamController<Map<String, dynamic>>.broadcast(); // ✅ NUEVO para notificaciones recurrentes FASE 3
   final _prestamoController = StreamController<Map<String, dynamic>>.broadcast(); // ✅ NUEVO para préstamos
   final _devolucionController = StreamController<Map<String, dynamic>>.broadcast(); // ✅ NUEVO para devoluciones
+  final _stockDisponibleController = StreamController<Map<String, dynamic>>.broadcast(); // ✅ NUEVO para stock disponible
   final _connectionController = StreamController<bool>.broadcast();
 
   // Getters de streams
@@ -45,6 +46,7 @@ class WebSocketService {
   Stream<Map<String, dynamic>> get notificacionRecurrenteStream => _notificacionRecurrenteController.stream; // ✅ NUEVO para notificaciones recurrentes FASE 3
   Stream<Map<String, dynamic>> get prestamoStream => _prestamoController.stream; // ✅ NUEVO para préstamos
   Stream<Map<String, dynamic>> get devolucionStream => _devolucionController.stream; // ✅ NUEVO para devoluciones
+  Stream<Map<String, dynamic>> get stockDisponibleStream => _stockDisponibleController.stream; // ✅ NUEVO para stock disponible
   Stream<bool> get connectionStream => _connectionController.stream;
 
   bool get isConnected => _isConnected;
@@ -815,6 +817,138 @@ class WebSocketService {
       _handleEvent('prestamo.evento.creado', data);
     });
 
+    // ✅ NUEVO: Notificación cuando se anula un préstamo a cliente
+    _socket!.on(WebSocketConfig.eventPrestamoClienteAnulado, (data) {
+      debugPrint('❌ PRÉSTAMO A CLIENTE ANULADO');
+      debugPrint('   ID: ${data['id']}');
+      debugPrint('   Cliente: ${data['cliente_nombre']}');
+      debugPrint('   Cantidad: ${data['cantidad']}');
+      debugPrint('   Razón: ${data['razon_anulacion'] ?? "Sin razón especificada"}');
+      debugPrint('   Anulado por: ${data['anulador_nombre']}');
+      _prestamoController.add({
+        'type': 'cliente_anulado',
+        'data': data,
+      });
+      _handleEvent(WebSocketConfig.eventPrestamoClienteAnulado, data);
+    });
+
+    // ✅ NUEVO: Notificación cuando se anula un préstamo a evento
+    _socket!.on(WebSocketConfig.eventPrestamoEventoAnulado, (data) {
+      debugPrint('❌ PRÉSTAMO A EVENTO ANULADO');
+      debugPrint('   ID: ${data['id']}');
+      debugPrint('   Evento: ${data['nombre_evento']}');
+      debugPrint('   Cantidad: ${data['cantidad']}');
+      debugPrint('   Razón: ${data['razon_anulacion'] ?? "Sin razón especificada"}');
+      debugPrint('   Anulado por: ${data['anulador_nombre']}');
+      _prestamoController.add({
+        'type': 'evento_anulado',
+        'data': data,
+      });
+      _handleEvent(WebSocketConfig.eventPrestamoEventoAnulado, data);
+    });
+
+    // ✅ NUEVO: Notificación cuando se anula un préstamo a proveedor
+    _socket!.on(WebSocketConfig.eventPrestamoProveedorAnulado, (data) {
+      debugPrint('❌ PRÉSTAMO A PROVEEDOR ANULADO');
+      debugPrint('   ID: ${data['id']}');
+      debugPrint('   Proveedor: ${data['proveedor_nombre']}');
+      debugPrint('   Cantidad: ${data['cantidad']}');
+      debugPrint('   Razón: ${data['razon_anulacion'] ?? "Sin razón especificada"}');
+      debugPrint('   Anulado por: ${data['anulador_nombre']}');
+      _prestamoController.add({
+        'type': 'proveedor_anulado',
+        'data': data,
+      });
+      _handleEvent(WebSocketConfig.eventPrestamoProveedorAnulado, data);
+    });
+
+    // ✅ NUEVO: Notificación cuando se registra una devolución de préstamo a cliente
+    _socket!.on(WebSocketConfig.eventDevolucionClienteRegistrada, (data) {
+      debugPrint('🔄 DEVOLUCIÓN DE PRÉSTAMO A CLIENTE REGISTRADA');
+      debugPrint('   ID: ${data['id']}');
+      debugPrint('   Cliente: ${data['cliente_nombre']}');
+      debugPrint('   Cantidad: ${data['cantidad_devuelto']}');
+      debugPrint('   Registrado por: ${data['registrado_por']}');
+      _devolucionController.add({
+        'type': 'cliente_registrada',
+        'data': data,
+      });
+      _handleEvent(WebSocketConfig.eventDevolucionClienteRegistrada, data);
+    });
+
+    // ✅ NUEVO: Notificación cuando se anula una devolución de préstamo a cliente
+    _socket!.on(WebSocketConfig.eventDevolucionClienteAnulada, (data) {
+      debugPrint('⚠️ DEVOLUCIÓN DE PRÉSTAMO A CLIENTE ANULADA');
+      debugPrint('   ID: ${data['id']}');
+      debugPrint('   Cliente: ${data['cliente_nombre']}');
+      debugPrint('   Cantidad: ${data['cantidad_devuelto']}');
+      debugPrint('   Razón: ${data['razon_anulacion'] ?? "Sin razón especificada"}');
+      debugPrint('   Anulado por: ${data['anulado_por']}');
+      _devolucionController.add({
+        'type': 'cliente_anulada',
+        'data': data,
+      });
+      _handleEvent(WebSocketConfig.eventDevolucionClienteAnulada, data);
+    });
+
+    // ✅ NUEVO: Notificación cuando se registra una devolución de préstamo a evento (desde WebSocket)
+    _socket!.on(WebSocketConfig.eventDevolucionEventoRegistrada, (data) {
+      debugPrint('🔄 DEVOLUCIÓN DE PRÉSTAMO A EVENTO REGISTRADA');
+      debugPrint('   ID: ${data['id']}');
+      debugPrint('   Evento: ${data['nombre_evento']}');
+      debugPrint('   Cantidad: ${data['cantidad_devuelto']}');
+      debugPrint('   Registrado por: ${data['registrado_por']}');
+      _devolucionController.add({
+        'type': 'evento_registrada',
+        'data': data,
+      });
+      _handleEvent(WebSocketConfig.eventDevolucionEventoRegistrada, data);
+    });
+
+    // ✅ NUEVO: Notificación cuando se anula una devolución de préstamo a evento
+    _socket!.on(WebSocketConfig.eventDevolucionEventoAnulada, (data) {
+      debugPrint('⚠️ DEVOLUCIÓN DE PRÉSTAMO A EVENTO ANULADA');
+      debugPrint('   ID: ${data['id']}');
+      debugPrint('   Evento: ${data['nombre_evento']}');
+      debugPrint('   Cantidad: ${data['cantidad_devuelto']}');
+      debugPrint('   Razón: ${data['razon_anulacion'] ?? "Sin razón especificada"}');
+      debugPrint('   Anulado por: ${data['anulado_por']}');
+      _devolucionController.add({
+        'type': 'evento_anulada',
+        'data': data,
+      });
+      _handleEvent(WebSocketConfig.eventDevolucionEventoAnulada, data);
+    });
+
+    // ✅ NUEVO: Notificación cuando se registra una devolución de préstamo a proveedor
+    _socket!.on(WebSocketConfig.eventDevolucionProveedorRegistrada, (data) {
+      debugPrint('🔄 DEVOLUCIÓN DE PRÉSTAMO A PROVEEDOR REGISTRADA');
+      debugPrint('   ID: ${data['id']}');
+      debugPrint('   Proveedor: ${data['proveedor_nombre']}');
+      debugPrint('   Cantidad: ${data['cantidad_devuelto']}');
+      debugPrint('   Registrado por: ${data['registrado_por']}');
+      _devolucionController.add({
+        'type': 'proveedor_registrada',
+        'data': data,
+      });
+      _handleEvent(WebSocketConfig.eventDevolucionProveedorRegistrada, data);
+    });
+
+    // ✅ NUEVO: Notificación cuando se anula una devolución de préstamo a proveedor
+    _socket!.on(WebSocketConfig.eventDevolucionProveedorAnulada, (data) {
+      debugPrint('⚠️ DEVOLUCIÓN DE PRÉSTAMO A PROVEEDOR ANULADA');
+      debugPrint('   ID: ${data['id']}');
+      debugPrint('   Proveedor: ${data['proveedor_nombre']}');
+      debugPrint('   Cantidad: ${data['cantidad_devuelto']}');
+      debugPrint('   Razón: ${data['razon_anulacion'] ?? "Sin razón especificada"}');
+      debugPrint('   Anulado por: ${data['anulado_por']}');
+      _devolucionController.add({
+        'type': 'proveedor_anulada',
+        'data': data,
+      });
+      _handleEvent(WebSocketConfig.eventDevolucionProveedorAnulada, data);
+    });
+
     // ✅ NUEVO: Eventos de Devoluciones de Préstamos
     // Notificación cuando se registra una devolución a cliente
     _socket!.on('devolucion.registrada', (data) {
@@ -866,6 +1000,23 @@ class WebSocketService {
       });
       _handleEvent('devolucion_proveedor.registrada', data);
       debugPrint('🔄🔄🔄 Evento manejado correctamente');
+    });
+
+    // ✅ NUEVO: Evento de nuevo stock disponible
+    debugPrint('📡 Registrando listener para: stock.disponible');
+    _socket!.on('stock.disponible', (data) {
+      debugPrint('📦 ¡¡¡NUEVO STOCK DISPONIBLE!!!');
+      debugPrint('   Título: ${data['titulo']}');
+      debugPrint('   Compra: ${data['compra_numero']}');
+      debugPrint('   Proveedor: ${data['proveedor']?['nombre']}');
+      debugPrint('   Cantidad Productos: ${data['cantidad_productos']}');
+      debugPrint('   Mostrar Cantidades: ${data['show_quantities'] ?? true}');
+      _stockDisponibleController.add({
+        'type': 'disponible',
+        'data': data,
+      });
+      _handleEvent('stock.disponible', data);
+      debugPrint('📦 Evento de stock manejado correctamente');
     });
   }
 
@@ -968,6 +1119,7 @@ class WebSocketService {
     _notificacionRecurrenteController.close();
     _prestamoController.close();
     _devolucionController.close();
+    _stockDisponibleController.close();
     _connectionController.close();
     _eventHandlers.clear();
   }

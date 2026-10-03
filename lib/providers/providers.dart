@@ -26,3 +26,4 @@ export 'estado_logistico_provider.dart';  // ✅ NUEVO: Estados logísticos din�
 export 'localidad_provider.dart';  // ✅ NUEVO: Localidades dinámicas
 export 'cuentas_por_cobrar_provider.dart';  // ✅ NUEVO: Cuentas por cobrar con filtros
 export 'cuenta_por_cobrar_detalle_provider.dart';  // ✅ NUEVO: Detalle de cuenta con pagos
+export 'stock_notification_provider.dart';  // ✅ NUEVO: Notificaciones de nuevo stock disponible

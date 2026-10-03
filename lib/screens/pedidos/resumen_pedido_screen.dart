@@ -175,17 +175,23 @@ class _ResumenPedidoScreenState extends State<ResumenPedidoScreen> {
     List<Map<String, dynamic>> productosSinStock = [];
 
     debugPrint('DEBUG: response.additionalData = ${response.additionalData}');
-    debugPrint('DEBUG: response.additionalData.runtimeType = ${response.additionalData?.runtimeType}');
+    debugPrint(
+      'DEBUG: response.additionalData.runtimeType = ${response.additionalData?.runtimeType}',
+    );
 
     if (response.additionalData != null) {
       final additionalData = response.additionalData as Map<String, dynamic>;
-      debugPrint('DEBUG: additionalData keys = ${additionalData.keys.toList()}');
+      debugPrint(
+        'DEBUG: additionalData keys = ${additionalData.keys.toList()}',
+      );
 
       if (additionalData['productos_sin_stock'] != null) {
         productosSinStock = List<Map<String, dynamic>>.from(
           additionalData['productos_sin_stock'] ?? [],
         );
-        debugPrint('DEBUG: productosSinStock count = ${productosSinStock.length}');
+        debugPrint(
+          'DEBUG: productosSinStock count = ${productosSinStock.length}',
+        );
       } else {
         debugPrint('DEBUG: productos_sin_stock es null');
       }
@@ -479,7 +485,7 @@ class _ResumenPedidoScreenState extends State<ResumenPedidoScreen> {
         }
       } else {
         // âœ… Cliente logueado: usar lÃ³gica de pedido normal
-        debugPrint('ðŸ‘¤ Creando pedido para cliente logueado...');
+        debugPrint('Creando pedido para cliente logueado...');
 
         // Obtener items del carrito de forma normal
         final items = carritoProvider.getItemsParaPedido();
