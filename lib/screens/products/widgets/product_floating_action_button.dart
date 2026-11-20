@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 import '../../../config/app_text_styles.dart';
 import '../../../providers/providers.dart';
+import '../../../utils/navegacion_carrito.dart';
 
 /// Widget que construye el botón flotante para el carrito
 class ProductFloatingActionButton extends StatelessWidget {
@@ -16,9 +17,7 @@ class ProductFloatingActionButton extends StatelessWidget {
         // Si hay items en el carrito, mostrar botón para ir al carrito
         if (carritoProvider.items.isNotEmpty) {
           return FloatingActionButton.extended(
-            onPressed: () {
-              Navigator.pushNamed(context, '/carrito');
-            },
+            onPressed: () => NavegacionCarrito.abrir(context),
             elevation: 6,
             highlightElevation: 8,
             backgroundColor: colorScheme.primary,

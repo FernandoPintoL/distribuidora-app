@@ -64,8 +64,88 @@ class _ResumenPedidoScreenState extends State<ResumenPedidoScreen> {
     _horaInicio = const TimeOfDay(hour: 8, minute: 0);
     _horaFin = const TimeOfDay(hour: 8, minute: 0);
 
+    // ✏️ Editando una proforma: partir de SUS datos de entrega, no de los
+    // valores por defecto (antes se sobrescribían fecha, hora, dirección y pago).
+    final proforma = context.read<CarritoProvider>().proformaEditando;
+    if (proforma != null) {
+      _precargarDesdeProforma(proforma);
+      return;
+    }
+
     // âœ… NUEVO: Cargar automÃ¡ticamente la direcciÃ³n principal del cliente
     _cargarDireccionPrincipal();
+  }
+
+  /// Precarga tipo de entrega, dirección, fecha, turno/hora, política de pago
+  /// y observaciones desde la proforma que se está editando.
+  void _precargarDesdeProforma(Pedido proforma) {
+    // Tipo de entrega
+    if (proforma.tipoEntrega == 'DELIVERY' || proforma.tipoEntrega == 'PICKUP') {
+      _tipoEntrega = proforma.tipoEntrega!;
+    }
+
+    // Política de pago (solo valores que esta pantalla conoce)
+    const politicas = [
+      POLITICA_ANTICIPADO,
+      POLITICA_MEDIO_MEDIO,
+      POLITICA_CONTRA_ENTREGA,
+      POLITICA_CREDITO,
+    ];
+    if (politicas.contains(proforma.politicaPago)) {
+      _politicaPago = proforma.politicaPago!;
+    }
+
+    // Fecha: la solicitada; si ya pasó, hoy (no se puede programar en el pasado)
+    final fechaOriginal = (proforma.fechaEntregaSolicitada ?? proforma.fechaProgramada)?.toLocal();
+    if (fechaOriginal != null) {
+      final hoy = DateTime.now();
+      final soloFecha = DateTime(fechaOriginal.year, fechaOriginal.month, fechaOriginal.day);
+      final hoySoloFecha = DateTime(hoy.year, hoy.month, hoy.day);
+      _fechaProgramada = soloFecha.isBefore(hoySoloFecha) ? hoySoloFecha : soloFecha;
+    }
+
+    // Hora / turno: "HH:MM[:SS]"
+    final inicio = _parsearHora(proforma.horaEntregaSolicitada);
+    if (inicio != null) {
+      final fin = _parsearHora(proforma.horaEntregaSolicitadaFin) ?? inicio;
+      _horaInicio = inicio;
+      _horaFin = fin;
+      _horaEspecificaSeleccionada = inicio.hour;
+      _turnoSeleccionado = inicio.hour >= 13
+          ? DateTimeUtilService.TURNO_AFTERNOON
+          : DateTimeUtilService.TURNO_MORNING;
+    }
+
+    // Observaciones
+    _observaciones = proforma.observaciones ?? '';
+
+    // Dirección: la solicitada en la proforma; si no está entre las del cliente, la principal
+    final direccionId = proforma.direccionEntregaSolicitadaId ?? proforma.direccionId;
+    final direcciones = context.read<CarritoProvider>().clienteSeleccionado?.direcciones;
+    final direccion = (direccionId == null || direcciones == null)
+        ? null
+        : direcciones.where((d) => d.id == direccionId).firstOrNull;
+
+    if (direccion != null) {
+      _direccionSeleccionada = direccion;
+    } else if (_tipoEntrega == 'DELIVERY') {
+      _cargarDireccionPrincipal();
+    }
+
+    debugPrint(
+      '✏️ [ResumenPedidoScreen] Datos precargados de ${proforma.numero}: '
+      '$_tipoEntrega · $_fechaProgramada · ${_horaInicio?.hour}:${_horaInicio?.minute.toString().padLeft(2, '0')} · '
+      '$_politicaPago · dirección ${_direccionSeleccionada?.id}',
+    );
+  }
+
+  TimeOfDay? _parsearHora(String? valor) {
+    if (valor == null || valor.isEmpty) return null;
+    final partes = valor.split(':');
+    final h = int.tryParse(partes[0]);
+    final m = partes.length > 1 ? int.tryParse(partes[1]) ?? 0 : 0;
+    if (h == null || h < 0 || h > 23) return null;
+    return TimeOfDay(hour: h, minute: m);
   }
 
   // âœ… NUEVO: Cargar automÃ¡ticamente direcciÃ³n principal
@@ -378,29 +458,8 @@ class _ResumenPedidoScreenState extends State<ResumenPedidoScreen> {
           throw Exception('Error: Cliente no seleccionado');
         }
 
-        // Obtener items con detalles de combo
-        final items = carritoProvider.items.map((item) {
-          final detalleConRango = carritoProvider.obtenerDetalleConRango(
-            item.producto.id,
-          );
-
-          final precioUnitarioFinal =
-              detalleConRango?.precioUnitario ?? item.precioUnitario;
-          final subtotalFinal = precioUnitarioFinal * item.cantidad;
-
-          return {
-            'producto_id': item.producto.id,
-            'cantidad': item.cantidad,
-            'precio_unitario': precioUnitarioFinal,
-            'subtotal': subtotalFinal,
-            if (detalleConRango != null)
-              'tipo_precio_id': detalleConRango.tipoPrecioId,
-            if (detalleConRango != null)
-              'tipo_precio_nombre': detalleConRango.tipoPrecioNombre,
-            if (item.comboItemsSeleccionados != null)
-              'combo_items_seleccionados': item.comboItemsSeleccionados,
-          };
-        }).toList();
+        // Obtener items con detalles de combo y precio por rango
+        final items = carritoProvider.itemsParaProforma();
 
         dynamic response;
 

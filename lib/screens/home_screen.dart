@@ -32,7 +32,10 @@ class HomeScreenState extends BaseHomeScreenState<HomeScreen> {
   @override
   PreferredSizeWidget get appBar => CustomGradientAppBar(
     title: 'Distribuidora Paucara',
-    actions: [LogoutAction(onLogout: () => LogoutDialog.show(context))],
+    actions: [
+      const NotificationBadgeAction(),
+      LogoutAction(onLogout: () => LogoutDialog.show(context)),
+    ],
   );
 
   @override
@@ -47,6 +50,8 @@ class HomeScreenState extends BaseHomeScreenState<HomeScreen> {
     try {
       final clientProvider = context.read<ClientProvider>();
       final pedidoProvider = context.read<PedidoProvider>();
+      // Contador de la campana (no bloquea la carga del dashboard)
+      context.read<NotificationProvider>().loadStats();
       await pedidoProvider.loadStats();
       clientProvider
           .loadDashboardStats()

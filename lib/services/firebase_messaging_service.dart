@@ -278,7 +278,14 @@ class FirebaseMessagingService {
 
       debugPrint('📤 Desactivando token en el servidor...');
 
-      final dio = Dio();
+      // Con timeout: logout() espera esta llamada y sin él quedaba colgado
+      // si el servidor no responde (sin señal o backend caído).
+      final dio = Dio(
+        BaseOptions(
+          connectTimeout: const Duration(seconds: 5),
+          receiveTimeout: const Duration(seconds: 5),
+        ),
+      );
       final response = await dio.post(
         '${AppUrls.baseUrl}/fcm/desactivar-token',
         data: {

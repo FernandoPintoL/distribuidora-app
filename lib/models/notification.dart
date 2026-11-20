@@ -1,241 +1,115 @@
 import 'package:flutter/material.dart';
 
-/// Modelo de notificación persistente desde Laravel
+/// Notificación de la bandeja (`/mis-notificaciones/bandeja` e `/historial`).
+///
+/// El título y el mensaje los arma el servidor (NotificationPresenter), igual
+/// que en la web: la app no necesita conocer la forma de `data` de cada tipo.
 class AppNotification {
   final int id;
-  final int userId;
   final String type;
-  final Map<String, dynamic> data;
-  final bool read;
-  final DateTime? readAt;
+
+  /// proformas | entregas | creditos | avisos
+  final String categoria;
+  final String title;
+  final String message;
+
+  /// Ruta de la web (referencia); la app navega con los ids.
+  final String? url;
   final int? proformaId;
   final int? ventaId;
+  final int? entregaId;
+  final bool read;
   final DateTime createdAt;
-  final DateTime updatedAt;
 
   AppNotification({
     required this.id,
-    required this.userId,
     required this.type,
-    required this.data,
-    required this.read,
-    this.readAt,
+    required this.categoria,
+    required this.title,
+    required this.message,
+    this.url,
     this.proformaId,
     this.ventaId,
+    this.entregaId,
+    required this.read,
     required this.createdAt,
-    required this.updatedAt,
   });
 
   factory AppNotification.fromJson(Map<String, dynamic> json) {
+    int? toInt(dynamic v) => v == null ? null : (v is int ? v : int.tryParse('$v'));
+
     return AppNotification(
-      id: json['id'] as int,
-      userId: json['user_id'] as int,
-      type: json['type'] as String,
-      data: (json['data'] as Map<String, dynamic>?) ?? {},
-      read: json['read'] == true || json['read'] == 1,
-      readAt: json['read_at'] != null
-          ? DateTime.parse(json['read_at'] as String)
-          : null,
-      proformaId: json['proforma_id'] as int?,
-      ventaId: json['venta_id'] as int?,
-      createdAt: DateTime.parse(json['created_at'] as String),
-      updatedAt: DateTime.parse(json['updated_at'] as String),
+      id: toInt(json['id']) ?? 0,
+      type: json['type'] as String? ?? '',
+      categoria: json['categoria'] as String? ?? 'avisos',
+      title: json['titulo'] as String? ?? 'Notificación',
+      message: json['mensaje'] as String? ?? '',
+      url: json['url'] as String?,
+      proformaId: toInt(json['proforma_id']),
+      ventaId: toInt(json['venta_id']),
+      entregaId: toInt(json['entrega_id']),
+      read: json['leida'] == true,
+      createdAt: DateTime.tryParse(json['created_at'] as String? ?? '')?.toLocal() ?? DateTime.now(),
     );
   }
 
-  Map<String, dynamic> toJson() {
-    return {
-      'id': id,
-      'user_id': userId,
-      'type': type,
-      'data': data,
-      'read': read,
-      'read_at': readAt?.toIso8601String(),
-      'proforma_id': proformaId,
-      'venta_id': ventaId,
-      'created_at': createdAt.toIso8601String(),
-      'updated_at': updatedAt.toIso8601String(),
-    };
-  }
-
-  /// Título según el tipo de notificación
-  String get title {
-    switch (type) {
-      case 'proforma.creada':
-        return 'Proforma Creada';
-      case 'proforma.aprobada':
-        return '¡Proforma Aprobada!';
-      case 'proforma.rechazada':
-        return 'Proforma Rechazada';
-      case 'proforma.convertida':
-        return '¡Pedido Confirmado!';
-      case 'venta.en-transito':
-        return '🚚 En Tránsito';
-      // ✅ NUEVA FASE 3: Créditos
-      case 'creditos.vencido':
-        return '⚠️ Crédito Vencido';
-      case 'creditos.critico':
-        return '🔴 Crédito Crítico';
-      case 'creditos.pago_registrado':
-        return '✅ Pago Registrado';
-      default:
-        return 'Notificación';
-    }
-  }
-
-  /// Mensaje descriptivo según el tipo
-  String get message {
-    switch (type) {
-      case 'proforma.creada':
-        final numero = data['proforma_numero'] as String?;
-        return numero != null
-            ? 'Proforma $numero ha sido creada'
-            : 'Nueva proforma creada';
-
-      case 'proforma.aprobada':
-        final numero = data['proforma_numero'] as String?;
-        return numero != null
-            ? 'Tu proforma $numero ha sido aprobada'
-            : 'Tu proforma ha sido aprobada';
-
-      case 'proforma.rechazada':
-        final numero = data['proforma_numero'] as String?;
-        final motivo = data['motivo_rechazo'] as String?;
-        String msg = numero != null
-            ? 'Proforma $numero rechazada'
-            : 'Proforma rechazada';
-        if (motivo != null && motivo.isNotEmpty) {
-          msg += ': $motivo';
-        }
-        return msg;
-
-      case 'proforma.convertida':
-        final ventaNumero = data['venta_numero'] as String?;
-        return ventaNumero != null
-            ? 'Pedido $ventaNumero confirmado exitosamente'
-            : 'Tu pedido ha sido confirmado';
-
-      case 'venta.en-transito':
-        final ventaNumero = data['venta_numero'] as String?;
-        final choferNombre = data['chofer_nombre'] as String?;
-        String msg = ventaNumero != null
-            ? '🚚 Venta #$ventaNumero está EN_TRANSITO'
-            : '🚚 Tu venta está EN_TRANSITO';
-        if (choferNombre != null && choferNombre.isNotEmpty) {
-          msg += ' - Chofer: $choferNombre';
-        }
-        return msg;
-
-      // ✅ NUEVA FASE 3: Créditos
-      case 'creditos.vencido':
-        final clienteNombre = data['cliente_nombre'] as String?;
-        final diasVencido = data['dias_vencido'] as int?;
-        String msg = clienteNombre ?? 'Tu crédito';
-        msg += ' está vencido';
-        if (diasVencido != null && diasVencido > 0) {
-          msg += ' hace $diasVencido días';
-        }
-        return msg;
-
-      case 'creditos.critico':
-        final clienteNombre = data['cliente_nombre'] as String?;
-        final porcentaje = data['porcentaje_utilizado'] as num?;
-        String msg = clienteNombre ?? 'Tu crédito';
-        if (porcentaje != null) {
-          msg += ' está al ${porcentaje.toStringAsFixed(0)}%';
-        } else {
-          msg += ' está crítico';
-        }
-        return msg;
-
-      case 'creditos.pago_registrado':
-        final clienteNombre = data['cliente_nombre'] as String?;
-        final monto = data['monto'] as num?;
-        String msg = 'Pago de Bs. ${monto?.toStringAsFixed(2) ?? "0.00"}';
-        if (clienteNombre != null) {
-          msg += ' registrado para $clienteNombre';
-        }
-        return msg;
-
-      default:
-        return 'Nueva notificación';
-    }
-  }
-
-  /// Ícono según el tipo
+  /// Ícono según categoría (con algunos casos especiales por tipo).
   IconData get icon {
     switch (type) {
-      case 'proforma.creada':
-        return Icons.note_add;
       case 'proforma.aprobada':
         return Icons.check_circle;
       case 'proforma.rechazada':
         return Icons.cancel;
       case 'proforma.convertida':
         return Icons.shopping_cart;
-      case 'venta.en-transito':
+      case 'proforma.actualizada':
+        return Icons.edit_note;
+    }
+    switch (categoria) {
+      case 'proformas':
+        return Icons.note_add;
+      case 'entregas':
         return Icons.local_shipping;
-      // ✅ NUEVA FASE 3: Créditos
-      case 'creditos.vencido':
-        return Icons.warning;
-      case 'creditos.critico':
-        return Icons.error;
-      case 'creditos.pago_registrado':
-        return Icons.check_circle;
+      case 'creditos':
+        return Icons.account_balance_wallet;
       default:
         return Icons.notifications;
     }
   }
 
-  /// Color según el tipo
+  /// Color según categoría (con algunos casos especiales por tipo).
   Color get color {
     switch (type) {
       case 'proforma.aprobada':
         return Colors.green;
       case 'proforma.rechazada':
         return Colors.red;
-      case 'proforma.convertida':
-        return Colors.blue;
-      case 'proforma.creada':
+    }
+    switch (categoria) {
+      case 'proformas':
         return Colors.orange;
-      case 'venta.en-transito':
+      case 'entregas':
         return Colors.blue;
-      // ✅ NUEVA FASE 3: Créditos
-      case 'creditos.vencido':
-        return Colors.orange;
-      case 'creditos.critico':
-        return Colors.red;
-      case 'creditos.pago_registrado':
-        return Colors.green;
+      case 'creditos':
+        return Colors.amber.shade800;
       default:
-        return Colors.grey;
+        return Colors.purple;
     }
   }
 
-  /// Copia con modificaciones
-  AppNotification copyWith({
-    int? id,
-    int? userId,
-    String? type,
-    Map<String, dynamic>? data,
-    bool? read,
-    DateTime? readAt,
-    int? proformaId,
-    int? ventaId,
-    DateTime? createdAt,
-    DateTime? updatedAt,
-  }) {
+  AppNotification copyWith({bool? read}) {
     return AppNotification(
-      id: id ?? this.id,
-      userId: userId ?? this.userId,
-      type: type ?? this.type,
-      data: data ?? this.data,
+      id: id,
+      type: type,
+      categoria: categoria,
+      title: title,
+      message: message,
+      url: url,
+      proformaId: proformaId,
+      ventaId: ventaId,
+      entregaId: entregaId,
       read: read ?? this.read,
-      readAt: readAt ?? this.readAt,
-      proformaId: proformaId ?? this.proformaId,
-      ventaId: ventaId ?? this.ventaId,
-      createdAt: createdAt ?? this.createdAt,
-      updatedAt: updatedAt ?? this.updatedAt,
+      createdAt: createdAt,
     );
   }
 }

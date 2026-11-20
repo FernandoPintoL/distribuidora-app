@@ -13,17 +13,39 @@ class AuthWrapper extends StatefulWidget {
 }
 
 class _AuthWrapperState extends State<AuthWrapper> with WidgetsBindingObserver {
+  late final AuthProvider _authProvider;
+  int? _ultimoUsuarioId;
+
   @override
   void initState() {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
+    _authProvider = context.read<AuthProvider>();
+    _ultimoUsuarioId = _authProvider.user?.id;
+    _authProvider.addListener(_onCambioDeSesion);
     _checkAuthStatus();
   }
 
   @override
   void dispose() {
+    _authProvider.removeListener(_onCambioDeSesion);
     WidgetsBinding.instance.removeObserver(this);
     super.dispose();
+  }
+
+  /// Al cerrar sesión o cambiar de usuario, limpiar los datos del anterior.
+  /// Centralizado aquí para que aplique a cualquier logout (perfil, chofer,
+  /// sesión expirada).
+  void _onCambioDeSesion() {
+    final actual = _authProvider.user?.id;
+    if (actual == _ultimoUsuarioId) return;
+
+    final habiaUsuario = _ultimoUsuarioId != null;
+    _ultimoUsuarioId = actual;
+
+    if (habiaUsuario) {
+      context.read<NotificationProvider>().reset();
+    }
   }
 
   Future<void> _checkAuthStatus() async {

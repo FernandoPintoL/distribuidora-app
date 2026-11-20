@@ -989,6 +989,26 @@ class CarritoProvider with ChangeNotifier {
     return _carrito.toItemsForPedido();
   }
 
+  /// Productos del carrito en el formato de `productos` para crear/actualizar
+  /// una proforma: precio según rango aplicado, tipo de precio y selección de combo.
+  List<Map<String, dynamic>> itemsParaProforma() {
+    return _carrito.items.map((item) {
+      final detalleConRango = obtenerDetalleConRango(item.producto.id);
+      final precioUnitario = detalleConRango?.precioUnitario ?? item.precioUnitario;
+
+      return {
+        'producto_id': item.producto.id,
+        'cantidad': item.cantidad,
+        'precio_unitario': precioUnitario,
+        'subtotal': precioUnitario * item.cantidad,
+        if (detalleConRango != null) 'tipo_precio_id': detalleConRango.tipoPrecioId,
+        if (detalleConRango != null) 'tipo_precio_nombre': detalleConRango.tipoPrecioNombre,
+        if (item.comboItemsSeleccionados != null)
+          'combo_items_seleccionados': item.comboItemsSeleccionados,
+      };
+    }).toList();
+  }
+
   // ═══════════════════════════════════════════════════════════════════════════
   // MÉTODOS DE PERSISTENCIA - Guardar y Recuperar Carrito
   // ═══════════════════════════════════════════════════════════════════════════

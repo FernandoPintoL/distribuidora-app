@@ -247,93 +247,16 @@ class _PedidoDetalleScreenState extends State<PedidoDetalleScreen> {
         'ðŸ“¥ Carrito cargado con ${pedido.detalles.length} items de la proforma',
       );
 
-      // 2. Navegar a ProductListScreen y esperar resultado
+      // 2. Abrir el carrito con los productos de la proforma: ahí se cambian
+      //    cantidades, se agregan productos (botón +) y se guarda con
+      //    "Guardar cambios" (o "Cambiar entrega" para ir al Resumen).
       if (!mounted) return;
+      await Navigator.pushNamed(context, '/carrito');
 
-      final result = await Navigator.pushNamed(
-        context,
-        '/products', // âœ… CORREGIDO: usar /products (inglÃ©s) segÃºn rutas registradas
-      );
-
-      // 3. Si el usuario regresa (cambiÃ³ algo), actualizar la proforma
-      if (mounted && result != null && result is bool && result) {
-        debugPrint(
-          'ðŸ“ Actualizando proforma con items del carrito modificado...',
-        );
-        await _actualizarProformaConCarrito();
-      }
+      // 3. Al volver sin guardar, refrescar el detalle por si cambió en el servidor
+      if (mounted) await _cargarPedido();
     } catch (e) {
       debugPrint('âŒ Error al editar productos: $e');
-      if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(
-            content: Text('Error: ${e.toString()}'),
-            backgroundColor: Colors.red,
-          ),
-        );
-      }
-    }
-  }
-
-  /// âœ… NUEVO: Actualizar la proforma con los items del carrito modificado
-  Future<void> _actualizarProformaConCarrito() async {
-    final pedidoProvider = context.read<PedidoProvider>();
-    final carritoProvider = context.read<CarritoProvider>();
-    final pedido = pedidoProvider.pedidoActual;
-
-    if (pedido == null) return;
-
-    try {
-      // Mostrar indicador de carga
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(
-          content: Text('â³ Actualizando proforma...'),
-          backgroundColor: Colors.blue,
-          duration: Duration(seconds: 2),
-        ),
-      );
-
-      // Preparar detalles desde los items del carrito
-      final detalles = carritoProvider.items
-          .map(
-            (item) => {
-              'producto_id': item.producto.id,
-              'cantidad': item.cantidad,
-              'precio_unitario': item.precioUnitario,
-            },
-          )
-          .toList();
-
-      // Actualizar detalles de la proforma con los items del carrito
-      final success = await pedidoProvider.actualizarDetallesProforma(
-        proformaId: pedido.id,
-        detalles: detalles,
-      );
-
-      if (!mounted) return;
-
-      if (success) {
-        // Recargar pedido para obtener datos actualizados
-        await _cargarPedido();
-
-        ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(
-            content: Text('âœ… Proforma actualizada exitosamente'),
-            backgroundColor: Colors.green,
-          ),
-        );
-      } else {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(
-            content: Text(
-              pedidoProvider.errorMessage ?? 'Error al actualizar proforma',
-            ),
-            backgroundColor: Colors.red,
-          ),
-        );
-      }
-    } catch (e) {
-      debugPrint('âŒ Error al actualizar proforma: $e');
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(

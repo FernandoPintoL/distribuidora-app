@@ -6,55 +6,65 @@ import 'api_service.dart';
 class NotificationService {
   final ApiService _apiService = ApiService();
 
-  /// Obtener todas las notificaciones no leídas
-  Future<List<AppNotification>> getUnreadNotifications() async {
-    try {
-      final response = await _apiService.get('/mis-notificaciones/no-leidas');
-
-      if (response.statusCode == 200 && response.data['success'] == true) {
-        final List data = response.data['data'] as List;
-        return data.map((n) => AppNotification.fromJson(n as Map<String, dynamic>)).toList();
-      }
-
-      throw Exception('Error al obtener notificaciones no leídas');
-    } catch (e) {
-      debugPrint('❌ Error en getUnreadNotifications: $e');
-      rethrow;
-    }
-  }
-
-  /// Obtener todas las notificaciones regulares (legacy - retorna lista vacía)
-  /// ✅ NOTA: Para notificaciones recurrentes, usa RecurringNotificationService
-  Future<List<AppNotification>> getAllNotifications({int limit = 50}) async {
-    try {
-      // No hay endpoint público para notificaciones regulares
-      // Las notificaciones recurrentes están en RecurringNotificationService
-      return [];
-    } catch (e) {
-      debugPrint('❌ Error en getAllNotifications: $e');
-      rethrow;
-    }
-  }
-
-  /// Obtener notificaciones por tipo
-  Future<List<AppNotification>> getNotificationsByType(
-    String type, {
-    int limit = 50,
-  }) async {
+  /// Bandeja: notificaciones de HOY + no leídas anteriores, con textos del servidor.
+  Future<BandejaNotificaciones> getBandeja({int limit = 50}) async {
     try {
       final response = await _apiService.get(
-        '/mis-notificaciones/por-tipo/$type',
+        '/mis-notificaciones/bandeja',
         queryParameters: {'limit': limit},
       );
 
       if (response.statusCode == 200 && response.data['success'] == true) {
         final List data = response.data['data'] as List;
-        return data.map((n) => AppNotification.fromJson(n as Map<String, dynamic>)).toList();
+        final meta = (response.data['meta'] as Map?)?.cast<String, dynamic>() ?? {};
+        return BandejaNotificaciones(
+          items: data.map((n) => AppNotification.fromJson(n as Map<String, dynamic>)).toList(),
+          noLeidas: (meta['no_leidas'] as num?)?.toInt() ?? 0,
+          porCategoria: ((meta['por_categoria'] as Map?) ?? {})
+              .map((k, v) => MapEntry('$k', (v as num).toInt())),
+        );
       }
 
-      throw Exception('Error al obtener notificaciones por tipo');
+      throw Exception('Error al obtener la bandeja de notificaciones');
     } catch (e) {
-      debugPrint('❌ Error en getNotificationsByType: $e');
+      debugPrint('❌ Error en getBandeja: $e');
+      rethrow;
+    }
+  }
+
+  /// Historial paginado. [categoria]: proformas | entregas | creditos | avisos.
+  /// [estado]: todas | leidas | no_leidas.
+  Future<HistorialNotificaciones> getHistorial({
+    String? categoria,
+    String estado = 'todas',
+    int page = 1,
+    int perPage = 25,
+  }) async {
+    try {
+      final response = await _apiService.get(
+        '/mis-notificaciones/historial',
+        queryParameters: {
+          if (categoria != null) 'categoria': categoria,
+          'estado': estado,
+          'page': page,
+          'per_page': perPage,
+        },
+      );
+
+      if (response.statusCode == 200 && response.data['success'] == true) {
+        final List data = response.data['data'] as List;
+        final meta = (response.data['meta'] as Map?)?.cast<String, dynamic>() ?? {};
+        return HistorialNotificaciones(
+          items: data.map((n) => AppNotification.fromJson(n as Map<String, dynamic>)).toList(),
+          paginaActual: (meta['current_page'] as num?)?.toInt() ?? page,
+          ultimaPagina: (meta['last_page'] as num?)?.toInt() ?? page,
+          total: (meta['total'] as num?)?.toInt() ?? 0,
+        );
+      }
+
+      throw Exception('Error al obtener el historial de notificaciones');
+    } catch (e) {
+      debugPrint('❌ Error en getHistorial: $e');
       rethrow;
     }
   }
@@ -117,24 +127,6 @@ class NotificationService {
     }
   }
 
-  /// Obtener una notificación específica
-  Future<AppNotification?> getNotification(int notificationId) async {
-    try {
-      final response = await _apiService.get(
-        '/mis-notificaciones/$notificationId',
-      );
-
-      if (response.statusCode == 200 && response.data['success'] == true) {
-        return AppNotification.fromJson(response.data['data'] as Map<String, dynamic>);
-      }
-
-      return null;
-    } catch (e) {
-      debugPrint('❌ Error en getNotification: $e');
-      return null;
-    }
-  }
-
   /// Eliminar una notificación
   Future<bool> deleteNotification(int notificationId) async {
     try {
@@ -162,4 +154,34 @@ class NotificationService {
       return false;
     }
   }
+}
+
+/// Resultado de la bandeja.
+class BandejaNotificaciones {
+  final List<AppNotification> items;
+  final int noLeidas;
+  final Map<String, int> porCategoria;
+
+  const BandejaNotificaciones({
+    required this.items,
+    required this.noLeidas,
+    required this.porCategoria,
+  });
+}
+
+/// Página del historial.
+class HistorialNotificaciones {
+  final List<AppNotification> items;
+  final int paginaActual;
+  final int ultimaPagina;
+  final int total;
+
+  const HistorialNotificaciones({
+    required this.items,
+    required this.paginaActual,
+    required this.ultimaPagina,
+    required this.total,
+  });
+
+  bool get hayMas => paginaActual < ultimaPagina;
 }

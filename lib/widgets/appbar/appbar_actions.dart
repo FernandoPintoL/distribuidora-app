@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 import '../../providers/providers.dart';
+import '../../utils/navegacion_carrito.dart';
 
 // ==================== NOTIFICATION BADGE ACTION ====================
 
@@ -77,10 +78,7 @@ class CartBadgeAction extends StatelessWidget {
             isLabelVisible: itemCount > 0,
             child: const Icon(Icons.shopping_cart),
           ),
-          onPressed: onPressed ??
-              () {
-                Navigator.pushNamed(context, '/carrito');
-              },
+          onPressed: onPressed ?? () => NavegacionCarrito.abrir(context),
           tooltip: 'Carrito',
         );
       },

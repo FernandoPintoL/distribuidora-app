@@ -478,7 +478,7 @@ class _RealtimeNotificationsListenerState
     }
 
     // ✅ Recargar solo las estadísticas (contador)
-    context.read<NotificationProvider>().loadStats();
+    context.read<NotificationProvider>().onEventoTiempoReal();
   }
 
   // ✅ NUEVO: Mostrar notificación cuando se actualiza una proforma
@@ -502,7 +502,7 @@ class _RealtimeNotificationsListenerState
     }
 
     // ✅ Recargar solo las estadísticas (contador)
-    context.read<NotificationProvider>().loadStats();
+    context.read<NotificationProvider>().onEventoTiempoReal();
   }
 
   void _mostrarNotificacionProformaAprobada(Map<String, dynamic> data) {
@@ -520,7 +520,7 @@ class _RealtimeNotificationsListenerState
     }
 
     // ✅ Recargar solo las estadísticas (contador) sin cargar todas las notificaciones
-    context.read<NotificationProvider>().loadStats();
+    context.read<NotificationProvider>().onEventoTiempoReal();
   }
 
   void _mostrarNotificacionProformaRechazada(Map<String, dynamic> data) {
@@ -539,7 +539,7 @@ class _RealtimeNotificationsListenerState
     }
 
     // ✅ Recargar solo las estadísticas (contador)
-    context.read<NotificationProvider>().loadStats();
+    context.read<NotificationProvider>().onEventoTiempoReal();
   }
 
   void _mostrarNotificacionProformaConvertida(Map<String, dynamic> data) {
@@ -561,7 +561,7 @@ class _RealtimeNotificationsListenerState
     }
 
     // ✅ Recargar solo las estadísticas (contador) sin cargar todas las notificaciones
-    context.read<NotificationProvider>().loadStats();
+    context.read<NotificationProvider>().onEventoTiempoReal();
   }
 
   void _mostrarNotificacionEnvioProgramado(Map<String, dynamic> data) {
@@ -804,7 +804,7 @@ class _RealtimeNotificationsListenerState
       _notificationService.showNewDeliveryNotification(deliveryId: entregaId);
     }
 
-    context.read<NotificationProvider>().loadStats();
+    context.read<NotificationProvider>().onEventoTiempoReal();
   }
 
   /// ✅ NUEVO: Mostrar notificación de entrega consolidada creada
@@ -830,7 +830,7 @@ class _RealtimeNotificationsListenerState
     }
 
     // ✅ Recargar estadísticas
-    context.read<NotificationProvider>().loadStats();
+    context.read<NotificationProvider>().onEventoTiempoReal();
   }
 
   /// ✅ NUEVO: Mostrar notificación de venta asignada a entrega
@@ -855,7 +855,7 @@ class _RealtimeNotificationsListenerState
     }
 
     // ✅ Recargar estadísticas
-    context.read<NotificationProvider>().loadStats();
+    context.read<NotificationProvider>().onEventoTiempoReal();
   }
 
   /// ✅ NUEVO: Mostrar notificación de reporte de carga generado
@@ -884,7 +884,7 @@ class _RealtimeNotificationsListenerState
     }
 
     // ✅ Recargar estadísticas
-    context.read<NotificationProvider>().loadStats();
+    context.read<NotificationProvider>().onEventoTiempoReal();
 
     // ✅ Mostrar snackbar para UI
     ScaffoldMessenger.of(context).showSnackBar(
@@ -940,7 +940,7 @@ class _RealtimeNotificationsListenerState
     }
 
     // ✅ Recargar estadísticas
-    context.read<NotificationProvider>().loadStats();
+    context.read<NotificationProvider>().onEventoTiempoReal();
 
     ScaffoldMessenger.of(context).showSnackBar(
       SnackBar(
@@ -994,7 +994,7 @@ class _RealtimeNotificationsListenerState
     }
 
     // ✅ Recargar estadísticas
-    context.read<NotificationProvider>().loadStats();
+    context.read<NotificationProvider>().onEventoTiempoReal();
 
     ScaffoldMessenger.of(context).showSnackBar(
       SnackBar(
@@ -1054,7 +1054,7 @@ class _RealtimeNotificationsListenerState
     }
 
     // ✅ Recargar estadísticas
-    context.read<NotificationProvider>().loadStats();
+    context.read<NotificationProvider>().onEventoTiempoReal();
 
     ScaffoldMessenger.of(context).showSnackBar(
       SnackBar(
@@ -1120,7 +1120,7 @@ class _RealtimeNotificationsListenerState
     }
 
     // ✅ Recargar estadísticas
-    context.read<NotificationProvider>().loadStats();
+    context.read<NotificationProvider>().onEventoTiempoReal();
   }
 
   /// ✅ NUEVO: Mostrar notificación cuando venta entra en tránsito
@@ -1139,7 +1139,7 @@ class _RealtimeNotificationsListenerState
     }
 
     // ✅ Recargar estadísticas
-    context.read<NotificationProvider>().loadStats();
+    context.read<NotificationProvider>().onEventoTiempoReal();
   }
 
   /// ✅ NUEVO: Mostrar notificación cuando venta es entregada
@@ -1160,7 +1160,7 @@ class _RealtimeNotificationsListenerState
     }
 
     // ✅ Recargar estadísticas
-    context.read<NotificationProvider>().loadStats();
+    context.read<NotificationProvider>().onEventoTiempoReal();
   }
 
   /// ✅ NUEVO: Mostrar notificación cuando venta entra en preparación de carga
@@ -1179,7 +1179,7 @@ class _RealtimeNotificationsListenerState
     }
 
     // ✅ Recargar estadísticas
-    context.read<NotificationProvider>().loadStats();
+    context.read<NotificationProvider>().onEventoTiempoReal();
   }
 
   /// ✅ NUEVO: Mostrar notificación cuando venta está lista para entrega
@@ -1198,7 +1198,7 @@ class _RealtimeNotificationsListenerState
     }
 
     // ✅ Recargar estadísticas
-    context.read<NotificationProvider>().loadStats();
+    context.read<NotificationProvider>().onEventoTiempoReal();
   }
 
   /// ✅ Helper: Obtener emoji según estado
@@ -1375,7 +1375,7 @@ class _RealtimeNotificationsListenerState
       );
     }
 
-    context.read<NotificationProvider>().loadStats();
+    context.read<NotificationProvider>().onEventoTiempoReal();
   }
 
   /// ✅ NUEVO: Mostrar notificación cliente cuando su entrega está lista
@@ -1396,7 +1396,7 @@ class _RealtimeNotificationsListenerState
       );
     }
 
-    context.read<NotificationProvider>().loadStats();
+    context.read<NotificationProvider>().onEventoTiempoReal();
   }
 
   /// ✅ NUEVO: Mostrar notificación venta confirmada como entregada (para admin/manager)
@@ -1419,7 +1419,7 @@ class _RealtimeNotificationsListenerState
       );
     }
 
-    context.read<NotificationProvider>().loadStats();
+    context.read<NotificationProvider>().onEventoTiempoReal();
   }
 
   /// ✅ NUEVO: Mostrar notificación cliente venta confirmada (para cliente)
@@ -1440,7 +1440,7 @@ class _RealtimeNotificationsListenerState
       );
     }
 
-    context.read<NotificationProvider>().loadStats();
+    context.read<NotificationProvider>().onEventoTiempoReal();
   }
 
   /// ✅ NUEVO: Mostrar notificación preventista venta confirmada (para preventista)
@@ -1465,7 +1465,7 @@ class _RealtimeNotificationsListenerState
       );
     }
 
-    context.read<NotificationProvider>().loadStats();
+    context.read<NotificationProvider>().onEventoTiempoReal();
   }
 
   /// ✅ NUEVO: Mostrar notificación cliente entrega salió a entrega (para cliente)
@@ -1488,7 +1488,7 @@ class _RealtimeNotificationsListenerState
       );
     }
 
-    context.read<NotificationProvider>().loadStats();
+    context.read<NotificationProvider>().onEventoTiempoReal();
   }
 
   /// ✅ NUEVO: Mostrar notificación preventista entrega salió a entrega (para preventista)
@@ -1513,7 +1513,7 @@ class _RealtimeNotificationsListenerState
       );
     }
 
-    context.read<NotificationProvider>().loadStats();
+    context.read<NotificationProvider>().onEventoTiempoReal();
   }
 
   /// ✅ NUEVO: Mostrar notificación cuando se crea un préstamo a cliente
@@ -1537,7 +1537,7 @@ class _RealtimeNotificationsListenerState
     }
 
     // ✅ Recargar estadísticas
-    context.read<NotificationProvider>().loadStats();
+    context.read<NotificationProvider>().onEventoTiempoReal();
   }
 
   /// ✅ NUEVO: Mostrar notificación cuando se anula un préstamo a cliente
@@ -1563,7 +1563,7 @@ class _RealtimeNotificationsListenerState
     }
 
     // ✅ Recargar estadísticas
-    context.read<NotificationProvider>().loadStats();
+    context.read<NotificationProvider>().onEventoTiempoReal();
   }
 
   /// ✅ NUEVO: Mostrar notificación cuando se anula un préstamo a evento
@@ -1587,7 +1587,7 @@ class _RealtimeNotificationsListenerState
     }
 
     // ✅ Recargar estadísticas
-    context.read<NotificationProvider>().loadStats();
+    context.read<NotificationProvider>().onEventoTiempoReal();
   }
 
   /// ✅ NUEVO: Mostrar notificación cuando se anula un préstamo a proveedor
@@ -1611,7 +1611,7 @@ class _RealtimeNotificationsListenerState
     }
 
     // ✅ Recargar estadísticas
-    context.read<NotificationProvider>().loadStats();
+    context.read<NotificationProvider>().onEventoTiempoReal();
   }
 
   /// ✅ NUEVO: Mostrar notificación cuando se crea un préstamo a evento
@@ -1633,7 +1633,7 @@ class _RealtimeNotificationsListenerState
     }
 
     // ✅ Recargar estadísticas
-    context.read<NotificationProvider>().loadStats();
+    context.read<NotificationProvider>().onEventoTiempoReal();
   }
 
   /// ✅ NUEVO: Mostrar notificación cuando se registra una devolución de préstamo
@@ -1700,7 +1700,7 @@ class _RealtimeNotificationsListenerState
     );
 
     // ✅ Recargar estadísticas
-    context.read<NotificationProvider>().loadStats();
+    context.read<NotificationProvider>().onEventoTiempoReal();
   }
 
   /// ✅ NUEVO: Mostrar notificación cuando se registra una devolución de cliente (desde WebSocket)
@@ -1724,7 +1724,7 @@ class _RealtimeNotificationsListenerState
     }
 
     // ✅ Recargar estadísticas
-    context.read<NotificationProvider>().loadStats();
+    context.read<NotificationProvider>().onEventoTiempoReal();
   }
 
   /// ✅ NUEVO: Mostrar notificación cuando se anula una devolución de cliente
@@ -1750,7 +1750,7 @@ class _RealtimeNotificationsListenerState
     }
 
     // ✅ Recargar estadísticas
-    context.read<NotificationProvider>().loadStats();
+    context.read<NotificationProvider>().onEventoTiempoReal();
   }
 
   /// ✅ NUEVO: Mostrar notificación cuando se registra una devolución de evento (desde WebSocket)
@@ -1774,7 +1774,7 @@ class _RealtimeNotificationsListenerState
     }
 
     // ✅ Recargar estadísticas
-    context.read<NotificationProvider>().loadStats();
+    context.read<NotificationProvider>().onEventoTiempoReal();
   }
 
   /// ✅ NUEVO: Mostrar notificación cuando se anula una devolución de evento
@@ -1800,7 +1800,7 @@ class _RealtimeNotificationsListenerState
     }
 
     // ✅ Recargar estadísticas
-    context.read<NotificationProvider>().loadStats();
+    context.read<NotificationProvider>().onEventoTiempoReal();
   }
 
   /// ✅ NUEVO: Mostrar notificación cuando se registra una devolución de proveedor (desde WebSocket)
@@ -1824,7 +1824,7 @@ class _RealtimeNotificationsListenerState
     }
 
     // ✅ Recargar estadísticas
-    context.read<NotificationProvider>().loadStats();
+    context.read<NotificationProvider>().onEventoTiempoReal();
   }
 
   /// ✅ NUEVO: Mostrar notificación cuando se anula una devolución de proveedor
@@ -1850,7 +1850,7 @@ class _RealtimeNotificationsListenerState
     }
 
     // ✅ Recargar estadísticas
-    context.read<NotificationProvider>().loadStats();
+    context.read<NotificationProvider>().onEventoTiempoReal();
   }
 
   /// ✅ NUEVO: Mostrar notificación de stock disponible (simplificada)

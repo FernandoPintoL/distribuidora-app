@@ -7,6 +7,8 @@ import '../../widgets/carrito/carrito_total_bar.dart';
 import '../../widgets/widgets.dart';
 import '../products/producto_detalle_screen.dart' as producto;
 import 'carrito_helpers.dart';
+import 'carrito_guardar_cambios.dart';
+import '../../utils/navegacion_carrito.dart';
 
 class CarritoScreen extends StatefulWidget {
   final Client? clientePreseleccionado;
@@ -19,8 +21,15 @@ class CarritoScreen extends StatefulWidget {
 
 class _CarritoScreenState extends State<CarritoScreen> {
   @override
+  void dispose() {
+    NavegacionCarrito.registrarCerrado();
+    super.dispose();
+  }
+
+  @override
   void initState() {
     super.initState();
+    NavegacionCarrito.registrarAbierto();
 
     // ðŸ”‘ FASE 3: Calcular precios CON RANGOS cuando se abre la pantalla
     // Usamos calcularCarritoConRangosAhora() porque es la PRIMERA vez
@@ -52,6 +61,20 @@ class _CarritoScreenState extends State<CarritoScreen> {
 
   @override
   Widget build(BuildContext context) {
+    // Editando una proforma: interceptar la salida (botón atrás o gesto) para
+    // avisar si hay cambios sin guardar y limpiar el modo edición.
+    final editando = context.select<CarritoProvider, bool>((c) => c.editandoProforma);
+
+    return PopScope(
+      canPop: !editando,
+      onPopInvokedWithResult: (didPop, _) {
+        if (!didPop) salirDeEdicion(context);
+      },
+      child: _buildScaffold(context),
+    );
+  }
+
+  Widget _buildScaffold(BuildContext context) {
     return Scaffold(
       appBar: CustomGradientAppBar(
         title: 'Mi Carritoss',
@@ -254,6 +277,21 @@ class _CarritoScreenState extends State<CarritoScreen> {
       bottomNavigationBar: Consumer<CarritoProvider>(
         builder: (context, carritoProvider, _) {
           if (carritoProvider.isEmpty) return const SizedBox.shrink();
+
+          // Editando una proforma: guardar directo (conserva la entrega) o
+          // ir al Resumen precargado para cambiar fecha/dirección/pago.
+          if (carritoProvider.editandoProforma) {
+            return CarritoTotalBar(
+              total: carritoProvider.total,
+              isLoading: carritoProvider.isLoading,
+              checkoutLabel: 'Guardar cambios',
+              checkoutIcon: Icons.check,
+              onCheckout: () => guardarCambiosProforma(context),
+              secondaryLabel: 'Cambiar entrega',
+              secondaryIcon: Icons.local_shipping_outlined,
+              onSecondary: () => continuarCompra(context),
+            );
+          }
 
           return CarritoTotalBar(
             total: carritoProvider.total,
