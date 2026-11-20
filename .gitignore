@@ -46,3 +46,5 @@ app.*.map.json
 /documentaciones
 nul
 .env
+# Widget Preview related
+.widget_preview/

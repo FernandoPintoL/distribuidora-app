@@ -67,10 +67,20 @@ class WebSocketService {
 
       final connectionCompleter = Completer<void>();
 
+      // 🧹 Al reconectar, descartar el socket anterior y sus listeners.
+      // Sin esto, cada reconexión (watchdog) volvía a registrar los `.on(...)`
+      // sobre la misma instancia cacheada y cada evento llegaba N veces.
+      if (_socket != null) {
+        _socket!.clearListeners();
+        _socket!.dispose();
+        _socket = null;
+      }
+
       _socket = io.io(
         WebSocketConfig.currentUrl,
         io.OptionBuilder()
             .setTransports(['websocket']) // Forzar WebSocket (no polling)
+            .enableForceNew() // No reutilizar la instancia cacheada por URL
             .disableAutoConnect() // Conectar manualmente
             .setTimeout(WebSocketConfig.connectionTimeout.inMilliseconds)
             .setReconnectionDelay(WebSocketConfig.reconnectionDelay.inMilliseconds)

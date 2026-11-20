@@ -19,7 +19,9 @@ class ComboItemSeleccionado {
         comboItemId: json['combo_item_id'] as int? ?? 0,
         productoId: json['producto_id'] as int? ?? 0,
         cantidad: _parseInt(json['cantidad']),
-        incluido: json['incluido'] as bool? ?? false,
+        // El backend guarda solo los componentes elegidos y sin esta clave:
+        // si falta, el componente está incluido.
+        incluido: json['incluido'] as bool? ?? true,
       );
     } catch (e) {
       debugPrint('❌ Error parsing ComboItemSeleccionado: $e');

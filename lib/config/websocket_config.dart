@@ -45,7 +45,9 @@ class WebSocketConfig {
   // Eventos de entregas
   // ✅ Sincronizados con Node.js WebSocket Server
   static const String eventEntregaCreada = 'entrega.creada'; // ✅ NUEVO: Cuando se crea una entrega consolidada
-  static const String eventVentaAsignadaEntrega = 'venta.asignada.entrega'; // ✅ NUEVO: Cuando venta es asignada a entrega
+  // El servidor emite 'venta.asignada-entrega' (con guion). Lo que llega desde Laravel como
+  // 'venta.asignada.entrega' es el nombre interno de la ruta, no el que reciben los clientes.
+  static const String eventVentaAsignadaEntrega = 'venta.asignada-entrega'; // Cuando venta es asignada a entrega
   static const String eventReporteCargoGenerado = 'reporte.cargo_generado'; // ✅ NUEVO: Cuando se genera reporte de carga
 
   // Eventos de Ventas (Tracking de estado logístico)

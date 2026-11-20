@@ -54,7 +54,7 @@ class _CarritoScreenState extends State<CarritoScreen> {
   Widget build(BuildContext context) {
     return Scaffold(
       appBar: CustomGradientAppBar(
-        title: 'Mi Carrito',
+        title: 'Mi Carritoss',
         actions: [
           Consumer<CarritoProvider>(
             builder: (context, carritoProvider, _) {
@@ -119,29 +119,9 @@ class _CarritoScreenState extends State<CarritoScreen> {
                   ),
                   child: Builder(
                     builder: (context) {
-                      // Calcular cantidad total de items considerando combos
-                      int totalItems = 0;
-                      for (final item in carritoProvider.items) {
-                        if (item.producto.esCombo &&
-                            item.comboItemsSeleccionados != null &&
-                            item.comboItemsSeleccionados!.isNotEmpty) {
-                          // Combo: Sumar cantidad de todos sus componentes * cantidad del combo
-                          for (final comboItem
-                              in item.comboItemsSeleccionados!) {
-                            final comboItemCantidad =
-                                comboItem['cantidad'] ?? 1;
-                            final cantidad = comboItemCantidad is int
-                                ? comboItemCantidad
-                                : (comboItemCantidad as num).toInt();
-                            totalItems += cantidad * item.cantidad.toInt();
-                          }
-                        } else {
-                          // Producto simple: contar su cantidad
-                          totalItems += item.cantidad.toInt();
-                        }
-                      }
-
-                      final esValido = totalItems >= 5;
+                      // Unidades para el mínimo (los combos cuentan su composición)
+                      final totalItems = carritoProvider.unidadesParaMinimo;
+                      final esValido = carritoProvider.cumpleMinimoUnidades;
                       return Row(
                         children: [
                           Text('Total de items: '),
@@ -154,7 +134,7 @@ class _CarritoScreenState extends State<CarritoScreen> {
                           ),
                           if (!esValido) ...[
                             Text(
-                              ' (minimo 5)',
+                              ' (mínimo ${CarritoProvider.minimoUnidades})',
                               style: TextStyle(
                                 color: Colors.orange,
                                 fontSize: 13,

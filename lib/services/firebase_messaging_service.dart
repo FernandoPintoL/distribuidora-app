@@ -5,6 +5,8 @@ import 'package:shared_preferences/shared_preferences.dart';
 import 'package:dio/dio.dart';
 import 'package:distribuidora/config/app_urls.dart';
 import 'package:distribuidora/services/local_notification_service.dart';
+import 'package:distribuidora/services/api_service.dart';
+import 'package:distribuidora/services/websocket_service.dart';
 import 'package:uuid/uuid.dart';
 
 import 'firebase_options.dart';
@@ -127,6 +129,13 @@ class FirebaseMessagingService {
       debugPrint('   Body: ${message.notification?.body}');
       debugPrint('   Data: ${message.data}');
 
+      // 🔁 Evitar duplicados: los eventos que también llegan por WebSocket ya
+      // muestran su notificación local cuando la app está abierta y conectada.
+      if (message.data['realtime'] == 'true' && WebSocketService().isConnected) {
+        debugPrint('   ↪️ Ignorada en foreground (ya llegó por WebSocket)');
+        return;
+      }
+
       // ✅ NUEVO: Mostrar notificación local con imagen si existe
       _localNotificationService.showRecurringNotification(
         notificacionId: message.hashCode,
@@ -214,7 +223,17 @@ class FirebaseMessagingService {
 
       debugPrint('📤 Registrando token en el servidor...');
 
-      final dio = Dio();
+      // 🔑 Enviar el token de sesión para que el backend asocie el dispositivo
+      // al usuario (sin esto se guardaba user_id = null y no se podían enviar
+      // push dirigidos a un usuario).
+      final authToken = await ApiService().getToken();
+
+      final dio = Dio(
+        BaseOptions(
+          connectTimeout: const Duration(seconds: 10),
+          receiveTimeout: const Duration(seconds: 10),
+        ),
+      );
       final response = await dio.post(
         '${AppUrls.baseUrl}/fcm/registrar-token',
         data: {
@@ -226,6 +245,10 @@ class FirebaseMessagingService {
         },
         options: Options(
           contentType: Headers.jsonContentType,
+          headers: {
+            'Accept': 'application/json',
+            if (authToken != null) 'Authorization': 'Bearer $authToken',
+          },
         ),
       );
 

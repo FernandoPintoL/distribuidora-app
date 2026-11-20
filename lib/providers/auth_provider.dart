@@ -278,6 +278,13 @@ class AuthProvider with ChangeNotifier {
         // ✅ NUEVO: Refrescar permisos si es necesario
         await refreshPermissionsIfNeeded();
 
+        // 🔑 Re-asociar el token FCM al usuario al restaurar la sesión
+        // (sin await: no debe retrasar el arranque)
+        FirebaseMessagingService().registerDeviceToken().catchError((e) {
+          debugPrint('⚠️ Error registrando token FCM al cargar usuario: $e');
+          return false;
+        });
+
         /* debugPrint('✅ User loaded successfully: ${_user?.name}'); */
         _isLoading = false;
         notifyListeners();

@@ -25,6 +25,7 @@ class CarritoProvider with ChangeNotifier {
 
   // ✅ NUEVO: Proforma siendo editada (null si es creación nueva)
   Pedido? _proformaEditando;
+  bool _cargandoProforma = false; // 🔒 evita cargas concurrentes de la misma proforma
 
   // Descuentos
   String? _codigoDescuento;
@@ -70,6 +71,44 @@ class CarritoProvider with ChangeNotifier {
   List<CarritoItem> get items => _carrito.items;
   int get cantidadItems => _carrito.cantidadItems;
   int get cantidadProductos => _carrito.cantidadProductos;
+
+  /// Unidades mínimas por pedido (misma regla que el backend: Proforma::MINIMO_UNIDADES).
+  static const int minimoUnidades = 5;
+
+  /// Unidades que cuentan para el mínimo:
+  /// - Producto simple: su cantidad.
+  /// - Combo: suma de sus componentes incluidos × cantidad de combos. Usa la
+  ///   selección del item; si no la tiene (p. ej. proforma cargada para editar),
+  ///   usa la composición obligatoria del combo.
+  int get unidadesParaMinimo {
+    int total = 0;
+    for (final item in _carrito.items) {
+      final cantidadItem = item.cantidad.toInt();
+      if (!item.producto.esCombo) {
+        total += cantidadItem;
+        continue;
+      }
+
+      double porCombo = 0;
+      final seleccion = item.comboItemsSeleccionados;
+      if (seleccion != null && seleccion.isNotEmpty) {
+        for (final c in seleccion) {
+          if (c['incluido'] == false) continue;
+          porCombo += ((c['cantidad'] ?? 1) as num).toDouble();
+        }
+      } else {
+        for (final c in item.producto.comboItems ?? const <ComboItem>[]) {
+          if (c.esObligatorio) porCombo += c.cantidad;
+        }
+      }
+
+      // Un combo sin composición conocida cuenta como 1 unidad
+      total += ((porCombo > 0 ? porCombo : 1) * cantidadItem).round();
+    }
+    return total;
+  }
+
+  bool get cumpleMinimoUnidades => unidadesParaMinimo >= minimoUnidades;
   double get subtotal => _carrito.subtotal;
   double get impuesto => _carrito.impuesto;
   double get total => _carrito.total;
@@ -134,6 +173,28 @@ class CarritoProvider with ChangeNotifier {
       return false;
     }
 
+    // 🔒 Evitar cargas concurrentes (doble toque en "Editar Productos"):
+    // dos cargas intercaladas sumaban las cantidades de cada producto.
+    if (_cargandoProforma) {
+      debugPrint('⚠️ [CarritoProvider] Carga de proforma ya en curso, se ignora');
+      return false;
+    }
+    _cargandoProforma = true;
+
+    // 🔍 Diagnóstico: detectar productos repetidos en lo que manda el backend
+    final conteoPorProducto = <int, int>{};
+    for (final d in proforma.detalles) {
+      final id = d.producto?.id;
+      if (id != null) conteoPorProducto[id] = (conteoPorProducto[id] ?? 0) + 1;
+    }
+    final repetidos = conteoPorProducto.entries.where((e) => e.value > 1);
+    if (repetidos.isNotEmpty) {
+      debugPrint(
+        '🚨 [CarritoProvider] El backend devolvió productos repetidos en la proforma '
+        '#${proforma.numero}: ${repetidos.map((e) => 'producto ${e.key} x${e.value}').join(', ')}',
+      );
+    }
+
     try {
       _isLoading = true;
       _errorMessage = null;
@@ -141,6 +202,10 @@ class CarritoProvider with ChangeNotifier {
 
       _proformaEditando = proforma;
       limpiarCarrito();
+
+      // Construir los items en una lista local y asignarlos al final,
+      // para que nada pueda mezclarse con el carrito mientras se esperan las respuestas.
+      final itemsCargados = <CarritoItem>[];
 
       // ✅ NUEVO: Establecer el cliente de la proforma
       if (proforma.cliente != null) {
@@ -197,22 +262,28 @@ class CarritoProvider with ChangeNotifier {
             producto: productoActualizado,
             cantidad: item.cantidad,
             observaciones: item.observaciones ?? '',
+            // Conservar la selección del combo: sin ella el combo contaba como
+            // 1 unidad y al guardar se perdía qué componentes había elegido.
+            comboItemsSeleccionados: item.comboItemsSeleccionados
+                ?.map((c) => c.toJson())
+                .toList(),
           );
 
-          final index = _carrito.items.indexWhere(
+          final index = itemsCargados.indexWhere(
             (i) => i.producto.id == productoActualizado.id,
           );
 
           if (index != -1) {
-            _carrito.items[index] = _carrito.items[index].copyWith(
-              cantidad: _carrito.items[index].cantidad + item.cantidad,
+            itemsCargados[index] = itemsCargados[index].copyWith(
+              cantidad: itemsCargados[index].cantidad + item.cantidad,
             );
           } else {
-            _carrito.items.add(carritoItem);
+            itemsCargados.add(carritoItem);
           }
         }
       }
 
+      _carrito = Carrito(items: itemsCargados);
       _calcularTotales();
       _isLoading = false;
       debugPrint(
@@ -226,6 +297,8 @@ class CarritoProvider with ChangeNotifier {
       debugPrint('❌ Error: $e');
       notifyListeners();
       return false;
+    } finally {
+      _cargandoProforma = false;
     }
   }
 

@@ -67,32 +67,14 @@ void continuarCompra(BuildContext context) async {
     return;
   }
 
-  // ✅ ACTUALIZADO: Validar cantidad mínima considerando componentes de combos
-  // Combos: Suma la cantidad de todos sus componentes MULTIPLICADA por la cantidad del combo
-  // Productos simples: Cuenta su cantidad
-  int cantidadItemsValidacion = 0;
-  for (final item in carritoProvider.items) {
-    if (item.producto.esCombo && item.comboItemsSeleccionados != null && item.comboItemsSeleccionados!.isNotEmpty) {
-      // Combo: Sumar cantidad de todos sus componentes MULTIPLICADA por cantidad del combo
-      for (final comboItem in item.comboItemsSeleccionados!) {
-        final comboItemCantidad = comboItem['cantidad'] ?? 1;
-        final cantidad = comboItemCantidad is int
-          ? comboItemCantidad
-          : (comboItemCantidad as num).toInt();
-        // ✅ CORREGIDO: Multiplicar por la cantidad de combos que el usuario seleccionó
-        cantidadItemsValidacion += cantidad * item.cantidad.toInt();
-      }
-    } else {
-      // Producto simple o combo sin componentes seleccionados: contar su cantidad
-      cantidadItemsValidacion += item.cantidad.toInt();
-    }
-  }
-
-  if (cantidadItemsValidacion < 5) {
+  // Validar mínimo de unidades: los combos cuentan los productos que incluyen
+  // (misma regla que el backend al confirmar la proforma)
+  if (!carritoProvider.cumpleMinimoUnidades) {
     ScaffoldMessenger.of(context).showSnackBar(
       SnackBar(
         content: Text(
-          'Debes tener mínimo 5 productos en el carrito (tienes $cantidadItemsValidacion)',
+          'Debes tener mínimo ${CarritoProvider.minimoUnidades} productos en el carrito '
+          '(tienes ${carritoProvider.unidadesParaMinimo})',
         ),
         backgroundColor: Colors.orange,
         duration: const Duration(seconds: 3),
