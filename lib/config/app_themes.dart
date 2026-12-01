@@ -38,6 +38,8 @@ class AppThemes {
         backgroundColor: _primaryColor,
         foregroundColor: Colors.white,
         elevation: 0,
+        scrolledUnderElevation: 0,
+        surfaceTintColor: Colors.transparent,
         centerTitle: false,
       ),
 
@@ -128,8 +130,10 @@ class AppThemes {
         style: ElevatedButton.styleFrom(
           backgroundColor: _primaryColor,
           foregroundColor: Colors.white,
+          elevation: 0,
+          shadowColor: Colors.transparent,
           padding: const EdgeInsets.symmetric(vertical: 12, horizontal: 16),
-          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
+          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
         ),
       ),
 
@@ -154,8 +158,14 @@ class AppThemes {
       // Cards
       cardTheme: CardThemeData(
         color: Colors.white,
-        elevation: 2,
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
+        elevation: 0,
+        surfaceTintColor: Colors.transparent,
+        shadowColor: Colors.transparent,
+        margin: EdgeInsets.zero,
+        shape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.circular(12),
+          side: const BorderSide(color: Color(0xFFE5E7EB)),
+        ),
       ),
 
       // Input decoration
@@ -194,6 +204,10 @@ class AppThemes {
       floatingActionButtonTheme: const FloatingActionButtonThemeData(
         backgroundColor: _primaryColor,
         foregroundColor: Colors.white,
+        elevation: 0,
+        highlightElevation: 0,
+        hoverElevation: 0,
+        focusElevation: 0,
       ),
 
       // Chip
@@ -220,6 +234,8 @@ class AppThemes {
         backgroundColor: _primaryDark,
         foregroundColor: Colors.white,
         elevation: 0,
+        scrolledUnderElevation: 0,
+        surfaceTintColor: Colors.transparent,
         centerTitle: false,
       ),
 
@@ -310,8 +326,10 @@ class AppThemes {
         style: ElevatedButton.styleFrom(
           backgroundColor: _primaryDark,
           foregroundColor: Colors.white,
+          elevation: 0,
+          shadowColor: Colors.transparent,
           padding: const EdgeInsets.symmetric(vertical: 12, horizontal: 16),
-          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
+          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
         ),
       ),
 
@@ -336,8 +354,14 @@ class AppThemes {
       // Cards
       cardTheme: CardThemeData(
         color: const Color(0xFF1E1E1E),
-        elevation: 2,
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
+        elevation: 0,
+        surfaceTintColor: Colors.transparent,
+        shadowColor: Colors.transparent,
+        margin: EdgeInsets.zero,
+        shape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.circular(12),
+          side: const BorderSide(color: Color(0xFF333333)),
+        ),
       ),
 
       // Input decoration
@@ -376,6 +400,10 @@ class AppThemes {
       floatingActionButtonTheme: const FloatingActionButtonThemeData(
         backgroundColor: _primaryDark,
         foregroundColor: Colors.white,
+        elevation: 0,
+        highlightElevation: 0,
+        hoverElevation: 0,
+        focusElevation: 0,
       ),
 
       // Chip

@@ -9,7 +9,7 @@ class DashboardPreventistaWidgets {
     required String title,
     required String subtitle,
     required IconData icon,
-    required Gradient gradient,
+    required Color color,
     required VoidCallback onTap,
   }) {
     return Material(
@@ -20,15 +20,8 @@ class DashboardPreventistaWidgets {
         splashColor: Colors.white.withOpacity(0.3),
         child: Container(
           decoration: BoxDecoration(
-            gradient: gradient,
+            color: color,
             borderRadius: BorderRadius.circular(16),
-            boxShadow: [
-              BoxShadow(
-                color: Colors.black.withOpacity(0.1),
-                blurRadius: 12,
-                offset: const Offset(0, 4),
-              ),
-            ],
           ),
           padding: const EdgeInsets.all(10),
           child: Column(
@@ -265,7 +258,7 @@ class DashboardPreventistaWidgets {
     required int sinAsignar,
     required int activos,
     required int inactivos,
-    required Gradient gradient,
+    required Color color,
     required VoidCallback onTap,
   }) {
     return Material(
@@ -276,15 +269,8 @@ class DashboardPreventistaWidgets {
         splashColor: Colors.white.withOpacity(0.3),
         child: Container(
           decoration: BoxDecoration(
-            gradient: gradient,
+            color: color,
             borderRadius: BorderRadius.circular(16),
-            boxShadow: [
-              BoxShadow(
-                color: Colors.black.withOpacity(0.1),
-                blurRadius: 12,
-                offset: const Offset(0, 4),
-              ),
-            ],
           ),
           padding: const EdgeInsets.all(14),
           child: Column(
@@ -326,7 +312,7 @@ class DashboardPreventistaWidgets {
     required int ventasAprobadas,
     required int ventasAnuladas,
     required int totalVentas,
-    required Gradient gradient,
+    required Color color,
     required VoidCallback onTap,
   }) {
     return Material(
@@ -337,15 +323,8 @@ class DashboardPreventistaWidgets {
         splashColor: Colors.white.withOpacity(0.3),
         child: Container(
           decoration: BoxDecoration(
-            gradient: gradient,
+            color: color,
             borderRadius: BorderRadius.circular(16),
-            boxShadow: [
-              BoxShadow(
-                color: Colors.black.withOpacity(0.1),
-                blurRadius: 12,
-                offset: const Offset(0, 4),
-              ),
-            ],
           ),
           padding: const EdgeInsets.all(10),
           child: SingleChildScrollView(
@@ -462,7 +441,7 @@ class DashboardPreventistaWidgets {
     required int cantidadProductos,
     required int sumaProductos,
     required int cantidadItems,
-    required Gradient gradient,
+    required Color color,
     required VoidCallback onTap,
   }) {
     return Material(
@@ -473,15 +452,8 @@ class DashboardPreventistaWidgets {
         splashColor: Colors.white.withOpacity(0.3),
         child: Container(
           decoration: BoxDecoration(
-            gradient: gradient,
+            color: color,
             borderRadius: BorderRadius.circular(16),
-            boxShadow: [
-              BoxShadow(
-                color: Colors.black.withOpacity(0.1),
-                blurRadius: 12,
-                offset: const Offset(0, 4),
-              ),
-            ],
           ),
           padding: const EdgeInsets.all(10),
           child: Column(
@@ -518,7 +490,7 @@ class DashboardPreventistaWidgets {
   static Widget buildVisitasLocalidadesCard(
     BuildContext context, {
     required Map<String, dynamic>? visitasPorLocalidad,
-    required Gradient gradient,
+    required Color color,
     required VoidCallback onTap,
   }) {
     if (visitasPorLocalidad == null || visitasPorLocalidad.isEmpty) {
@@ -530,15 +502,8 @@ class DashboardPreventistaWidgets {
           splashColor: Colors.white.withOpacity(0.3),
           child: Container(
             decoration: BoxDecoration(
-              gradient: gradient,
+              color: color,
               borderRadius: BorderRadius.circular(16),
-              boxShadow: [
-                BoxShadow(
-                  color: Colors.black.withOpacity(0.1),
-                  blurRadius: 12,
-                  offset: const Offset(0, 4),
-                ),
-              ],
             ),
             padding: const EdgeInsets.all(14),
             child: const Column(
@@ -583,15 +548,8 @@ class DashboardPreventistaWidgets {
         splashColor: Colors.white.withOpacity(0.3),
         child: Container(
           decoration: BoxDecoration(
-            gradient: gradient,
+            color: color,
             borderRadius: BorderRadius.circular(16),
-            boxShadow: [
-              BoxShadow(
-                color: Colors.black.withOpacity(0.1),
-                blurRadius: 12,
-                offset: const Offset(0, 4),
-              ),
-            ],
           ),
           padding: const EdgeInsets.all(14),
           child: Column(

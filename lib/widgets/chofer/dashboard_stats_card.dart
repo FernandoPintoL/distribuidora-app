@@ -29,7 +29,7 @@ class DashboardStatsCard extends StatelessWidget {
     final cardColor = isDarkMode ? Colors.grey[900] : Colors.white;
 
     return Card(
-      elevation: 4,
+      elevation: 0,
       margin: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
       color: cardColor,
       shadowColor: isDarkMode

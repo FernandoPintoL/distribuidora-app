@@ -1,4 +1,4 @@
-﻿import 'package:flutter/material.dart';
+import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 import '../../models/models.dart';
 import '../../providers/providers.dart';
@@ -546,17 +546,6 @@ class _DireccionEntregaSeleccionScreenState
                         color: Theme.of(context).brightness == Brightness.dark
                             ? Theme.of(context).scaffoldBackgroundColor
                             : Colors.white,
-                        boxShadow: [
-                          BoxShadow(
-                            color: Colors.black.withOpacity(
-                              Theme.of(context).brightness == Brightness.dark
-                                  ? 0.3
-                                  : 0.05,
-                            ),
-                            blurRadius: 10,
-                            offset: const Offset(0, -5),
-                          ),
-                        ],
                       ),
                       child: SafeArea(
                         child: SizedBox(

@@ -157,7 +157,7 @@ class _SelectSearchState<T> extends State<SelectSearch<T>> {
           showWhenUnlinked: false,
           offset: const Offset(0, 56), // Altura aproximada del TextField
           child: Material(
-            elevation: 4,
+            elevation: 0,
             borderRadius: BorderRadius.circular(8),
             child: Container(
               constraints: const BoxConstraints(maxHeight: 200),

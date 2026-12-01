@@ -29,15 +29,6 @@ class WeekCalendarMini extends StatelessWidget {
           bottomLeft: Radius.circular(16),
           bottomRight: Radius.circular(16),
         ),
-        boxShadow: [
-          BoxShadow(
-            color: isDark
-                ? Colors.black.withOpacity(0.3)
-                : Colors.black.withOpacity(0.05),
-            blurRadius: 8,
-            offset: const Offset(0, 2),
-          ),
-        ],
       ),
       child: Column(
         children: [
@@ -111,18 +102,15 @@ class WeekCalendarMini extends StatelessWidget {
     Color bgColor;
     Color textColor;
     Color borderColor;
-    double elevation = 0;
 
     if (esSeleccionado) {
       bgColor = colorScheme.primary;
       textColor = colorScheme.onPrimary;
       borderColor = colorScheme.primary;
-      elevation = 4;
     } else if (esHoy) {
       bgColor = colorScheme.primaryContainer;
       textColor = colorScheme.onPrimaryContainer;
       borderColor = colorScheme.primary;
-      elevation = 2;
     } else {
       bgColor = isDark ? Colors.grey.shade800 : Colors.grey.shade50;
       textColor = colorScheme.onSurface;
@@ -145,15 +133,6 @@ class WeekCalendarMini extends StatelessWidget {
               color: borderColor,
               width: esSeleccionado || esHoy ? 2 : 1,
             ),
-            boxShadow: elevation > 0
-                ? [
-                    BoxShadow(
-                      color: colorScheme.primary.withOpacity(0.3),
-                      blurRadius: elevation,
-                      spreadRadius: 0,
-                    ),
-                  ]
-                : [],
           ),
           child: InkWell(
             borderRadius: BorderRadius.circular(8),

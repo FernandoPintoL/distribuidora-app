@@ -196,7 +196,7 @@ class SlaStatusWidget extends StatelessWidget {
   /// Versión expandida del widget (con más detalles)
   Widget _buildExpanded(BuildContext context) {
     return Card(
-      elevation: 2,
+      elevation: 0,
       child: Container(
         padding: EdgeInsets.all(16),
         decoration: BoxDecoration(

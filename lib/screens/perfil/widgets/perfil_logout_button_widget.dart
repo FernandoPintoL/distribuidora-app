@@ -10,13 +10,6 @@ class PerfilLogoutButtonWidget extends StatelessWidget {
     return Container(
       decoration: BoxDecoration(
         borderRadius: BorderRadius.circular(16),
-        boxShadow: [
-          BoxShadow(
-            color: Colors.red.withOpacity(0.3),
-            blurRadius: 10,
-            offset: const Offset(0, 4),
-          ),
-        ],
       ),
       child: ElevatedButton.icon(
         onPressed: () => LogoutDialog.show(context),

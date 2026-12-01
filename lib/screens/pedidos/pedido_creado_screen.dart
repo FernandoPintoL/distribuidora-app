@@ -71,7 +71,7 @@ class PedidoCreadoScreen extends StatelessWidget {
 
                 // Card con información del pedido
                 Card(
-                  elevation: 2,
+                  elevation: 0,
                   shape: RoundedRectangleBorder(
                     borderRadius: BorderRadius.circular(12),
                   ),

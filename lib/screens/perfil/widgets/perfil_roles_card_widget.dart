@@ -47,13 +47,6 @@ class PerfilRolesCardWidget extends StatelessWidget {
         color: isDark
             ? colorScheme.surfaceContainerHighest
             : colorScheme.surfaceContainerHighest.withAlpha(100),
-        boxShadow: [
-          BoxShadow(
-            color: Colors.black.withOpacity(0.05),
-            blurRadius: 10,
-            offset: const Offset(0, 4),
-          ),
-        ],
       ),
       child: Wrap(
         spacing: 10,
@@ -65,20 +58,8 @@ class PerfilRolesCardWidget extends StatelessWidget {
               vertical: 10,
             ),
             decoration: BoxDecoration(
-              gradient: LinearGradient(
-                colors: [
-                  getRoleColor(role.toString()),
-                  getRoleColor(role.toString()).withOpacity(0.8),
-                ],
-              ),
+              color: getRoleColor(role.toString()),
               borderRadius: BorderRadius.circular(12),
-              boxShadow: [
-                BoxShadow(
-                  color: getRoleColor(role.toString()).withOpacity(0.3),
-                  blurRadius: 8,
-                  offset: const Offset(0, 4),
-                ),
-              ],
             ),
             child: Row(
               mainAxisSize: MainAxisSize.min,

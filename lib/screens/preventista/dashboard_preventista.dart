@@ -63,7 +63,7 @@ class _DashboardPreventistaState extends State<DashboardPreventista>
         title: 'Crear Pedido',
         subtitle: 'Crear Proformas',
         icon: Icons.shopping_cart_outlined,
-        gradient: AppGradients.orange,
+        color: AppGradients.orange,
         onTap: () {
           Navigator.pushNamed(context, '/products');
         },
@@ -80,7 +80,7 @@ class _DashboardPreventistaState extends State<DashboardPreventista>
         sinAsignar: stats?.clientesSinAsignar ?? 0,
         activos: stats?.clientesActivos ?? 0,
         inactivos: stats?.clientesInactivos ?? 0,
-        gradient: AppGradients.blue,
+        color: AppGradients.blue,
         onTap: () {
           final homeState = context.findAncestorStateOfType<HomeScreenState>();
           homeState?.navigateToIndex(1);
@@ -102,7 +102,7 @@ class _DashboardPreventistaState extends State<DashboardPreventista>
         ventasAprobadas: stats?.ventasAprobadas ?? 0,
         ventasAnuladas: stats?.ventasAnuladas ?? 0,
         totalVentas: stats?.totalVentas ?? 0,
-        gradient: AppGradients.greenDark,
+        color: AppGradients.greenDark,
         onTap: () {
           Navigator.pushNamed(context, '/mis-pedidos');
         },
@@ -117,7 +117,7 @@ class _DashboardPreventistaState extends State<DashboardPreventista>
           title: 'Ventas',
           subtitle: 'Listado Completo',
           icon: Icons.receipt_long_outlined,
-          gradient: AppGradients.teal,
+          color: AppGradients.teal,
           onTap: () {
             Navigator.pushNamed(context, '/ventas-list');
           },
@@ -133,7 +133,7 @@ class _DashboardPreventistaState extends State<DashboardPreventista>
           title: 'Cuentas por Cobrar',
           subtitle: 'Seguimiento',
           icon: Icons.account_balance_wallet_outlined,
-          gradient: AppGradients.red,
+          color: AppGradients.red,
           onTap: () {
             Navigator.pushNamed(context, '/cuentas-por-cobrar-list');
           },
@@ -151,7 +151,7 @@ class _DashboardPreventistaState extends State<DashboardPreventista>
           title: 'Entregas',
           subtitle: 'Ver todas',
           icon: Icons.local_shipping_outlined,
-          gradient: AppGradients.blue,
+          color: AppGradients.blue,
           onTap: () {
             Navigator.of(context).push(
               MaterialPageRoute(
@@ -174,7 +174,7 @@ class _DashboardPreventistaState extends State<DashboardPreventista>
           title: 'Préstamos',
           subtitle: 'Ver asignados',
           icon: Icons.inventory_outlined,
-          gradient: AppGradients.orange,
+          color: AppGradients.orange,
           onTap: () {
             Navigator.of(context).push(
               MaterialPageRoute(
@@ -194,7 +194,7 @@ class _DashboardPreventistaState extends State<DashboardPreventista>
         cantidadProductos: stats?.cantidadProductosVendidos ?? 0,
         sumaProductos: stats?.sumatiorProductosVendidos ?? 0,
         cantidadItems: stats?.cantidadTotalItemsVendidos ?? 0,
-        gradient: AppGradients.teal,
+        color: AppGradients.teal,
         onTap: () {
           Navigator.pushNamed(context, '/reporte-productos-vendidos');
         },
@@ -214,7 +214,7 @@ class _DashboardPreventistaState extends State<DashboardPreventista>
                   title: 'Orden del Día',
                   subtitle: 'Cargando...',
                   icon: Icons.checklist_rtl,
-                  gradient: AppGradients.teal,
+                  color: AppGradients.teal,
                   onTap: () {
                     Navigator.pushNamed(context, '/orden-del-dia');
                   },
@@ -225,7 +225,7 @@ class _DashboardPreventistaState extends State<DashboardPreventista>
                 return DashboardPreventistaWidgets.buildVisitasLocalidadesCard(
                   context,
                   visitasPorLocalidad: snapshot.data!,
-                  gradient: AppGradients.teal,
+                  color: AppGradients.teal,
                   onTap: () {
                     Navigator.pushNamed(context, '/orden-del-dia');
                   },
@@ -238,7 +238,7 @@ class _DashboardPreventistaState extends State<DashboardPreventista>
                 title: 'Orden del Día',
                 subtitle: 'Clientes Hoy',
                 icon: Icons.checklist_rtl,
-                gradient: AppGradients.teal,
+                color: AppGradients.teal,
                 onTap: () {
                   Navigator.pushNamed(context, '/orden-del-dia');
                 },
@@ -255,7 +255,7 @@ class _DashboardPreventistaState extends State<DashboardPreventista>
         title: 'Stock Disponible',
         subtitle: 'Descargar',
         icon: Icons.file_download_outlined,
-        gradient: AppGradients.red,
+        color: AppGradients.red,
         onTap: () => _mostrarOpcionesDescargarStock(),
       ),
     );

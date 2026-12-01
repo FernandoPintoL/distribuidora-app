@@ -1,4 +1,4 @@
-﻿import 'package:flutter/material.dart';
+import 'package:flutter/material.dart';
 import '../../models/models.dart';
 import '../../widgets/widgets.dart';
 import '../../widgets/custom_time_picker_dialog.dart';
@@ -593,13 +593,6 @@ class _FechaHoraEntregaScreenState extends State<FechaHoraEntregaScreen> {
         padding: const EdgeInsets.all(16),
         decoration: BoxDecoration(
           color: colorScheme.surface,
-          boxShadow: [
-            BoxShadow(
-              color: Colors.black.withOpacity(isDark ? 0.3 : 0.05),
-              blurRadius: 10,
-              offset: const Offset(0, -5),
-            ),
-          ],
         ),
         child: SafeArea(
           child: SizedBox(

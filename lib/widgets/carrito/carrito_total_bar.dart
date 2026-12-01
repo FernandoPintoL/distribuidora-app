@@ -91,13 +91,6 @@ class CarritoTotalBar extends StatelessWidget {
       decoration: BoxDecoration(
         color: isDark ? colorScheme.surface : Colors.white,
         border: Border(top: BorderSide(color: colorScheme.outline.withAlpha(50), width: 1)),
-        boxShadow: [
-          BoxShadow(
-            color: Colors.black.withAlpha(isDark ? 50 : 30),
-            blurRadius: 8,
-            offset: const Offset(0, -2),
-          ),
-        ],
       ),
       padding: EdgeInsets.only(
         left: 16,

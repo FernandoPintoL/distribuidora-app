@@ -1,4 +1,4 @@
-﻿import 'package:flutter/material.dart';
+import 'package:flutter/material.dart';
 import 'dart:convert'; // âœ… NUEVO 2026-03-05: Para base64Decode
 import 'dart:typed_data'; // âœ… NUEVO 2026-03-05: Para Uint8List
 import '../../models/entrega.dart';
@@ -197,19 +197,8 @@ class _ResumenPagosEntregaScreenState extends State<ResumenPagosEntregaScreen> {
           Container(
             padding: const EdgeInsets.all(20),
             decoration: BoxDecoration(
-              gradient: LinearGradient(
-                colors: [Colors.green[400]!, Colors.green[600]!],
-                begin: Alignment.topLeft,
-                end: Alignment.bottomRight,
-              ),
+              color: Colors.green[400]!,
               borderRadius: BorderRadius.circular(16),
-              boxShadow: [
-                BoxShadow(
-                  color: Colors.black.withValues(alpha: 0.2),
-                  blurRadius: 10,
-                  spreadRadius: 2,
-                ),
-              ],
             ),
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
@@ -679,7 +668,7 @@ class _ResumenPagosEntregaScreenState extends State<ResumenPagosEntregaScreen> {
       return Padding(
         padding: const EdgeInsets.only(bottom: 12),
         child: Card(
-          elevation: 2,
+          elevation: 0,
           child: Container(
             decoration: BoxDecoration(
               color: isDarkMode ? Colors.grey[850] : Colors.white,

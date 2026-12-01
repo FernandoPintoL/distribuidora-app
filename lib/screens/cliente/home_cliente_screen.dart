@@ -145,11 +145,7 @@ class _DashboardTab extends StatelessWidget {
       width: MediaQuery.of(context).size.width,
       padding: const EdgeInsets.all(20),
       decoration: BoxDecoration(
-        gradient: LinearGradient(
-          colors: isDark
-              ? [Colors.teal.shade700, Colors.teal.shade900]
-              : [Colors.teal.shade600, Colors.teal.shade800],
-        ),
+        color: isDark ? Colors.teal.shade700 : Colors.teal.shade600,
         borderRadius: BorderRadius.circular(16),
       ),
       child: Column(
@@ -325,11 +321,7 @@ class _DashboardTab extends StatelessWidget {
         const SizedBox(height: 12),
         Container(
           decoration: BoxDecoration(
-            gradient: LinearGradient(
-              colors: [Colors.teal.shade600, Colors.teal.shade800],
-              begin: Alignment.topLeft,
-              end: Alignment.bottomRight,
-            ),
+            color: Colors.teal.shade600,
             borderRadius: BorderRadius.circular(16),
           ),
           child: Material(
@@ -553,7 +545,7 @@ class _QuickActionCard extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return Card(
-      elevation: 2,
+      elevation: 0,
       child: InkWell(
         onTap: onTap,
         borderRadius: BorderRadius.circular(12),
@@ -625,7 +617,7 @@ class _StatCard extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return Card(
-      elevation: 2,
+      elevation: 0,
       child: Container(
         padding: const EdgeInsets.all(16),
         child: Column(

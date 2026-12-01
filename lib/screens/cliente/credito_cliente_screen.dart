@@ -41,7 +41,7 @@ class _CreditoClienteScreenState extends State<CreditoClienteScreen> {
         title: const Text('Mi Crédito'),
         elevation: 0,
         flexibleSpace: Container(
-          decoration: BoxDecoration(gradient: AppGradients.teal),
+          decoration: BoxDecoration(color: AppGradients.teal),
         ),
       ),
       body: Consumer<ClienteCreditoProvider>(
@@ -97,7 +97,7 @@ class _CreditoClienteScreenState extends State<CreditoClienteScreen> {
                 children: [
                   // Header
                   Container(
-                    decoration: BoxDecoration(gradient: AppGradients.teal),
+                    decoration: BoxDecoration(color: AppGradients.teal),
                     padding: const EdgeInsets.fromLTRB(20, 20, 20, 24),
                     width: double.infinity,
                     child: Column(

@@ -1294,13 +1294,6 @@ class _RealtimeNotificationsListenerState
             decoration: BoxDecoration(
               color: colorFondo,
               borderRadius: BorderRadius.circular(8),
-              boxShadow: [
-                BoxShadow(
-                  color: Colors.black.withValues(alpha: 0.3),
-                  blurRadius: 8,
-                  offset: const Offset(0, 4),
-                ),
-              ],
             ),
             padding: const EdgeInsets.all(12),
             child: Row(

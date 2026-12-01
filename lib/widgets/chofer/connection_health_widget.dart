@@ -73,7 +73,7 @@ class _ConnectionHealthWidgetState extends State<ConnectionHealthWidget> {
     final isDarkMode = Theme.of(context).brightness == Brightness.dark;
 
     return Card(
-      elevation: 2,
+      elevation: 0,
       child: Container(
         padding: const EdgeInsets.all(16),
         decoration: BoxDecoration(

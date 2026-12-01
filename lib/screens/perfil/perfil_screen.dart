@@ -68,7 +68,7 @@ class _PerfilScreenState extends State<PerfilScreen>
     return Scaffold(
       body: CustomScrollView(
         slivers: [
-          // AppBar con gradiente moderno
+          // Cabecera del perfil
           SliverAppBar(
             expandedHeight: 280,
             floating: false,
@@ -76,7 +76,7 @@ class _PerfilScreenState extends State<PerfilScreen>
             flexibleSpace: FlexibleSpaceBar(
               background: Container(
                 decoration: BoxDecoration(
-                  gradient: getRoleGradient(primaryRole),
+                  color: getRoleColor(primaryRole),
                 ),
                 child: SafeArea(
                   child: FadeTransition(
@@ -121,9 +121,7 @@ class _PerfilScreenState extends State<PerfilScreen>
                         icon: Icons.person_outline,
                         title: 'Nombre Completo',
                         value: user?.name ?? 'No disponible',
-                        gradient: LinearGradient(
-                          colors: [Colors.blue.shade400, Colors.blue.shade600],
-                        ),
+                        color: Colors.blue.shade400,
                       ),
                       const SizedBox(height: 12),
                       PerfilInfoCardWidget(
@@ -131,12 +129,7 @@ class _PerfilScreenState extends State<PerfilScreen>
                         icon: Icons.email_outlined,
                         title: 'Correo Electrónico',
                         value: user?.email ?? 'No disponible',
-                        gradient: LinearGradient(
-                          colors: [
-                            Colors.purple.shade400,
-                            Colors.purple.shade600,
-                          ],
-                        ),
+                        color: Colors.purple.shade400,
                       ),
                       if (user?.usernick != null) ...[
                         const SizedBox(height: 12),
@@ -145,12 +138,7 @@ class _PerfilScreenState extends State<PerfilScreen>
                           icon: Icons.account_circle_outlined,
                           title: 'Usuario',
                           value: '@${user?.usernick}',
-                          gradient: LinearGradient(
-                            colors: [
-                              Colors.orange.shade400,
-                              Colors.orange.shade600,
-                            ],
-                          ),
+                          color: Colors.orange.shade400,
                         ),
                       ],
                       const SizedBox(height: 24),

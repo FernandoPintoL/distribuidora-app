@@ -18,7 +18,7 @@ class ProductFloatingActionButton extends StatelessWidget {
         if (carritoProvider.items.isNotEmpty) {
           return FloatingActionButton.extended(
             onPressed: () => NavegacionCarrito.abrir(context),
-            elevation: 6,
+            elevation: 0,
             highlightElevation: 8,
             backgroundColor: colorScheme.primary,
             icon: const Icon(Icons.shopping_cart),
@@ -38,7 +38,7 @@ class ProductFloatingActionButton extends StatelessWidget {
             onPressed: () {
               // TODO: Navigate to create product screen
             },
-            elevation: 6,
+            elevation: 0,
             highlightElevation: 8,
             backgroundColor: colorScheme.primary,
             shape: RoundedRectangleBorder(

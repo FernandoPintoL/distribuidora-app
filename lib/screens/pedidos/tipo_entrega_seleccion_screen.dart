@@ -1,4 +1,4 @@
-﻿import 'package:flutter/material.dart';
+import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 import '../../config/config.dart';
 import '../../extensions/theme_extension.dart';
@@ -343,20 +343,6 @@ class _TipoEntregaSeleccionScreenState
                 : colorScheme.outline.withOpacity(isDark ? 0.3 : 0.2),
             width: isSelected ? 2.5 : 1.5,
           ),
-          boxShadow: [
-            if (isSelected)
-              BoxShadow(
-                color: color.withOpacity(isDark ? 0.2 : 0.3),
-                blurRadius: 12,
-                offset: const Offset(0, 4),
-              )
-            else
-              BoxShadow(
-                color: Colors.black.withOpacity(isDark ? 0.2 : 0.05),
-                blurRadius: 8,
-                offset: const Offset(0, 2),
-              ),
-          ],
         ),
         child: Row(
           children: [

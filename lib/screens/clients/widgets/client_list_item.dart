@@ -32,13 +32,6 @@ class ClientListItem extends StatelessWidget {
       decoration: BoxDecoration(
         borderRadius: BorderRadius.circular(16),
         color: colorScheme.surface,
-        boxShadow: [
-          BoxShadow(
-            color: colorScheme.shadow.withOpacity(0.06),
-            blurRadius: 10,
-            offset: const Offset(0, 4),
-          ),
-        ],
       ),
       child: Material(
         color: Colors.transparent,
@@ -72,22 +65,8 @@ class ClientListItem extends StatelessWidget {
       width: 60,
       height: 60,
       decoration: BoxDecoration(
-        gradient: LinearGradient(
-          colors: [
-            colorScheme.secondary,
-            colorScheme.secondary.withOpacity(0.7),
-          ],
-          begin: Alignment.topLeft,
-          end: Alignment.bottomRight,
-        ),
+        color: colorScheme.secondary,
         borderRadius: BorderRadius.circular(12),
-        boxShadow: [
-          BoxShadow(
-            color: colorScheme.secondary.withOpacity(0.3),
-            blurRadius: 8,
-            offset: const Offset(0, 4),
-          ),
-        ],
       ),
       child: Padding(
         padding: const EdgeInsets.all(2),
@@ -236,12 +215,7 @@ class ClientListItem extends StatelessWidget {
                         vertical: 3,
                       ),
                       decoration: BoxDecoration(
-                        gradient: LinearGradient(
-                          colors: [
-                            colorScheme.secondary,
-                            colorScheme.secondary.withOpacity(0.8),
-                          ],
-                        ),
+                        color: colorScheme.secondary,
                         borderRadius: BorderRadius.circular(10),
                       ),
                       child: Text(
@@ -268,24 +242,8 @@ class ClientListItem extends StatelessWidget {
         Container(
           padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
           decoration: BoxDecoration(
-            gradient: LinearGradient(
-              colors: client.activo
-                  ? [
-                      colorScheme.secondary,
-                      colorScheme.secondary.withOpacity(0.8),
-                    ]
-                  : [colorScheme.error, colorScheme.error.withOpacity(0.8)],
-            ),
+            color: client.activo ? colorScheme.secondary : colorScheme.error,
             borderRadius: BorderRadius.circular(12),
-            boxShadow: [
-              BoxShadow(
-                color:
-                    (client.activo ? colorScheme.secondary : colorScheme.error)
-                        .withOpacity(0.3),
-                blurRadius: 6,
-                offset: const Offset(0, 2),
-              ),
-            ],
           ),
           child: Text(
             client.activo ? 'Activo' : 'Inactivo',

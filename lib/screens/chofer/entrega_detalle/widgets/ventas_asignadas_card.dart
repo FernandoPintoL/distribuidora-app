@@ -78,7 +78,7 @@ class _VentasAsignadasCardState extends State<VentasAsignadasCard> {
     );
 
     return Card(
-      elevation: 2,
+      elevation: 0,
       child: Padding(
         padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 16),
         child: Column(

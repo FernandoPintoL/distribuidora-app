@@ -153,18 +153,11 @@ class _CajaScreenState extends State<CajaScreen> {
     final caja = cajaProvider.cajaActual!;
 
     return Card(
-      elevation: 4,
+      elevation: 0,
       child: Container(
         decoration: BoxDecoration(
           borderRadius: BorderRadius.circular(12),
-          gradient: LinearGradient(
-            colors: [
-              colorScheme.primary,
-              colorScheme.primary.withOpacity(0.7),
-            ],
-            begin: Alignment.topLeft,
-            end: Alignment.bottomRight,
-          ),
+          color: colorScheme.primary,
         ),
         padding: const EdgeInsets.all(20),
         child: Column(

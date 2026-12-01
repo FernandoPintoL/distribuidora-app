@@ -1,4 +1,4 @@
-﻿import 'package:flutter/material.dart';
+import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 import '../../models/models.dart';
 import '../../providers/providers.dart';
@@ -208,7 +208,7 @@ class _MisDireccionesScreenState extends State<MisDireccionesScreen> {
   Widget _buildDireccionCard(ClientAddress direccion) {
     return Card(
       margin: const EdgeInsets.only(bottom: 12),
-      elevation: 2,
+      elevation: 0,
       child: InkWell(
         onTap: () => _editarDireccion(direccion),
         borderRadius: BorderRadius.circular(12),

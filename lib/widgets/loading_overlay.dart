@@ -198,16 +198,6 @@ class _LoadingWidgetState extends State<_LoadingWidget>
               color: isDark ? theme.cardColor : Colors.white,
               borderRadius: BorderRadius.circular(24),
               // ✅ MEJORADO: Sombras adaptadas al tema
-              boxShadow: [
-                BoxShadow(
-                  color: isDark
-                      ? Colors.black.withAlpha((0.3 * 255).toInt())
-                      : Colors.black.withAlpha((0.15 * 255).toInt()),
-                  blurRadius: 30,
-                  offset: const Offset(0, 15),
-                  spreadRadius: 5,
-                ),
-              ],
             ),
             child: Column(
               mainAxisSize: MainAxisSize.min,
@@ -231,13 +221,6 @@ class _LoadingWidgetState extends State<_LoadingWidget>
                         height: 85,
                         decoration: BoxDecoration(
                           borderRadius: BorderRadius.circular(18),
-                          boxShadow: [
-                            BoxShadow(
-                              color: colorScheme.primary.withAlpha((0.2 * 255).toInt()),
-                              blurRadius: 20,
-                              spreadRadius: 2,
-                            ),
-                          ],
                         ),
                         child: ClipRRect(
                           borderRadius: BorderRadius.circular(18),
@@ -450,12 +433,7 @@ class _AnimatedLoadingBarState extends State<_AnimatedLoadingBar>
                       widthFactor: _animation.value,
                       child: Container(
                         decoration: BoxDecoration(
-                          gradient: LinearGradient(
-                            colors: [
-                              widget.primaryColor.withAlpha((0.6 * 255).toInt()),
-                              widget.primaryColor,
-                            ],
-                          ),
+                          color: widget.primaryColor.withAlpha((0.6 * 255).toInt()),
                         ),
                       ),
                     ),

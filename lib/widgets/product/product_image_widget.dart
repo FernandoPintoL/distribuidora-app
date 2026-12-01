@@ -37,19 +37,7 @@ class ProductImageWidget extends StatelessWidget {
       width: size,
       height: size,
       decoration: BoxDecoration(
-        gradient: LinearGradient(
-          begin: Alignment.topLeft,
-          end: Alignment.bottomRight,
-          colors: isDark
-              ? [
-                  colorScheme.surfaceContainerHighest,
-                  colorScheme.surfaceContainer,
-                ]
-              : [
-                  colorScheme.primaryContainer.withAlpha(30),
-                  colorScheme.surface,
-                ],
-        ),
+        color: isDark ? colorScheme.surfaceContainerHighest : colorScheme.primaryContainer.withAlpha(30),
         borderRadius: BorderRadius.circular(12),
         border: Border.all(
           color: isDark
@@ -57,15 +45,6 @@ class ProductImageWidget extends StatelessWidget {
               : colorScheme.primary.withAlpha(30),
           width: 1.5,
         ),
-        boxShadow: [
-          BoxShadow(
-            color: isDark
-                ? Colors.black.withAlpha(30)
-                : colorScheme.primary.withAlpha(8),
-            blurRadius: 8,
-            offset: const Offset(0, 3),
-          ),
-        ],
       ),
       child: Stack(
         alignment: Alignment.center,
@@ -125,13 +104,6 @@ class ProductImageWidget extends StatelessWidget {
                     topLeft: Radius.circular(8),
                     bottomRight: Radius.circular(12),
                   ),
-                  boxShadow: [
-                    BoxShadow(
-                      color: colorScheme.primary.withAlpha(100),
-                      blurRadius: 4,
-                      offset: const Offset(0, 2),
-                    ),
-                  ],
                 ),
                 child: Text(
                   product.categoria!.nombre.substring(0, 1).toUpperCase(),

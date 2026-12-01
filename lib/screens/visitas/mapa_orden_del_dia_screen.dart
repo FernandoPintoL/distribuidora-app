@@ -101,7 +101,7 @@ class _MapaOrdenDelDiaScreenState extends State<MapaOrdenDelDiaScreen> {
         title: const Text('Mapa de Visitas'),
         elevation: 0,
         flexibleSpace: Container(
-          decoration: BoxDecoration(gradient: AppGradients.teal),
+          decoration: BoxDecoration(color: AppGradients.teal),
         ),
         actions: [
           IconButton(
@@ -149,13 +149,6 @@ class _MapaOrdenDelDiaScreenState extends State<MapaOrdenDelDiaScreen> {
               decoration: BoxDecoration(
                 color: Colors.white,
                 borderRadius: BorderRadius.circular(8),
-                boxShadow: [
-                  BoxShadow(
-                    color: Colors.black.withOpacity(0.1),
-                    blurRadius: 6,
-                    offset: const Offset(0, 2),
-                  ),
-                ],
               ),
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
@@ -212,13 +205,6 @@ class _MapaOrdenDelDiaScreenState extends State<MapaOrdenDelDiaScreen> {
               padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
               decoration: BoxDecoration(
                 color: Colors.white.withOpacity(0.95),
-                boxShadow: [
-                  BoxShadow(
-                    color: Colors.black.withOpacity(0.1),
-                    blurRadius: 6,
-                    offset: const Offset(0, -2),
-                  ),
-                ],
               ),
               child: Column(
                 mainAxisSize: MainAxisSize.min,

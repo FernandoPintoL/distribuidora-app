@@ -44,7 +44,7 @@ class RouteInfoPanel extends StatelessWidget {
     final nextEntrega = pendingEntregas.isNotEmpty ? pendingEntregas.first : null;
 
     return Card(
-      elevation: 2,
+      elevation: 0,
       margin: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
       child: Padding(
         padding: const EdgeInsets.all(16),

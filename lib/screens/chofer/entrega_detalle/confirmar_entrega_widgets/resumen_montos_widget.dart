@@ -72,28 +72,14 @@ class ResumenMontosWidget extends StatelessWidget {
     return Container(
       padding: const EdgeInsets.all(16),
       decoration: BoxDecoration(
-        gradient: estaPerfecto
-            ? LinearGradient(
-                colors: [Colors.green[50]!, Colors.green[100]!],
-                begin: Alignment.topLeft,
-                end: Alignment.bottomRight,
-              )
-            : null,
-        color: estaPerfecto ? null : statusColor.withOpacity(0.08),
+        color: estaPerfecto
+            ? Colors.green[50]!
+            : statusColor.withOpacity(0.08),
         borderRadius: BorderRadius.circular(12),
         border: Border.all(
           color: statusColor.withOpacity(estaPerfecto ? 0.5 : 0.3),
           width: estaPerfecto ? 2.5 : 2,
         ),
-        boxShadow: estaPerfecto
-            ? [
-                BoxShadow(
-                  color: Colors.green.withOpacity(0.15),
-                  blurRadius: 8,
-                  spreadRadius: 2,
-                ),
-              ]
-            : null,
       ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
@@ -120,15 +106,6 @@ class ResumenMontosWidget extends StatelessWidget {
                 decoration: BoxDecoration(
                   color: statusColor,
                   borderRadius: BorderRadius.circular(20),
-                  boxShadow: estaPerfecto
-                      ? [
-                          BoxShadow(
-                            color: Colors.green.withOpacity(0.3),
-                            blurRadius: 6,
-                            spreadRadius: 1,
-                          ),
-                        ]
-                      : null,
                 ),
                 child: Row(
                   mainAxisSize: MainAxisSize.min,
@@ -285,12 +262,6 @@ class ResumenMontosWidget extends StatelessWidget {
               Container(
                 decoration: BoxDecoration(
                   borderRadius: BorderRadius.circular(8),
-                  boxShadow: [
-                    BoxShadow(
-                      color: statusColor.withOpacity(0.2),
-                      blurRadius: 4,
-                    ),
-                  ],
                 ),
                 child: ClipRRect(
                   borderRadius: BorderRadius.circular(8),

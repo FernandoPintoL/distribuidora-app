@@ -136,15 +136,6 @@ class _DireccionCardWidget extends StatelessWidget {
       decoration: BoxDecoration(
         borderRadius: BorderRadius.circular(16),
         color: isDark ? colorScheme.surface : Colors.white,
-        boxShadow: [
-          BoxShadow(
-            color: isDark
-                ? Colors.black.withOpacity(0.3)
-                : Colors.black.withOpacity(0.08),
-            blurRadius: 12,
-            offset: const Offset(0, 4),
-          ),
-        ],
         border: direccion.esPrincipal
             ? Border.all(color: Colors.green.shade400, width: 2)
             : null,
@@ -168,17 +159,6 @@ class _DireccionCardWidget extends StatelessWidget {
                             ? Colors.green
                             : colorScheme.primary,
                         borderRadius: BorderRadius.circular(12),
-                        boxShadow: [
-                          BoxShadow(
-                            color:
-                                (direccion.esPrincipal
-                                        ? Colors.green
-                                        : colorScheme.primary)
-                                    .withOpacity(0.3),
-                            blurRadius: 6,
-                            offset: const Offset(0, 3),
-                          ),
-                        ],
                       ),
                       child: Icon(
                         direccion.esPrincipal ? Icons.home : Icons.location_on,
@@ -218,13 +198,6 @@ class _DireccionCardWidget extends StatelessWidget {
                         decoration: BoxDecoration(
                           color: Colors.green,
                           borderRadius: BorderRadius.circular(12),
-                          boxShadow: [
-                            BoxShadow(
-                              color: Colors.green.withOpacity(0.3),
-                              blurRadius: 6,
-                              offset: const Offset(0, 3),
-                            ),
-                          ],
                         ),
                         child: Row(
                           mainAxisSize: MainAxisSize.min,

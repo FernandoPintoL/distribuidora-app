@@ -28,7 +28,7 @@ class HorarioView extends StatelessWidget {
         children: [
           // 📋 Header
           Container(
-            decoration: BoxDecoration(gradient: AppGradients.teal),
+            decoration: BoxDecoration(color: AppGradients.teal),
             padding: const EdgeInsets.all(16),
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,

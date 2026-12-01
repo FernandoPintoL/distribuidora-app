@@ -166,7 +166,7 @@ class _ProductGridItemState extends State<ProductGridItem>
         );
 
         return Card(
-          elevation: 3,
+          elevation: 0,
           color: cantidad > 0
               ? brownColorLight
               : (isDark ? colorScheme.surface : Colors.white),
@@ -391,7 +391,7 @@ class _ProductGridItemState extends State<ProductGridItem>
                                 style: IconButton.styleFrom(
                                   backgroundColor: brownColor,
                                   foregroundColor: Colors.white,
-                                  elevation: 2,
+                                  elevation: 0,
                                   shadowColor: brownColor.withAlpha(40),
                                   padding: EdgeInsets.zero,
                                 ),

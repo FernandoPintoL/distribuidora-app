@@ -1,4 +1,4 @@
-﻿import 'package:flutter/material.dart';
+import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:provider/provider.dart';
 import '../../extensions/theme_extension.dart';
@@ -306,18 +306,7 @@ class _ClientFormScreenState extends State<ClientFormScreen> {
               margin: const EdgeInsets.symmetric(horizontal: 8, vertical: 8),
               decoration: BoxDecoration(
                 borderRadius: BorderRadius.circular(12),
-                gradient: LinearGradient(
-                  colors: _isSavingClient
-                      ? [Colors.grey.shade400, Colors.grey.shade600]
-                      : [Colors.white, Colors.grey.shade100],
-                ),
-                boxShadow: [
-                  BoxShadow(
-                    color: Colors.black.withOpacity(0.2),
-                    blurRadius: 8,
-                    offset: const Offset(0, 3),
-                  ),
-                ],
+                color: _isSavingClient ? Colors.grey.shade400 : Colors.white,
               ),
               child: ElevatedButton.icon(
                 onPressed: _isSavingClient ? null : _saveClient,
@@ -761,17 +750,7 @@ class _ClientFormScreenState extends State<ClientFormScreen> {
                                   Container(
                                     padding: const EdgeInsets.all(8),
                                     decoration: BoxDecoration(
-                                      gradient: LinearGradient(
-                                        colors: _isActive
-                                            ? [
-                                                Colors.green.shade400,
-                                                Colors.green.shade600,
-                                              ]
-                                            : [
-                                                Colors.red.shade400,
-                                                Colors.red.shade600,
-                                              ],
-                                      ),
+                                      color: _isActive ? Colors.green.shade400 : Colors.red.shade400,
                                       borderRadius: BorderRadius.circular(8),
                                     ),
                                     child: Icon(
@@ -1011,13 +990,6 @@ class _ClientFormScreenState extends State<ClientFormScreen> {
       decoration: BoxDecoration(
         borderRadius: BorderRadius.circular(20),
         color: colorScheme.surface,
-        boxShadow: [
-          BoxShadow(
-            color: colorScheme.shadow.withOpacity(0.08),
-            blurRadius: 15,
-            offset: const Offset(0, 5),
-          ),
-        ],
       ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
@@ -1035,9 +1007,7 @@ class _ClientFormScreenState extends State<ClientFormScreen> {
                 Container(
                   padding: const EdgeInsets.all(10),
                   decoration: BoxDecoration(
-                    gradient: LinearGradient(
-                      colors: [accentColor, accentColor.withOpacity(0.7)],
-                    ),
+                    color: accentColor,
                     borderRadius: BorderRadius.circular(12),
                   ),
                   child: Icon(icon, color: colorScheme.onPrimary, size: 24),

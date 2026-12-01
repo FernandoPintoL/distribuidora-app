@@ -67,13 +67,6 @@ class PerfilRoleSpecificOptionsWidget extends StatelessWidget {
     return Container(
       decoration: BoxDecoration(
         borderRadius: BorderRadius.circular(16),
-        boxShadow: [
-          BoxShadow(
-            color: Colors.black.withOpacity(0.05),
-            blurRadius: 10,
-            offset: const Offset(0, 4),
-          ),
-        ],
       ),
       child: Card(
         elevation: 0,
@@ -85,9 +78,7 @@ class PerfilRoleSpecificOptionsWidget extends StatelessWidget {
               icon: Icons.location_on_outlined,
               title: 'Mis Direcciones',
               subtitle: 'Gestionar direcciones de entrega',
-              gradient: LinearGradient(
-                colors: [Colors.blue.shade400, Colors.blue.shade600],
-              ),
+              color: Colors.blue.shade400,
               onTap: () => Navigator.pushNamed(context, '/mis-direcciones'),
             ),
             // const Divider(height: 1, indent: 72),
@@ -96,9 +87,7 @@ class PerfilRoleSpecificOptionsWidget extends StatelessWidget {
               icon: Icons.shopping_bag_outlined,
               title: 'Mis Pedidos',
               subtitle: 'Ver historial de pedidos',
-              gradient: LinearGradient(
-                colors: [Colors.green.shade400, Colors.green.shade600],
-              ),
+              color: Colors.green.shade400,
               onTap: () {
                 ScaffoldMessenger.of(context).showSnackBar(
                   const SnackBar(
@@ -119,7 +108,7 @@ class PerfilRoleSpecificOptionsWidget extends StatelessWidget {
     required IconData icon,
     required String title,
     required String subtitle,
-    required Gradient gradient,
+    required Color color,
     required VoidCallback onTap,
   }) {
     final colorScheme = context.colorScheme;
@@ -129,7 +118,7 @@ class PerfilRoleSpecificOptionsWidget extends StatelessWidget {
       leading: Container(
         padding: const EdgeInsets.all(10),
         decoration: BoxDecoration(
-          gradient: gradient,
+          color: color,
           borderRadius: BorderRadius.circular(12),
         ),
         child: Icon(icon, color: Colors.white, size: 24),

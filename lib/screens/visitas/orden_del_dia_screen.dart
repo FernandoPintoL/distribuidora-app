@@ -967,7 +967,7 @@ class _OrdenDelDiaScreenState extends State<OrdenDelDiaScreen> {
         title: const Text('Orden del Día'),
         elevation: 0,
         flexibleSpace: Container(
-          decoration: BoxDecoration(gradient: AppGradients.teal),
+          decoration: BoxDecoration(color: AppGradients.teal),
         ),
         actions: [
           // ✅ NUEVO: Botón para ver mapa de todos los clientes
@@ -1260,7 +1260,7 @@ class _OrdenDelDiaScreenState extends State<OrdenDelDiaScreen> {
                     children: [
                       // ✅ Header con información del día y preventista
                       Container(
-                        decoration: BoxDecoration(gradient: AppGradients.teal),
+                        decoration: BoxDecoration(color: AppGradients.teal),
                         padding: const EdgeInsets.fromLTRB(20, 20, 20, 24),
                         child: Column(
                           crossAxisAlignment: CrossAxisAlignment.start,

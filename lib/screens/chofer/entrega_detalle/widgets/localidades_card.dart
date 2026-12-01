@@ -108,7 +108,7 @@ class LocalidadesCard extends StatelessWidget {
     }
 
     return Card(
-      elevation: 2,
+      elevation: 0,
       child: ExpansionTile(
         title: Row(
           children: [

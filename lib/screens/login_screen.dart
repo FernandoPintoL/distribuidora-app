@@ -184,21 +184,7 @@ class _LoginScreenState extends State<LoginScreen>
             width: 80,
             height: 80,
             decoration: BoxDecoration(
-              gradient: const LinearGradient(
-                begin: Alignment.topLeft,
-                end: Alignment.bottomRight,
-                colors: [
-                  Color(0xFF1E3A5F), // Azul Marino
-                  Color(0xFFD4A017), // Dorado
-                ],
-              ),
-              boxShadow: [
-                BoxShadow(
-                  color: const Color(0xFFD4A017).withValues(alpha: 0.3),
-                  blurRadius: 15,
-                  offset: const Offset(0, 5),
-                ),
-              ],
+              color: Color(0xFF1E3A5F),
             ),
             child: const Center(
               child: Image(
@@ -411,7 +397,7 @@ class _LoginScreenState extends State<LoginScreen>
           shape: RoundedRectangleBorder(
             borderRadius: BorderRadius.circular(12),
           ),
-          elevation: 2,
+          elevation: 0,
           shadowColor: const Color(0xFFD4A017).withValues(alpha: 0.4),
         ),
         child: authProvider.isLoading

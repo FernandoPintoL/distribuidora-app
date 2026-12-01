@@ -161,7 +161,7 @@ class _TabVentasWidgetState extends State<TabVentasWidget> {
   /// ✅ NUEVO 2026-06-15: Resumen total de pagos (simplificado)
   Widget _buildResumenTotal(Map<String, dynamic> resumen, bool isDarkMode) {
     return Card(
-      elevation: 1,
+      elevation: 0,
       child: Padding(
         padding: const EdgeInsets.all(12),
         child: Column(

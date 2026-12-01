@@ -41,7 +41,7 @@ class GpsTrackingStatusWidget extends StatelessWidget {
         : color.withOpacity(0.7);
 
     return Card(
-      elevation: 2,
+      elevation: 0,
       child: Container(
         padding: const EdgeInsets.all(16),
         decoration: BoxDecoration(

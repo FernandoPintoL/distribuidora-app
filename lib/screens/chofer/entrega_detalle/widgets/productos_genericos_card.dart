@@ -76,7 +76,7 @@ class _ProductosGenericosCardState extends State<ProductosGenericosCard> {
     }
 
     return Card(
-      elevation: 2,
+      elevation: 0,
       child: ExpansionTile(
         initiallyExpanded: true,
         title: Row(

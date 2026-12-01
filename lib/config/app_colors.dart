@@ -91,29 +91,6 @@ class AppColors {
   /// Texto de badge
   static const Color badgeText = Colors.white;
 
-  // ==================== GRADIENTES PRINCIPALES ====================
-
-  /// Gradiente principal Verde-Teal (AppBar, elementos destacados)
-  static const LinearGradient primaryGradient = LinearGradient(
-    colors: [primary, secondary], // Verde a Teal
-    begin: Alignment.topLeft,
-    end: Alignment.bottomRight,
-  );
-
-  /// Gradiente verde puro (para botones de acción primaria)
-  static const LinearGradient greenGradient = LinearGradient(
-    colors: [primaryLight, primaryDark], // Verde claro a oscuro
-    begin: Alignment.topLeft,
-    end: Alignment.bottomRight,
-  );
-
-  /// Gradiente teal puro (para información, estados secundarios)
-  static const LinearGradient tealGradient = LinearGradient(
-    colors: [secondaryLight, secondaryDark], // Teal claro a oscuro
-    begin: Alignment.topLeft,
-    end: Alignment.bottomRight,
-  );
-
   // ==================== MÉTODOS ====================
 
   /// Obtiene el par de colores (primario y secundario) para un rol específico
@@ -156,13 +133,4 @@ class AppColors {
     return colors.last;
   }
 
-  /// Obtiene el gradiente para un rol específico
-  static LinearGradient getRoleGradient(String role) {
-    final colors = getRoleColors(role);
-    return LinearGradient(
-      colors: colors,
-      begin: Alignment.topLeft,
-      end: Alignment.bottomRight,
-    );
-  }
 }

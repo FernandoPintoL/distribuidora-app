@@ -381,13 +381,6 @@ class _MisVentasScreenState extends State<MisVentasScreen> {
           color: colorScheme.surface,
           borderRadius: BorderRadius.circular(12),
           border: Border.all(color: colorScheme.outline.withOpacity(0.2)),
-          boxShadow: [
-            BoxShadow(
-              color: Colors.black.withOpacity(isDark ? 0.2 : 0.05),
-              blurRadius: 8,
-              offset: const Offset(0, 2),
-            ),
-          ],
         ),
         child: Material(
           color: Colors.transparent,

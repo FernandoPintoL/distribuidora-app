@@ -7,7 +7,7 @@ class PerfilInfoCardWidget extends StatelessWidget {
   final IconData icon;
   final String title;
   final String value;
-  final Gradient gradient;
+  final Color color;
 
   const PerfilInfoCardWidget({
     super.key,
@@ -15,7 +15,7 @@ class PerfilInfoCardWidget extends StatelessWidget {
     required this.icon,
     required this.title,
     required this.value,
-    required this.gradient,
+    required this.color,
   });
 
   @override
@@ -25,13 +25,6 @@ class PerfilInfoCardWidget extends StatelessWidget {
     return Container(
       decoration: BoxDecoration(
         borderRadius: BorderRadius.circular(16),
-        boxShadow: [
-          BoxShadow(
-            color: Colors.black.withOpacity(0.05),
-            blurRadius: 10,
-            offset: const Offset(0, 4),
-          ),
-        ],
       ),
       child: Card(
         elevation: 0,
@@ -43,7 +36,7 @@ class PerfilInfoCardWidget extends StatelessWidget {
               Container(
                 padding: const EdgeInsets.all(12),
                 decoration: BoxDecoration(
-                  gradient: gradient,
+                  color: color,
                   borderRadius: BorderRadius.circular(12),
                 ),
                 child: Icon(icon, color: Colors.white, size: 24),

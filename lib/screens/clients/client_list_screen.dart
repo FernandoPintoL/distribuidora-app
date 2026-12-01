@@ -305,12 +305,7 @@ class _ClientListScreenState extends State<ClientListScreen> {
                 ),
                 Container(
                   decoration: BoxDecoration(
-                    gradient: LinearGradient(
-                      colors: [
-                        colorScheme.secondary,
-                        colorScheme.secondary.withOpacity(0.8),
-                      ],
-                    ),
+                    color: colorScheme.secondary,
                     borderRadius: BorderRadius.circular(12),
                   ),
                   child: Material(

@@ -745,15 +745,6 @@ class FilterContainers {
             color: isSelected ? chipColor : chipColor.withOpacity(0.1),
             borderRadius: BorderRadius.circular(20),
             border: Border.all(color: chipColor, width: isSelected ? 2 : 1),
-            boxShadow: isSelected
-                ? [
-                    BoxShadow(
-                      color: chipColor.withOpacity(0.3),
-                      blurRadius: 8,
-                      offset: const Offset(0, 2),
-                    ),
-                  ]
-                : null,
           ),
           child: Row(
             mainAxisSize: MainAxisSize.min,

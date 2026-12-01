@@ -24,7 +24,7 @@ class _PerfilSecurityCardWidgetState extends State<PerfilSecurityCardWidget> {
       future: widget.authProvider.isBiometricLoginEnabled(),
       builder: (context, snapshot) {
         return Card(
-          elevation: 2,
+          elevation: 0,
           child: Column(
             children: [
               ListTile(

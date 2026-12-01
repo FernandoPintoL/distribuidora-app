@@ -93,13 +93,6 @@ class _AnimatedActionButtonState extends State<AnimatedActionButton>
                     color: widget.color.withAlpha((0.3 * 255).toInt()),
                     width: 1.5,
                   ),
-                  boxShadow: [
-                    BoxShadow(
-                      color: widget.color.withAlpha((0.2 * 255).toInt()),
-                      blurRadius: 8,
-                      offset: const Offset(0, 4),
-                    ),
-                  ],
                 ),
                 child: Column(
                   mainAxisSize: MainAxisSize.min,

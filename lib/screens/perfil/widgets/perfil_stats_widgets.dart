@@ -34,16 +34,7 @@ class PerfilRoleSpecificStatsWidget extends StatelessWidget {
       padding: const EdgeInsets.all(20),
       decoration: BoxDecoration(
         borderRadius: BorderRadius.circular(16),
-        gradient: LinearGradient(
-          colors: [Colors.teal.shade400, Colors.teal.shade600],
-        ),
-        boxShadow: [
-          BoxShadow(
-            color: Colors.teal.shade600.withOpacity(0.3),
-            blurRadius: 15,
-            offset: const Offset(0, 5),
-          ),
-        ],
+        color: Colors.teal.shade400,
       ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
@@ -99,16 +90,7 @@ class PerfilRoleSpecificStatsWidget extends StatelessWidget {
           padding: const EdgeInsets.all(20),
           decoration: BoxDecoration(
             borderRadius: BorderRadius.circular(16),
-            gradient: LinearGradient(
-              colors: [Colors.orange.shade400, Colors.orange.shade700],
-            ),
-            boxShadow: [
-              BoxShadow(
-                color: Colors.orange.withOpacity(0.3),
-                blurRadius: 15,
-                offset: const Offset(0, 5),
-              ),
-            ],
+            color: Colors.orange.shade400,
           ),
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
@@ -165,16 +147,7 @@ class PerfilRoleSpecificStatsWidget extends StatelessWidget {
       padding: const EdgeInsets.all(20),
       decoration: BoxDecoration(
         borderRadius: BorderRadius.circular(16),
-        gradient: LinearGradient(
-          colors: [Colors.green.shade400, Colors.green.shade700],
-        ),
-        boxShadow: [
-          BoxShadow(
-            color: Colors.green.withOpacity(0.3),
-            blurRadius: 15,
-            offset: const Offset(0, 5),
-          ),
-        ],
+        color: Colors.green.shade400,
       ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
@@ -218,16 +191,7 @@ class PerfilRoleSpecificStatsWidget extends StatelessWidget {
       padding: const EdgeInsets.all(20),
       decoration: BoxDecoration(
         borderRadius: BorderRadius.circular(16),
-        gradient: LinearGradient(
-          colors: [Colors.red.shade400, Colors.red.shade700],
-        ),
-        boxShadow: [
-          BoxShadow(
-            color: Colors.red.withOpacity(0.3),
-            blurRadius: 15,
-            offset: const Offset(0, 5),
-          ),
-        ],
+        color: Colors.red.shade400,
       ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,

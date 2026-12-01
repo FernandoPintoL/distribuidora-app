@@ -27,18 +27,11 @@ class VentaConvertidaSection extends StatelessWidget {
     return Padding(
       padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
       child: Card(
-        elevation: 2,
+        elevation: 0,
         child: Container(
           decoration: BoxDecoration(
             borderRadius: BorderRadius.circular(12),
-            gradient: LinearGradient(
-              begin: Alignment.topLeft,
-              end: Alignment.bottomRight,
-              colors: [
-                colorScheme.secondary.withOpacity(0.1),
-                colorScheme.secondary.withOpacity(0.05),
-              ],
-            ),
+            color: colorScheme.secondary.withOpacity(0.1),
           ),
           child: Padding(
             padding: const EdgeInsets.all(16),

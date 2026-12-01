@@ -298,7 +298,7 @@ class _RegistrarDevolucionScreenState extends State<RegistrarDevolucionScreen> {
   Widget _buildFechaDevolucion(BuildContext context) {
     final isDark = Theme.of(context).brightness == Brightness.dark;
     return Card(
-      elevation: 1,
+      elevation: 0,
       child: Padding(
         padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 2),
         child: Column(

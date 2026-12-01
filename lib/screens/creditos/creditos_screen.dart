@@ -1,4 +1,4 @@
-﻿import 'package:flutter/material.dart';
+import 'package:flutter/material.dart';
 import 'package:intl/intl.dart';
 import '../../config/app_colors.dart';
 import '../../config/app_text_styles.dart';
@@ -147,11 +147,7 @@ class _CreditosScreenState extends State<CreditosScreen>
       margin: const EdgeInsets.all(16),
       padding: const EdgeInsets.all(16),
       decoration: BoxDecoration(
-        gradient: LinearGradient(
-          colors: [colorEstado.withOpacity(0.1), colorEstado.withOpacity(0.05)],
-          begin: Alignment.topLeft,
-          end: Alignment.bottomRight,
-        ),
+        color: colorEstado.withOpacity(0.1),
         border: Border.all(color: colorEstado.withOpacity(0.3), width: 1.5),
         borderRadius: BorderRadius.circular(12),
       ),

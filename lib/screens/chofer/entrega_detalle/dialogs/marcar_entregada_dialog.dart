@@ -57,13 +57,6 @@ class MarcarEntregadaDialog {
             decoration: BoxDecoration(
               color: isDarkMode ? Colors.grey[850] : Colors.white,
               borderRadius: BorderRadius.circular(16),
-              boxShadow: [
-                BoxShadow(
-                  color: Colors.black.withValues(alpha: 0.2),
-                  blurRadius: 20,
-                  spreadRadius: 5,
-                ),
-              ],
             ),
             child: Column(
               mainAxisSize: MainAxisSize.min,

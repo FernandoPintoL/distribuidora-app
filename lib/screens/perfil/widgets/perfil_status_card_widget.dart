@@ -24,13 +24,6 @@ class PerfilStatusCardWidget extends StatelessWidget {
         color: isDark
             ? statusColor.withOpacity(0.1)
             : statusColor.withOpacity(0.05),
-        boxShadow: [
-          BoxShadow(
-            color: Colors.black.withOpacity(0.05),
-            blurRadius: 10,
-            offset: const Offset(0, 4),
-          ),
-        ],
       ),
       child: Row(
         children: [
@@ -39,13 +32,6 @@ class PerfilStatusCardWidget extends StatelessWidget {
             decoration: BoxDecoration(
               color: statusColor,
               shape: BoxShape.circle,
-              boxShadow: [
-                BoxShadow(
-                  color: statusColor.withOpacity(0.3),
-                  blurRadius: 10,
-                  offset: const Offset(0, 4),
-                ),
-              ],
             ),
             child: Icon(
               isActive ? Icons.check_circle : Icons.cancel,

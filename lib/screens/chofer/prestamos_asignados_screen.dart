@@ -360,7 +360,7 @@ class _PrestamosAsignadosScreenState extends State<PrestamosAsignadosScreen>
 
     return Card(
       margin: const EdgeInsets.symmetric(vertical: 8, horizontal: 4),
-      elevation: 2,
+      elevation: 0,
       // color: cardColor,
       shadowColor: cardColor,
       surfaceTintColor: cardColor,

@@ -219,7 +219,7 @@ class _EntregaDetalleScreenState extends State<EntregaDetalleScreen>
           return const SizedBox.shrink();
         }
         return Material(
-          elevation: 8,
+          elevation: 0,
           child: Container(
             padding: const EdgeInsets.all(12),
             constraints: BoxConstraints(

@@ -33,7 +33,7 @@ class _EntregaCardState extends State<EntregaCard> {
 
     return Card(
       margin: const EdgeInsets.symmetric(vertical: 8, horizontal: 12),
-      elevation: 4,
+      elevation: 0,
       color: cardColor,
       shadowColor: isDarkMode
           ? Colors.black.withAlpha((0.5 * 255).toInt())

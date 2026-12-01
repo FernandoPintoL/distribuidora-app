@@ -15,7 +15,7 @@ class EntregaInfoWidget extends StatelessWidget {
 
     return Card(
       margin: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
-      elevation: 2,
+      elevation: 0,
       color: isDark ? colorScheme.surface : Colors.white,
       shape: RoundedRectangleBorder(
         borderRadius: BorderRadius.circular(12),

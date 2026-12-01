@@ -315,11 +315,7 @@ class TablaProductosWidget extends StatelessWidget {
     return Container(
       padding: const EdgeInsets.all(12),
       decoration: BoxDecoration(
-        gradient: LinearGradient(
-          colors: isDarkMode
-              ? [Colors.grey[800]!, Colors.grey[700]!]
-              : [Colors.green[50]!, Colors.orange[50]!],
-        ),
+        color: isDarkMode ? Colors.grey[800]! : Colors.green[50]!,
         borderRadius: BorderRadius.circular(12),
         border: Border.all(
           color: isDarkMode ? Colors.orange[700]! : Colors.green[300]!,

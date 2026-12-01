@@ -20,10 +20,6 @@ class ModernFilterChip extends StatelessWidget {
   Widget build(BuildContext context) {
     final colorScheme = Theme.of(context).colorScheme;
     final Color chipColor = color ?? colorScheme.secondary;
-    final Color lightColor =
-        Color.lerp(chipColor, colorScheme.surface, 0.3) ?? chipColor;
-    final Color darkColor =
-        Color.lerp(chipColor, colorScheme.onSurface, 0.2) ?? chipColor;
 
     return GestureDetector(
       onTap: onTap,
@@ -31,11 +27,8 @@ class ModernFilterChip extends StatelessWidget {
         duration: const Duration(milliseconds: 200),
         padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
         decoration: BoxDecoration(
-          gradient: isSelected
-              ? LinearGradient(colors: [lightColor, darkColor])
-              : null,
           color: isSelected
-              ? null
+              ? chipColor
               : colorScheme.primaryContainer.withOpacity(0.3),
           borderRadius: BorderRadius.circular(20),
           border: Border.all(
@@ -44,15 +37,6 @@ class ModernFilterChip extends StatelessWidget {
                 : colorScheme.outline.withOpacity(0.3),
             width: isSelected ? 2 : 1,
           ),
-          boxShadow: isSelected
-              ? [
-                  BoxShadow(
-                    color: chipColor.withOpacity(0.3),
-                    blurRadius: 8,
-                    offset: const Offset(0, 3),
-                  ),
-                ]
-              : null,
         ),
         child: Row(
           mainAxisSize: MainAxisSize.min,

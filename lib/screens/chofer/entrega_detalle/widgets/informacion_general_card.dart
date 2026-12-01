@@ -22,7 +22,7 @@ class _InformacionGeneralCardState extends State<InformacionGeneralCard> {
     final colorScheme = Theme.of(context).colorScheme;
 
     return Card(
-      elevation: 1,
+      elevation: 0,
       shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
       child: Padding(
         padding: const EdgeInsets.all(12),

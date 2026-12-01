@@ -52,7 +52,7 @@ class _CarritoItemCardState extends State<CarritoItemCard> {
 
     return Card(
       margin: const EdgeInsets.symmetric(vertical: 8),
-      elevation: 4,
+      elevation: 0,
       shadowColor: Colors.black.withAlpha(30),
       color: isDark ? colorScheme.surface : Colors.white,
       shape: RoundedRectangleBorder(

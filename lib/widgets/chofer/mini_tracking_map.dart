@@ -181,7 +181,7 @@ class _MiniTrackingMapState extends State<MiniTrackingMap> {
 
     if (_isLoading) {
       return Card(
-        elevation: 4,
+        elevation: 0,
         margin: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
         color: cardColor,
         shadowColor: isDarkMode
@@ -204,7 +204,7 @@ class _MiniTrackingMapState extends State<MiniTrackingMap> {
 
     if (_errorMessage != null) {
       return Card(
-        elevation: 4,
+        elevation: 0,
         margin: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
         color: cardColor,
         shadowColor: isDarkMode
@@ -235,7 +235,7 @@ class _MiniTrackingMapState extends State<MiniTrackingMap> {
 
     if (_currentLocation == null) {
       return Card(
-        elevation: 4,
+        elevation: 0,
         margin: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
         color: cardColor,
         shadowColor: isDarkMode
@@ -263,7 +263,7 @@ class _MiniTrackingMapState extends State<MiniTrackingMap> {
     return GestureDetector(
       onTap: widget.onMapTap,
       child: Card(
-        elevation: 4,
+        elevation: 0,
         margin: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
         color: cardColor,
         shadowColor: isDarkMode
@@ -300,13 +300,6 @@ class _MiniTrackingMapState extends State<MiniTrackingMap> {
                 decoration: BoxDecoration(
                   color: isDarkMode ? Colors.grey[850] : Colors.white,
                   borderRadius: BorderRadius.circular(8),
-                  boxShadow: [
-                    BoxShadow(
-                      color: Colors.black.withAlpha((0.3 * 255).toInt()),
-                      blurRadius: 8,
-                      offset: const Offset(0, 4),
-                    ),
-                  ],
                 ),
                 child: Row(
                   children: [
@@ -336,7 +329,7 @@ class _MiniTrackingMapState extends State<MiniTrackingMap> {
               child: FloatingActionButton.small(
                 onPressed: widget.onMapTap,
                 backgroundColor: Colors.blue,
-                elevation: 4,
+                elevation: 0,
                 child: const Icon(Icons.expand, size: 20, color: Colors.white),
               ),
             ),

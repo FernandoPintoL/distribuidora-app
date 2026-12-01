@@ -64,6 +64,8 @@ class CustomGradientAppBar extends StatelessWidget
       title:
           titleWidget ??
           Text(title!, style: const TextStyle(fontWeight: FontWeight.bold)),
+      backgroundColor: bgColor,
+      surfaceTintColor: Colors.transparent,
       elevation: elevation,
       centerTitle: centerTitle,
       leading: leading,

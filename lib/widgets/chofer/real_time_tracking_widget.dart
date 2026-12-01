@@ -196,7 +196,7 @@ class _RealTimeTrackingWidgetState extends State<RealTimeTrackingWidget> {
   Widget build(BuildContext context) {
     if (_isLoading) {
       return Card(
-        elevation: 2,
+        elevation: 0,
         margin: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
         child: Container(
           height: 300,
@@ -213,7 +213,7 @@ class _RealTimeTrackingWidgetState extends State<RealTimeTrackingWidget> {
 
     if (_errorMessage != null) {
       return Card(
-        elevation: 2,
+        elevation: 0,
         margin: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
         child: Container(
           height: 300,
@@ -248,7 +248,7 @@ class _RealTimeTrackingWidgetState extends State<RealTimeTrackingWidget> {
 
     if (_currentLocation == null) {
       return Card(
-        elevation: 2,
+        elevation: 0,
         margin: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
         child: Container(
           height: 300,
@@ -264,7 +264,7 @@ class _RealTimeTrackingWidgetState extends State<RealTimeTrackingWidget> {
     }
 
     return Card(
-      elevation: 2,
+      elevation: 0,
       margin: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
       child: Stack(
         children: [
@@ -309,13 +309,6 @@ class _RealTimeTrackingWidgetState extends State<RealTimeTrackingWidget> {
               decoration: BoxDecoration(
                 color: Colors.white,
                 borderRadius: BorderRadius.circular(6),
-                boxShadow: [
-                  BoxShadow(
-                    color: Colors.black.withOpacity(0.15),
-                    blurRadius: 6,
-                    offset: const Offset(0, 2),
-                  ),
-                ],
               ),
               child: Row(
                 children: [

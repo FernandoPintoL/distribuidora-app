@@ -719,13 +719,6 @@ class _MapLocationSelectorState extends State<MapLocationSelector> {
                       decoration: BoxDecoration(
                         color: Colors.orange.shade700,
                         borderRadius: BorderRadius.circular(8),
-                        boxShadow: [
-                          BoxShadow(
-                            color: Colors.black.withOpacity(0.3),
-                            blurRadius: 8,
-                            offset: const Offset(0, 2),
-                          ),
-                        ],
                       ),
                       child: Row(
                         children: [

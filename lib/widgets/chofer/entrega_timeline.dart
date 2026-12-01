@@ -18,7 +18,7 @@ class EntregaTimeline extends StatelessWidget {
     final currentEstadoIndex = _getCurrentEstadoIndex();
 
     return Card(
-      elevation: 2,
+      elevation: 0,
       margin: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
       child: Padding(
         padding: const EdgeInsets.symmetric(vertical: 16),

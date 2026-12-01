@@ -100,5 +100,4 @@ class HomeScreenState extends BaseHomeScreenState<HomeScreen> {
       }
     }
   }
-
 }

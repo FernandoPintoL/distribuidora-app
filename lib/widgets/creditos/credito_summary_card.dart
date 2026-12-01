@@ -27,28 +27,12 @@ class CreditoSummaryCard extends StatelessWidget {
       child: Container(
         margin: const EdgeInsets.only(bottom: 16),
         decoration: BoxDecoration(
-          gradient: LinearGradient(
-            colors: [
-              colorEstado.withOpacity(0.15),
-              colorEstado.withOpacity(0.05),
-            ],
-            begin: Alignment.topLeft,
-            end: Alignment.bottomRight,
-          ),
+          color: colorEstado.withOpacity(0.15),
           border: Border.all(
             color: colorEstado.withOpacity(0.3),
             width: 1.5,
           ),
           borderRadius: BorderRadius.circular(12),
-          boxShadow: esCritico || estaExcedido
-              ? [
-                  BoxShadow(
-                    color: colorEstado.withOpacity(0.2),
-                    blurRadius: 8,
-                    offset: const Offset(0, 2),
-                  ),
-                ]
-              : null,
         ),
         child: Padding(
           padding: const EdgeInsets.all(16),

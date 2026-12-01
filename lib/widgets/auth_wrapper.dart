@@ -90,7 +90,7 @@ class _AuthWrapperState extends State<AuthWrapper> with WidgetsBindingObserver {
           screen = Scaffold(
             body: Center(
               child: Card(
-                elevation: 8,
+                elevation: 0,
                 shape: RoundedRectangleBorder(
                   borderRadius: BorderRadius.circular(24),
                 ),
@@ -135,15 +135,6 @@ class _AuthWrapperState extends State<AuthWrapper> with WidgetsBindingObserver {
                               height: 85,
                               decoration: BoxDecoration(
                                 borderRadius: BorderRadius.circular(18),
-                                boxShadow: [
-                                  BoxShadow(
-                                    color: colorScheme.secondary.withAlpha(
-                                      (0.2 * 255).toInt(),
-                                    ),
-                                    blurRadius: 20,
-                                    spreadRadius: 2,
-                                  ),
-                                ],
                               ),
                               child: ClipRRect(
                                 borderRadius: BorderRadius.circular(18),
@@ -190,14 +181,9 @@ class _AuthWrapperState extends State<AuthWrapper> with WidgetsBindingObserver {
                                     widthFactor: value,
                                     child: Container(
                                       decoration: BoxDecoration(
-                                        gradient: LinearGradient(
-                                          colors: [
-                                            colorScheme.secondary.withAlpha(
+                                        color: colorScheme.secondary.withAlpha(
                                               (0.6 * 255).toInt(),
                                             ),
-                                            colorScheme.secondary,
-                                          ],
-                                        ),
                                       ),
                                     ),
                                   ),

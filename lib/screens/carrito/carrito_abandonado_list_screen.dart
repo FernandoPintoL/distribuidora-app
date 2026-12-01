@@ -1,4 +1,4 @@
-﻿import 'package:flutter/material.dart';
+import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 import '../../providers/carrito_provider.dart';
 import '../../models/carrito.dart';
@@ -251,7 +251,7 @@ class _CarritoAbandonadoListScreenState
     final debeAlertarExpiracion = carritoProvider.debeAlertarExpiracion(carrito);
 
     return Card(
-      elevation: 2,
+      elevation: 0,
       margin: const EdgeInsets.only(bottom: 12),
       shape: RoundedRectangleBorder(
         borderRadius: BorderRadius.circular(12),

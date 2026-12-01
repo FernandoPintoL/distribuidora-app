@@ -16,41 +16,6 @@ String getPrimaryRole(dynamic user) {
   return roles.first.toString();
 }
 
-LinearGradient getRoleGradient(String role) {
-  switch (role.toLowerCase()) {
-    case 'admin':
-      return LinearGradient(
-        begin: Alignment.topLeft,
-        end: Alignment.bottomRight,
-        colors: [Colors.red.shade700, Colors.red.shade900],
-      );
-    case 'preventista':
-      return LinearGradient(
-        begin: Alignment.topLeft,
-        end: Alignment.bottomRight,
-        colors: [Colors.orange.shade600, Colors.deepOrange.shade800],
-      );
-    case 'cliente':
-      return LinearGradient(
-        begin: Alignment.topLeft,
-        end: Alignment.bottomRight,
-        colors: [Colors.teal.shade600, Colors.teal.shade900],
-      );
-    case 'chofer':
-      return LinearGradient(
-        begin: Alignment.topLeft,
-        end: Alignment.bottomRight,
-        colors: [Colors.green.shade600, Colors.green.shade900],
-      );
-    default:
-      return LinearGradient(
-        begin: Alignment.topLeft,
-        end: Alignment.bottomRight,
-        colors: [Colors.grey.shade700, Colors.grey.shade900],
-      );
-  }
-}
-
 Color getRoleColor(String role) {
   switch (role.toLowerCase()) {
     case 'admin':

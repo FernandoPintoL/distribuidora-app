@@ -244,7 +244,7 @@ class _PrestamoDetalleScreenState extends State<PrestamoDetalleScreen> {
     return Padding(
       padding: const EdgeInsets.all(16),
       child: Card(
-        elevation: 1,
+        elevation: 0,
         child: Padding(
           padding: const EdgeInsets.all(16),
           child: Column(
@@ -388,7 +388,7 @@ class _PrestamoDetalleScreenState extends State<PrestamoDetalleScreen> {
       padding: const EdgeInsets.symmetric(vertical: 8),
       child: Card(
         margin: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
-        elevation: 2,
+        elevation: 0,
         child: Column(
           children: [
             // Imagen del cliente
@@ -1375,7 +1375,7 @@ class _PrestamoDetalleScreenState extends State<PrestamoDetalleScreen> {
     return Padding(
       padding: const EdgeInsets.all(16),
       child: Card(
-        elevation: 1,
+        elevation: 0,
         child: Padding(
           padding: const EdgeInsets.all(16),
           child: Column(
