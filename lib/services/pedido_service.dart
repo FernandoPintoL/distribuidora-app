@@ -3,8 +3,45 @@ import 'package:flutter/material.dart';
 import '../models/models.dart';
 import 'api_service.dart';
 
+/// Una persona elegible en los filtros de pedidos y ventas.
+typedef PersonaFiltro = ({int id, String nombre});
+
+/// Quiénes se pueden elegir en los filtros.
+typedef PersonasParaFiltrar = ({
+  List<PersonaFiltro> preventistas,
+  List<PersonaFiltro> creadores,
+});
+
+/// Lee la respuesta de '/.../filtros/personas'. null si no vino bien.
+PersonasParaFiltrar? leerPersonasParaFiltrar(int? estado, dynamic datos) {
+  if (estado != 200 || datos is! Map || datos['data'] is! Map) return null;
+  List<PersonaFiltro> lista(dynamic items) => [
+    for (final item in items is List ? items : const [])
+      if (item case {'id': final int id, 'name': final String nombre})
+        (id: id, nombre: nombre),
+  ];
+  return (
+    preventistas: lista(datos['data']['preventistas']),
+    creadores: lista(datos['data']['creadores']),
+  );
+}
+
 class PedidoService {
   final ApiService _apiService = ApiService();
+
+  /// Valor del filtro "creado por" para los pedidos que hizo el propio cliente.
+  static const creadorCliente = 0;
+
+  /// Preventistas y creadores para filtrar. null si no se pudo cargar.
+  Future<PersonasParaFiltrar?> getPersonasFiltro() async {
+    try {
+      final response = await _apiService.get('/proformas/filtros/personas');
+      return leerPersonasParaFiltrar(response.statusCode, response.data);
+    } catch (e) {
+      debugPrint('⚠️ No se pudieron cargar las personas para filtrar: $e');
+      return null;
+    }
+  }
 
   /// Crear una nueva proforma
   ///
@@ -35,7 +72,8 @@ class PedidoService {
         'productos': items,
         'tipo_entrega': tipoEntrega, // NUEVO: Indicar si es DELIVERY o PICKUP
         'fecha_programada': fechaProgramada.toIso8601String(),
-        'requiere_envio': tipoEntrega == 'DELIVERY', // ✅ Nuevo: indica si requiere envío
+        'requiere_envio':
+            tipoEntrega == 'DELIVERY', // ✅ Nuevo: indica si requiere envío
       };
 
       // Agregar dirección SOLO si es DELIVERY
@@ -73,36 +111,36 @@ class PedidoService {
         debugPrint('   Dirección ID: $direccionId');
       }
       if (horaInicio != null) {
-        debugPrint('   Hora inicio: ${horaInicio.hour}:${horaInicio.minute.toString().padLeft(2, '0')}');
+        debugPrint(
+          '   Hora inicio: ${horaInicio.hour}:${horaInicio.minute.toString().padLeft(2, '0')}',
+        );
       }
       if (horaFin != null) {
-        debugPrint('   Hora fin: ${horaFin.hour}:${horaFin.minute.toString().padLeft(2, '0')}');
+        debugPrint(
+          '   Hora fin: ${horaFin.hour}:${horaFin.minute.toString().padLeft(2, '0')}',
+        );
       }
       debugPrint('   Cuerpo de la petición: ${requestBody.toString()}');
 
-      final response = await _apiService.post(
-        '/proformas',
-        data: requestBody,
-      );
+      final response = await _apiService.post('/proformas', data: requestBody);
 
       // Backend wraps proforma data inside data.proforma
-      final apiResponse = ApiResponse<Pedido>.fromJson(
-        response.data,
-        (data) {
-          // Extract proforma from nested structure if present
-          final proformaData = data is Map<String, dynamic> && data.containsKey('proforma')
-              ? data['proforma'] as Map<String, dynamic>
-              : data as Map<String, dynamic>;
-          return Pedido.fromJson(proformaData);
-        },
-      );
+      final apiResponse = ApiResponse<Pedido>.fromJson(response.data, (data) {
+        // Extract proforma from nested structure if present
+        final proformaData =
+            data is Map<String, dynamic> && data.containsKey('proforma')
+            ? data['proforma'] as Map<String, dynamic>
+            : data as Map<String, dynamic>;
+        return Pedido.fromJson(proformaData);
+      });
 
-      return apiResponse;
+      return apiResponse..additionalData = _faltantes(response.data);
     } on DioException catch (e) {
       return ApiResponse<Pedido>(
         success: false,
         message: _getErrorMessage(e),
         data: null,
+        additionalData: _faltantes(e.response?.data),
       );
     } catch (e) {
       return ApiResponse<Pedido>(
@@ -145,7 +183,8 @@ class PedidoService {
         'productos': items,
         'tipo_entrega': tipoEntrega,
         'fecha_programada': fechaProgramada.toIso8601String(),
-        'requiere_envio': tipoEntrega == 'DELIVERY', // ✅ Nuevo: indica si requiere envío
+        'requiere_envio':
+            tipoEntrega == 'DELIVERY', // ✅ Nuevo: indica si requiere envío
       };
 
       // Agregar dirección SOLO si es DELIVERY
@@ -170,7 +209,9 @@ class PedidoService {
 
       requestBody['politica_pago'] = politicaPago;
 
-      debugPrint('📝 Actualizando proforma #$proformaId con ${items.length} productos');
+      debugPrint(
+        '📝 Actualizando proforma #$proformaId con ${items.length} productos',
+      );
       debugPrint('   Cliente ID: $clienteId');
       debugPrint('   Tipo de entrega: $tipoEntrega');
       debugPrint('   Requiere envío: ${tipoEntrega == 'DELIVERY'}');
@@ -186,23 +227,22 @@ class PedidoService {
       );
 
       // Backend wraps proforma data inside data.proforma
-      final apiResponse = ApiResponse<Pedido>.fromJson(
-        response.data,
-        (data) {
-          // Extract proforma from nested structure if present
-          final proformaData = data is Map<String, dynamic> && data.containsKey('proforma')
-              ? data['proforma'] as Map<String, dynamic>
-              : data as Map<String, dynamic>;
-          return Pedido.fromJson(proformaData);
-        },
-      );
+      final apiResponse = ApiResponse<Pedido>.fromJson(response.data, (data) {
+        // Extract proforma from nested structure if present
+        final proformaData =
+            data is Map<String, dynamic> && data.containsKey('proforma')
+            ? data['proforma'] as Map<String, dynamic>
+            : data as Map<String, dynamic>;
+        return Pedido.fromJson(proformaData);
+      });
 
-      return apiResponse;
+      return apiResponse..additionalData = _faltantes(response.data);
     } on DioException catch (e) {
       return ApiResponse<Pedido>(
         success: false,
         message: _getErrorMessage(e),
         data: null,
+        additionalData: _faltantes(e.response?.data),
       );
     } catch (e) {
       return ApiResponse<Pedido>(
@@ -211,6 +251,12 @@ class PedidoService {
         data: null,
       );
     }
+  }
+
+  /// Productos que no alcanzan, si el servidor los detalla en el error.
+  Map<String, dynamic>? _faltantes(dynamic cuerpo) {
+    final productos = cuerpo is Map ? cuerpo['productos_sin_stock'] : null;
+    return productos == null ? null : {'productos_sin_stock': productos};
   }
 
   /// Obtener historial de pedidos del cliente autenticado
@@ -235,9 +281,18 @@ class PedidoService {
     DateTime? fechaVencimientoHasta,
     DateTime? fechaEntregaSolicitadaDesde,
     DateTime? fechaEntregaSolicitadaHasta,
+    int? preventistaId,
+    int? creadorId,
   }) async {
     try {
       final queryParams = <String, dynamic>{'page': page, 'per_page': perPage};
+
+      if (preventistaId != null) queryParams['preventista_id'] = preventistaId;
+      if (creadorId == creadorCliente) {
+        queryParams['creado_por_cliente'] = 1;
+      } else if (creadorId != null) {
+        queryParams['usuario_creador_id'] = creadorId;
+      }
 
       if (estado != null) {
         queryParams['estado'] = estado;
@@ -249,8 +304,7 @@ class PedidoService {
       }
 
       if (fechaHasta != null) {
-        final manana = fechaHasta.add(const Duration(days: 1));
-        queryParams['fecha_hasta'] = _formatearFecha(manana);
+        queryParams['fecha_hasta'] = _formatearFecha(fechaHasta);
       }
 
       // ✅ ACTUALIZADO: Cambiar de 'cliente' a 'search' para búsqueda unificada
@@ -260,19 +314,28 @@ class PedidoService {
 
       // ✅ NUEVO: Agregar filtros de fechas específicas
       if (fechaVencimientoDesde != null) {
-        queryParams['fecha_vencimiento_desde'] = _formatearFecha(fechaVencimientoDesde);
+        queryParams['fecha_vencimiento_desde'] = _formatearFecha(
+          fechaVencimientoDesde,
+        );
       }
 
       if (fechaVencimientoHasta != null) {
-        queryParams['fecha_vencimiento_hasta'] = _formatearFecha(fechaVencimientoHasta);
+        // El servidor excluye este día (los otros 'hasta' sí lo incluyen)
+        queryParams['fecha_vencimiento_hasta'] = _formatearFecha(
+          fechaVencimientoHasta.add(const Duration(days: 1)),
+        );
       }
 
       if (fechaEntregaSolicitadaDesde != null) {
-        queryParams['fecha_entrega_solicitada_desde'] = _formatearFecha(fechaEntregaSolicitadaDesde);
+        queryParams['fecha_entrega_solicitada_desde'] = _formatearFecha(
+          fechaEntregaSolicitadaDesde,
+        );
       }
 
       if (fechaEntregaSolicitadaHasta != null) {
-        queryParams['fecha_entrega_solicitada_hasta'] = _formatearFecha(fechaEntregaSolicitadaHasta);
+        queryParams['fecha_entrega_solicitada_hasta'] = _formatearFecha(
+          fechaEntregaSolicitadaHasta,
+        );
       }
 
       final response = await _apiService.get(

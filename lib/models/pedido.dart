@@ -113,6 +113,7 @@ class Pedido {
   final String? tipoEntrega; // DELIVERY, PICKUP
   final String? politicaPago; // CONTRA_ENTREGA, CREDITO, etc
   final int? preventistaId; // ID del preventista asignado
+  final String? preventista; // Su nombre, o el del preventista del cliente
   final bool requiereEnvio; // ¿Requiere envío?
   final bool coordinacionCompletada; // ¿Coordinación completada?
 
@@ -183,6 +184,7 @@ class Pedido {
     this.tipoEntrega,
     this.politicaPago,
     this.preventistaId,
+    this.preventista,
     this.requiereEnvio = false,
     this.coordinacionCompletada = false,
     this.ventaId,
@@ -385,6 +387,10 @@ class Pedido {
         tipoEntrega: json['tipo_entrega'] as String?,
         politicaPago: json['politica_pago'] as String?,
         preventistaId: json['preventista_id'] as int?,
+        preventista: switch (json['preventista']) {
+          {'name': final String nombre} => nombre,
+          _ => null,
+        },
         requiereEnvio: json['requiere_envio'] as bool? ?? false,
         coordinacionCompletada:
             json['coordinacion_completada'] as bool? ?? false,
@@ -563,6 +569,7 @@ class Pedido {
       'tipo_entrega': tipoEntrega,
       'politica_pago': politicaPago,
       'preventista_id': preventistaId,
+      'preventista': preventista == null ? null : {'name': preventista},
       'requiere_envio': requiereEnvio,
       'coordinacion_completada': coordinacionCompletada,
       // ✅ NUEVO: Incluir información de venta
@@ -634,6 +641,7 @@ class Pedido {
     String? tipoEntrega,
     String? politicaPago,
     int? preventistaId,
+    String? preventista,
     bool? requiereEnvio,
     bool? coordinacionCompletada,
     int? ventaId,
@@ -714,6 +722,7 @@ class Pedido {
       tipoEntrega: tipoEntrega ?? this.tipoEntrega,
       politicaPago: politicaPago ?? this.politicaPago,
       preventistaId: preventistaId ?? this.preventistaId,
+      preventista: preventista ?? this.preventista,
       requiereEnvio: requiereEnvio ?? this.requiereEnvio,
       coordinacionCompletada:
           coordinacionCompletada ?? this.coordinacionCompletada,
@@ -765,6 +774,12 @@ class Pedido {
     // Verificar si existe relación venta (por ventaId)
     return ventaId != null && ventaId! > 0;
   }
+
+  /// El vencimiento solo importa mientras el pedido sigue en espera.
+  bool get puedeVencer =>
+      fechaVencimiento != null &&
+      !esVenta &&
+      (estadoCodigo == 'PENDIENTE' || estadoCodigo == 'APROBADA');
 
   /// Obtener el estado de pago si es venta (historial)
   String? get estadoPagoFromHistorial {

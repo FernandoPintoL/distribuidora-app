@@ -18,12 +18,10 @@ export 'reporte_ventas_provider.dart'; // ✅ NUEVO: Reporte de productos vendid
 export 'cliente_credito_provider.dart';
 export 'caja_provider.dart';
 export 'gasto_provider.dart';
-export 'productos_agrupados_provider.dart';
 export 'theme_provider.dart';
 export 'banner_publicitario_provider.dart';
 export 'prestamos_provider.dart';  // ✅ NUEVO: Gestión de préstamos para choferes
 export 'estado_logistico_provider.dart';  // ✅ NUEVO: Estados logísticos dinámicos
 export 'localidad_provider.dart';  // ✅ NUEVO: Localidades dinámicas
 export 'cuentas_por_cobrar_provider.dart';  // ✅ NUEVO: Cuentas por cobrar con filtros
-export 'cuenta_por_cobrar_detalle_provider.dart';  // ✅ NUEVO: Detalle de cuenta con pagos
 export 'stock_notification_provider.dart';  // ✅ NUEVO: Notificaciones de nuevo stock disponible

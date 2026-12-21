@@ -1,12 +1,16 @@
-﻿import 'package:distribuidora/extensions/theme_extension.dart';
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 import '../../models/models.dart';
+import '../../config/app_colors.dart';
 import '../../providers/providers.dart';
 import '../../widgets/direccion_form_widget.dart';
 import '../../widgets/widgets.dart';
-import '../../config/config.dart';
+import '../cliente/widgets/home/home_estilo.dart';
+import '../pedidos/widgets/entrega_piezas.dart';
+import '../pedidos/widgets/pedido_piezas.dart';
 
+/// Agrega o corrige una dirección de entrega. La usan el cliente, con las
+/// suyas, y el preventista. Devuelve true si se guardó.
 class DireccionFormScreenForClient extends StatefulWidget {
   final int clientId;
   final ClientAddress? direccion;
@@ -25,258 +29,167 @@ class DireccionFormScreenForClient extends StatefulWidget {
 class _DireccionFormScreenForClientState
     extends State<DireccionFormScreenForClient> {
   final _formKey = GlobalKey<FormState>();
-  late TextEditingController _direccionController;
-  late TextEditingController _observacionesController;
-  bool _esPrincipal = false;
-  bool _isSaving = false;
-  double? _latitude;
-  double? _longitude;
-  int? _selectedLocalidadId;
+  late final _direccion = TextEditingController(
+    text: widget.direccion?.direccion ?? '',
+  );
+  late final _observaciones = TextEditingController(
+    text: widget.direccion?.observaciones ?? '',
+  );
+  late bool _esPrincipal = widget.direccion?.esPrincipal ?? false;
+  late double? _latitud = _punto?.latitud;
+  late double? _longitud = _punto?.longitud;
+  late int? _localidadId = widget.direccion?.localidadId;
+  bool _guardando = false;
+  String? _error;
 
-  @override
-  void initState() {
-    super.initState();
-    _direccionController = TextEditingController(
-      text: widget.direccion?.direccion ?? '',
-    );
-    _observacionesController = TextEditingController(
-      text: widget.direccion?.observaciones ?? '',
-    );
-    _esPrincipal = widget.direccion?.esPrincipal ?? false;
-    _latitude = widget.direccion?.latitud;
-    _longitude = widget.direccion?.longitud;
-    _selectedLocalidadId = widget.direccion?.localidadId;
-
-    debugPrint('ðŸ“ Inicializando DireccionFormScreenForClient');
-    debugPrint('   - DirecciÃ³n: ${widget.direccion?.direccion}');
-    debugPrint('   - Localidad ID: $_selectedLocalidadId');
-    debugPrint('   - Es Principal: $_esPrincipal');
-  }
+  /// La dirección, si ya está marcada en el mapa.
+  ClientAddress? get _punto =>
+      widget.direccion?.tienePunto == true ? widget.direccion : null;
 
   @override
   void dispose() {
-    _direccionController.dispose();
-    _observacionesController.dispose();
+    _direccion.dispose();
+    _observaciones.dispose();
     super.dispose();
   }
 
-  Future<void> _guardarDireccion() async {
-    if (!_formKey.currentState!.validate()) {
+  Future<void> _guardar() async {
+    if (!_formKey.currentState!.validate()) return;
+    FocusScope.of(context).unfocus();
+    setState(() {
+      _guardando = true;
+      _error = null;
+    });
+
+    final clientes = context.read<ClientProvider>();
+    final anterior = widget.direccion;
+    final observaciones = _observaciones.text.trim();
+    final bien = anterior == null
+        ? await clientes.createClientAddress(
+            widget.clientId,
+            direccion: _direccion.text.trim(),
+            observaciones: observaciones.isEmpty ? null : observaciones,
+            esPrincipal: _esPrincipal,
+            latitud: _latitud,
+            longitud: _longitud,
+            localidadId: _localidadId,
+          )
+        : await clientes.updateClientAddress(
+            widget.clientId,
+            anterior.id!,
+            direccion: _direccion.text.trim(),
+            // Vacías también se mandan: si no, no se podrían borrar
+            observaciones: observaciones,
+            esPrincipal: _esPrincipal,
+            latitud: _latitud,
+            longitud: _longitud,
+            localidadId: _localidadId,
+          );
+    if (!mounted) return;
+
+    if (!bien) {
+      setState(() {
+        _guardando = false;
+        _error = clientes.errorMessage ?? 'Inténtalo de nuevo.';
+      });
       return;
     }
-
-    setState(() => _isSaving = true);
-
-    final clientProvider = context.read<ClientProvider>();
-
-    bool success;
-    if (widget.direccion == null) {
-      // Crear nueva direcciÃ³n
-      debugPrint(
-        'ðŸ“ Creando nueva direcciÃ³n con localidad_id: $_selectedLocalidadId',
-      );
-      success = await clientProvider.createClientAddress(
-        widget.clientId,
-        direccion: _direccionController.text.trim(),
-        ciudad: null, // Ya no se usa
-        departamento: null, // Ya no se usa
-        codigoPostal: null, // Ya no se usa
-        observaciones: _observacionesController.text.trim().isEmpty
-            ? null
-            : _observacionesController.text.trim(),
-        esPrincipal: _esPrincipal,
-        activa: true,
-        latitud: _latitude,
-        longitud: _longitude,
-        localidadId: _selectedLocalidadId,
-      );
-    } else {
-      // Actualizar direcciÃ³n existente
-      debugPrint(
-        'ðŸ“ Actualizando direcciÃ³n con localidad_id: $_selectedLocalidadId',
-      );
-      success = await clientProvider.updateClientAddress(
-        widget.clientId,
-        widget.direccion!.id!,
-        direccion: _direccionController.text.trim(),
-        ciudad: null, // Ya no se usa
-        departamento: null, // Ya no se usa
-        codigoPostal: null, // Ya no se usa
-        observaciones: _observacionesController.text.trim().isEmpty
-            ? null
-            : _observacionesController.text.trim(),
-        esPrincipal: _esPrincipal,
-        activa: true,
-        latitud: _latitude,
-        longitud: _longitude,
-        localidadId: _selectedLocalidadId,
-      );
-    }
-
-    if (mounted) {
-      setState(() => _isSaving = false);
-
-      if (success) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(
-            content: Text(
-              widget.direccion == null
-                  ? 'Dirección agregada correctamente'
-                  : 'Dirección actualizada correctamente',
-            ),
-            backgroundColor: Colors.green,
-          ),
-        );
-        Navigator.pop(context, true);
-      } else {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(
-            content: Text(
-              clientProvider.errorMessage ?? 'Error al guardar la dirección',
-            ),
-            backgroundColor: Colors.red,
-          ),
-        );
-      }
-    }
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(
+        content: Text(
+          anterior == null ? 'Dirección agregada' : 'Dirección actualizada',
+        ),
+      ),
+    );
+    Navigator.pop(context, true);
   }
 
   @override
   Widget build(BuildContext context) {
-    final isEditing = widget.direccion != null;
+    final editando = widget.direccion != null;
+    final error = _error;
 
     return Scaffold(
       appBar: CustomGradientAppBar(
-        title: isEditing ? 'Editar Dirección' : 'Nueva Dirección',
+        title: editando ? 'Editar dirección' : 'Nueva dirección',
       ),
       body: Form(
         key: _formKey,
-        child: ListView(
+        child: SingleChildScrollView(
           padding: const EdgeInsets.all(16),
-          children: [
-            // Info card
-            Container(
-              padding: const EdgeInsets.all(16),
-              decoration: BoxDecoration(
-                color: Colors.blue.shade50,
-                borderRadius: BorderRadius.circular(12),
-                border: Border.all(color: Colors.blue.shade200),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              DireccionFormWidget(
+                direccionController: _direccion,
+                observacionesController: _observaciones,
+                initialLatitude: _latitud,
+                initialLongitude: _longitud,
+                initialLocalidadId: _localidadId,
+                onLocationChanged: (lat, lng) => setState(() {
+                  _latitud = lat;
+                  _longitud = lng;
+                }),
+                onLocalidadChanged: (id) => setState(() => _localidadId = id),
               ),
-              child: Row(
-                children: [
-                  Icon(Icons.info_outline, color: Colors.blue.shade700),
-                  const SizedBox(width: 12),
-                  Expanded(
-                    child: Text(
-                      'Esta dirección se usará para entregas de pedidos del cliente',
-                      style: TextStyle(color: Colors.blue.shade900),
-                    ),
-                  ),
-                ],
-              ),
-            ),
-            const SizedBox(height: 24),
-
-            // Componente reutilizable de ubicaciÃ³n
-            DireccionFormWidget(
-              direccionController: _direccionController,
-              observacionesController: _observacionesController,
-              initialLatitude: _latitude,
-              initialLongitude: _longitude,
-              initialLocalidadId: _selectedLocalidadId,
-              onLocationChanged: (lat, lng) {
-                setState(() {
-                  _latitude = lat;
-                  _longitude = lng;
-                });
-              },
-              onLocalidadChanged: (localidadId) {
-                setState(() {
-                  _selectedLocalidadId = localidadId;
-                });
-              },
-            ),
-            const SizedBox(height: 20),
-
-            // Marcar como principal
-            Container(
-              decoration: BoxDecoration(
-                border: Border.all(color: Colors.grey.shade300),
-                borderRadius: BorderRadius.circular(12),
-              ),
-              child: SwitchListTile(
-                activeColor: context.colorScheme.secondary,
-                title: const Text(
-                  'Marcar como dirección principal',
-                  style: TextStyle(fontWeight: FontWeight.w500),
-                ),
-                subtitle: const Text(
-                  'Esta será la dirección predeterminada para entregas',
-                  style: TextStyle(fontSize: 12),
-                ),
-                value: _esPrincipal,
-                onChanged: (value) {
-                  setState(() => _esPrincipal = value);
-                },
-                secondary: Icon(
-                  _esPrincipal ? Icons.home : Icons.home_outlined,
-                  color: _esPrincipal
-                      ? context.colorScheme.secondary
-                      : Colors.grey,
-                ),
-              ),
-            ),
-            const SizedBox(height: 32),
-
-            // BotÃ³n de guardar
-            SizedBox(
-              height: 50,
-              child: ElevatedButton.icon(
-                onPressed: _isSaving ? null : _guardarDireccion,
-                icon: _isSaving
-                    ? const SizedBox(
-                        width: 20,
-                        height: 20,
-                        child: CircularProgressIndicator(
-                          strokeWidth: 2,
-                          valueColor: AlwaysStoppedAnimation<Color>(
-                            Colors.white,
-                          ),
-                        ),
-                      )
-                    : const Icon(Icons.save),
-                label: Text(
-                  _isSaving
-                      ? 'Guardando...'
-                      : isEditing
-                      ? 'Actualizar Dirección'
-                      : 'Guardar Dirección',
-                ),
-                style: ElevatedButton.styleFrom(
+              // La principal deja de serlo al elegir otra, no desde aquí
+              if (widget.direccion?.esPrincipal != true) ...[
+                const SizedBox(height: 16),
+                Material(
+                  color: Theme.of(context).cardColor,
                   shape: RoundedRectangleBorder(
-                    borderRadius: BorderRadius.circular(12),
+                    borderRadius: BorderRadius.circular(HomeEstilo.radio),
+                    side: BorderSide(color: HomeEstilo.borde(context)),
                   ),
-                ),
-              ),
-            ),
-            const SizedBox(height: 16),
-
-            // BotÃ³n de cancelar
-            if (!_isSaving)
-              SizedBox(
-                height: 50,
-                child: OutlinedButton(
-                  onPressed: () => Navigator.pop(context),
-                  style: OutlinedButton.styleFrom(
-                    shape: RoundedRectangleBorder(
-                      borderRadius: BorderRadius.circular(12),
+                  clipBehavior: Clip.antiAlias,
+                  child: SwitchListTile(
+                    value: _esPrincipal,
+                    onChanged: _guardando
+                        ? null
+                        : (valor) => setState(() => _esPrincipal = valor),
+                    contentPadding: const EdgeInsets.symmetric(horizontal: 14),
+                    activeTrackColor: AppColors.secondaryLight,
+                    activeThumbColor: AppColors.primaryDark,
+                    title: const Text(
+                      'Dirección principal',
+                      style: TextStyle(
+                        fontSize: 15,
+                        fontWeight: FontWeight.w600,
+                      ),
+                    ),
+                    subtitle: Text(
+                      'La que aparece elegida en cada pedido',
+                      style: TextStyle(
+                        fontSize: 13,
+                        color: HomeEstilo.textoSuave(context),
+                      ),
                     ),
                   ),
-                  child: const Text('Cancelar'),
                 ),
-              ),
-          ],
+              ],
+            ],
+          ),
         ),
+      ),
+      bottomNavigationBar: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          if (error != null)
+            Padding(
+              padding: const EdgeInsets.all(16),
+              child: PedidoAviso(
+                icono: Icons.error_outline,
+                titulo: 'No se pudo guardar la dirección',
+                texto: error,
+                color: PedidoAviso.rojo(context),
+              ),
+            ),
+          BarraAccion(
+            texto: 'Guardar dirección',
+            ocupado: _guardando,
+            onTap: _guardar,
+          ),
+        ],
       ),
     );
   }

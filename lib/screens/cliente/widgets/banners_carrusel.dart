@@ -1,6 +1,8 @@
 import 'package:flutter/material.dart';
 import 'package:cached_network_image/cached_network_image.dart';
+import '../../../config/app_colors.dart';
 import '../../../models/banner_publicitario.dart';
+import '../../../services/promocion_navegacion.dart';
 
 /// Widget BannersCarrusel - Muestra banners publicitarios en un carrusel
 ///
@@ -83,7 +85,13 @@ class _BannersCarruselState extends State<BannersCarrusel> {
             itemCount: widget.banners.length,
             itemBuilder: (context, index) {
               final banner = widget.banners[index];
-              return _BannerCard(banner: banner);
+              return Padding(
+                padding: const EdgeInsets.symmetric(horizontal: 16),
+                child: ClipRRect(
+                  borderRadius: BorderRadius.circular(16),
+                  child: _BannerCard(banner: banner),
+                ),
+              );
             },
           ),
         ),
@@ -91,20 +99,21 @@ class _BannersCarruselState extends State<BannersCarrusel> {
         // Indicadores de página
         if (widget.banners.length > 1)
           Padding(
-            padding: const EdgeInsets.symmetric(vertical: 12.0),
+            padding: const EdgeInsets.only(top: 10),
             child: Row(
               mainAxisAlignment: MainAxisAlignment.center,
               children: List.generate(
                 widget.banners.length,
                 (index) => Padding(
                   padding: const EdgeInsets.symmetric(horizontal: 4.0),
-                  child: Container(
-                    width: 8,
+                  child: AnimatedContainer(
+                    duration: const Duration(milliseconds: 250),
+                    width: _currentPage == index ? 20 : 8,
                     height: 8,
                     decoration: BoxDecoration(
-                      shape: BoxShape.circle,
+                      borderRadius: BorderRadius.circular(4),
                       color: _currentPage == index
-                          ? const Color(0xFF2563EB) // Azul activo
+                          ? AppColors.secondary
                           : Colors.grey.shade300,
                     ),
                   ),
@@ -125,8 +134,14 @@ class _BannerCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final promocion = banner.promocion;
     return GestureDetector(
-      onTap: () => _mostrarImagenAmpliada(context),
+      onTap: () => promocion != null
+          ? PromocionNavegacion.abrirProducto(
+              promocion.productoId,
+              context: context,
+            )
+          : _mostrarImagenAmpliada(context),
       child: Stack(
         children: [
           // Imagen de fondo
@@ -196,6 +211,55 @@ class _BannerCard extends StatelessWidget {
               ],
             ),
           ),
+
+          // Promoción: precio elegido y aviso de que se puede tocar
+          if (promocion != null)
+            Positioned(
+              top: 12,
+              right: 12,
+              child: Container(
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 10,
+                  vertical: 6,
+                ),
+                decoration: BoxDecoration(
+                  color: const Color(0xFF059669),
+                  borderRadius: BorderRadius.circular(20),
+                  boxShadow: const [
+                    BoxShadow(color: Colors.black26, blurRadius: 6),
+                  ],
+                ),
+                child: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Icon(
+                      promocion.esCombo
+                          ? Icons.inventory_2_outlined
+                          : Icons.shopping_bag_outlined,
+                      size: 14,
+                      color: Colors.white,
+                    ),
+                    const SizedBox(width: 4),
+                    Text(
+                      promocion.precio != null
+                          ? 'Bs ${promocion.precio!.toStringAsFixed(2)}'
+                          : (promocion.esCombo ? 'Ver combo' : 'Ver producto'),
+                      style: const TextStyle(
+                        color: Colors.white,
+                        fontSize: 13,
+                        fontWeight: FontWeight.bold,
+                      ),
+                    ),
+                    const SizedBox(width: 2),
+                    const Icon(
+                      Icons.chevron_right,
+                      size: 16,
+                      color: Colors.white,
+                    ),
+                  ],
+                ),
+              ),
+            ),
         ],
       ),
     );

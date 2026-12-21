@@ -1,15 +1,40 @@
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
-import '../../extensions/theme_extension.dart';
+import '../../config/app_colors.dart';
+import '../../models/prestamo_ubicacion.dart';
 import '../../providers/prestamos_provider.dart';
-import '../../providers/auth_provider.dart';
-import '../../config/app_text_styles.dart';
-import '../../config/app_urls.dart';
-import 'prestamo_detalle_screen.dart';
+import '../../widgets/widgets.dart';
+import '../cliente/widgets/home/filtro_chip.dart';
+import '../cliente/widgets/home/home_estilo.dart';
+import '../pedidos/widgets/pedido_estado_etiqueta.dart';
+import '../pedidos/widgets/pedido_piezas.dart';
+import '../perfil/widgets/perfil_opciones.dart';
+import '../products/widgets/catalogo_grilla.dart';
 import 'crear_prestamo_cliente_screen.dart';
 import 'crear_prestamo_evento_screen.dart';
+import 'prestamo_detalle_screen.dart';
+import 'widgets/prestamo_piezas.dart';
+import 'widgets/prestamo_vista.dart';
 
-/// Pantalla que muestra los 3 tipos de préstamos asignados al chofer
+enum _Filtro {
+  todos('Todos', null),
+  activos('Activos', Color(0xFF503CBD)),
+  terminados('Terminados', Color(0xFF16A34A)),
+  cancelados('Cancelados', Color(0xFFDC2626));
+
+  final String nombre;
+  final Color? color;
+  const _Filtro(this.nombre, this.color);
+
+  bool incluye(PrestamoVista prestamo) => switch (this) {
+    todos => true,
+    activos => prestamo.activo,
+    terminados => prestamo.terminado,
+    cancelados => prestamo.cancelado,
+  };
+}
+
+/// Los préstamos del chofer: a clientes, a eventos y de proveedores.
 class PrestamosAsignadosScreen extends StatefulWidget {
   final bool showAppBar;
 
@@ -20,957 +45,534 @@ class PrestamosAsignadosScreen extends StatefulWidget {
       _PrestamosAsignadosScreenState();
 }
 
-class _PrestamosAsignadosScreenState extends State<PrestamosAsignadosScreen>
-    with SingleTickerProviderStateMixin {
-  late TabController _tabController;
-
-  // Búsqueda y filtrado
-  final Map<String, TextEditingController> _searchControllers = {
-    'cliente': TextEditingController(),
-    'evento': TextEditingController(),
-    'proveedor': TextEditingController(),
-  };
-
-  final Map<String, Set<String>> _estadosFiltrados = {
-    'cliente': {},
-    'evento': {},
-    'proveedor': {},
-  };
-
+class _PrestamosAsignadosScreenState extends State<PrestamosAsignadosScreen> {
   @override
   void initState() {
     super.initState();
-    _tabController = TabController(length: 3, vsync: this);
-
-    // ✅ Cargar préstamos cuando se abre la pantalla
     WidgetsBinding.instance.addPostFrameCallback((_) {
-      _cargarPrestamos();
+      if (mounted) _cargar();
     });
   }
 
-  /// Cargar préstamos del chofer actual
-  void _cargarPrestamos() {
-    try {
-      final authProvider = context.read<AuthProvider>();
-      final prestamosProvider = context.read<PrestamosProvider>();
+  /// Con 0 el servidor usa al usuario de la sesión.
+  Future<void> _cargar() =>
+      context.read<PrestamosProvider>().cargarPrestamosDelChofer(0);
 
-      if (authProvider.user != null) {
-        debugPrint('📦 Cargando préstamos para: ${authProvider.user!.name}');
-        // ✅ REFACTORIZADO: Pasar 0 para que el backend obtenga del token JWT
-        prestamosProvider.cargarPrestamosDelChofer(0);
-      } else {
-        debugPrint('❌ Usuario no autenticado');
-      }
-    } catch (e) {
-      debugPrint('❌ Error cargando préstamos: $e');
-    }
-  }
-
-  /// Mostrar menú para crear préstamo a cliente o evento
-  void _mostrarMenuCrearPrestamo() {
-    showModalBottomSheet(
+  Future<void> _nuevo() async {
+    final pantalla = await showModalBottomSheet<Widget>(
       context: context,
-      builder: (context) {
-        return Container(
-          padding: const EdgeInsets.symmetric(vertical: 16),
+      isScrollControlled: true,
+      builder: (hoja) => SafeArea(
+        child: SingleChildScrollView(
+          padding: const EdgeInsets.all(16),
           child: Column(
             mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-              Padding(
-                padding: const EdgeInsets.only(bottom: 16),
-                child: Text(
-                  'Crear Préstamo',
-                  style: Theme.of(context).textTheme.titleLarge,
+              const Text(
+                'Nuevo préstamo',
+                style: TextStyle(fontSize: 18, fontWeight: FontWeight.w700),
+              ),
+              const SizedBox(height: 12),
+              PerfilOpciones([
+                PerfilOpcion(
+                  icono: Icons.person_outline,
+                  color: const Color(0xFF2563EB),
+                  titulo: 'A un cliente',
+                  detalle: 'Canastillas y embases, con o sin una venta',
+                  onTap: () =>
+                      Navigator.pop(hoja, const CrearPrestamoClienteScreen()),
                 ),
-              ),
-              ListTile(
-                leading: const Icon(Icons.person),
-                title: const Text('Préstamo a Cliente'),
-                onTap: () async {
-                  Navigator.pop(context);
-                  final resultado = await Navigator.push<bool>(
-                    context,
-                    MaterialPageRoute(
-                      builder: (context) =>
-                          const CrearPrestamoClienteScreen(),
-                    ),
-                  );
-
-                  if (resultado == true && mounted) {
-                    _cargarPrestamos();
-                    // ✅ Mostrar SnackBar de forma segura después de que el frame se estabilice
-                    Future.microtask(() {
-                      if (mounted) {
-                        ScaffoldMessenger.of(context).showSnackBar(
-                          const SnackBar(
-                            content:
-                                Text('✅ Préstamo a cliente creado exitosamente'),
-                            backgroundColor: Colors.green,
-                          ),
-                        );
-                      }
-                    });
-                  }
-                },
-              ),
-              ListTile(
-                leading: const Icon(Icons.event),
-                title: const Text('Préstamo a Evento'),
-                onTap: () async {
-                  Navigator.pop(context);
-                  final resultado = await Navigator.push<bool>(
-                    context,
-                    MaterialPageRoute(
-                      builder: (context) =>
-                          const CrearPrestamoEventoScreen(),
-                    ),
-                  );
-
-                  if (resultado == true && mounted) {
-                    _cargarPrestamos();
-                    // ✅ Mostrar SnackBar de forma segura después de que el frame se estabilice
-                    Future.microtask(() {
-                      if (mounted) {
-                        ScaffoldMessenger.of(context).showSnackBar(
-                          const SnackBar(
-                            content:
-                                Text('✅ Préstamo a evento creado exitosamente'),
-                            backgroundColor: Colors.green,
-                          ),
-                        );
-                      }
-                    });
-                  }
-                },
-              ),
-              const Divider(),
-              ListTile(
-                title: const Text('Cancelar'),
-                onTap: () => Navigator.pop(context),
-              ),
+                PerfilOpcion(
+                  icono: Icons.event_outlined,
+                  color: const Color(0xFF9333EA),
+                  titulo: 'A un evento',
+                  detalle: 'Con encargado, lugar y una o más ventas',
+                  onTap: () =>
+                      Navigator.pop(hoja, const CrearPrestamoEventoScreen()),
+                ),
+              ]),
             ],
           ),
-        );
-      },
+        ),
+      ),
     );
-  }
-
-  @override
-  void dispose() {
-    _tabController.dispose();
-    for (var controller in _searchControllers.values) {
-      controller.dispose();
-    }
-    super.dispose();
+    if (pantalla == null || !mounted) return;
+    final creado = await Navigator.push<bool>(
+      context,
+      MaterialPageRoute(builder: (_) => pantalla),
+    );
+    if (creado == true && mounted) _cargar();
   }
 
   @override
   Widget build(BuildContext context) {
-    final isDark = Theme.of(context).brightness == Brightness.dark;
+    final acento = HomeEstilo.acento(context);
+    final prestamos = context.watch<PrestamosProvider>();
 
-    return Scaffold(
-      appBar: widget.showAppBar ? _buildAppBar() : null,
-      body: Column(
-        children: [
-          // Tabs con conteo de préstamos
-          Consumer<PrestamosProvider>(
-            builder: (context, provider, _) {
-              return TabBar(
-                controller: _tabController,
-                labelColor: Theme.of(context).colorScheme.secondary,
-                indicatorColor: Theme.of(context).colorScheme.secondary,
-                tabs: [
-                  Tab(
-                    text: 'Clientes (${provider.prestamosClientes.length})',
-                    icon: const Icon(Icons.person),
-                  ),
-                  Tab(
-                    text: 'Eventos (${provider.prestamosEventos.length})',
-                    icon: const Icon(Icons.event),
-                  ),
-                  Tab(
-                    text:
-                        'Proveedores (${provider.prestamosProveedores.length})',
-                    icon: const Icon(Icons.business),
-                  ),
-                ],
-              );
-            },
-          ),
-          // Contenido de tabs
-          Expanded(
-            child: TabBarView(
-              controller: _tabController,
-              children: [
-                _buildPrestamosList('cliente'),
-                _buildPrestamosList('evento'),
-                _buildPrestamosList('proveedor'),
-              ],
-            ),
-          ),
-        ],
-      ),
-      floatingActionButton: FloatingActionButton(
-        onPressed: () {
-          _mostrarMenuCrearPrestamo();
-        },
-        child: const Icon(Icons.add),
-      ),
-    );
-  }
-
-  PreferredSizeWidget _buildAppBar() {
-    return AppBar(
-      title: Consumer2<AuthProvider, PrestamosProvider>(
-        builder: (context, authProvider, prestamosProvider, _) {
-          final totalPrestamos =
-              prestamosProvider.prestamosClientes.length +
-              prestamosProvider.prestamosEventos.length +
-              prestamosProvider.prestamosProveedores.length;
-
-          return Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              const Text('Préstamos Asignados'),
-              Text(
-                'Total: $totalPrestamos',
-                style: const TextStyle(
-                  fontSize: 12,
-                  fontWeight: FontWeight.w400,
-                ),
-              ),
-            ],
-          );
-        },
-      ),
-      elevation: 0,
-    );
-  }
-
-  Widget _buildPrestamosList(String tipo) {
-    return Consumer<PrestamosProvider>(
-      builder: (context, provider, _) {
-        List<dynamic> prestamos = [];
-        bool loading = false;
-
-        switch (tipo) {
-          case 'cliente':
-            prestamos = provider.prestamosClientes;
-            loading = provider.loadingClientes;
-            break;
-          case 'evento':
-            prestamos = provider.prestamosEventos;
-            loading = provider.loadingEventos;
-            break;
-          case 'proveedor':
-            prestamos = provider.prestamosProveedores;
-            loading = provider.loadingProveedores;
-            break;
-        }
-
-        debugPrint(
-          '🔍 [PRESTAMOS_$tipo] loading=$loading, count=${prestamos.length}',
-        );
-
-        if (loading) {
-          return const Center(child: CircularProgressIndicator());
-        }
-
-        // Filtrar prestamos
-        final prestamosFiltrados = _filtrarPrestamos(prestamos, tipo);
-
-        if (prestamos.isEmpty) {
-          final isDark = Theme.of(context).brightness == Brightness.dark;
-          return Center(
-            child: Column(
-              mainAxisAlignment: MainAxisAlignment.center,
-              children: [
-                Icon(_getIconForType(tipo), size: 64),
-                const SizedBox(height: 16),
-                Text('No hay préstamos asignados'),
-              ],
-            ),
-          );
-        }
-
-        return RefreshIndicator(
-          onRefresh: () => _refreshPrestamos(context, tipo),
-          child: Column(
-            children: [
-              _buildFilterSection(tipo),
-              Expanded(
-                child: prestamosFiltrados.isEmpty
-                    ? Center(
-                        child: Text(
-                          'No hay resultados con los filtros aplicados',
-                          style: Theme.of(context).textTheme.bodyMedium,
-                        ),
-                      )
-                    : ListView.builder(
-                        padding: const EdgeInsets.all(8),
-                        itemCount: prestamosFiltrados.length,
-                        itemBuilder: (context, index) {
-                          final prestamo = prestamosFiltrados[index];
-                          return _buildPrestamoCard(context, prestamo, tipo);
-                        },
-                      ),
-              ),
-            ],
-          ),
-        );
-      },
-    );
-  }
-
-  Widget _buildPrestamoCard(
-    BuildContext context,
-    dynamic prestamo,
-    String tipo,
-  ) {
-    String nombre = '';
-    String subtitulo = '';
-    String estado = '';
-    String id = prestamo.id?.toString() ?? 'N/A';
-
-    switch (tipo) {
-      case 'cliente':
-        nombre = prestamo.cliente?.nombre ?? 'Cliente desconocido';
-        estado = prestamo.estado ?? '';
-        subtitulo = '$estado';
-        break;
-      case 'evento':
-        nombre = prestamo.nombreEvento ?? 'Evento desconocido';
-        estado = prestamo.estado ?? '';
-        subtitulo = estado.isNotEmpty
-            ? 'Estado: $estado'
-            : 'Encargado: ${prestamo.encargadoEvento ?? 'N/A'}';
-        break;
-      case 'proveedor':
-        nombre = prestamo.proveedor?.nombre ?? 'Proveedor desconocido';
-        estado = prestamo.estado ?? '';
-        subtitulo = 'Estado: $estado';
-        debugPrint(
-          '🔧 [PROVEEDOR] ID=$id, Estado=$estado, Objeto Estado=${prestamo.estado}',
-        );
-        break;
-    }
-
-    final cardColor = _getColorByEstado(context, estado);
-    final isDark = Theme.of(context).brightness == Brightness.dark;
-
-    return Card(
-      margin: const EdgeInsets.symmetric(vertical: 8, horizontal: 4),
-      elevation: 0,
-      // color: cardColor,
-      shadowColor: cardColor,
-      surfaceTintColor: cardColor,
-      shape: RoundedRectangleBorder(
-        borderRadius: BorderRadius.circular(12),
-        side: BorderSide(color: cardColor, width: 2),
-      ),
-      child: InkWell(
-        onTap: () async {
-          await Navigator.of(context).push(
-            MaterialPageRoute(
-              builder: (context) =>
-                  PrestamoDetalleScreen(prestamo: prestamo, tipo: tipo),
-            ),
-          );
-          // ✅ Refrescar después de regresar de la navegación
-          _cargarPrestamos();
-        },
-        child: Padding(
-          padding: const EdgeInsets.all(12),
-          child: Row(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              _buildProfileWidget(context, tipo, prestamo),
-              const SizedBox(width: 12),
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(
-                      nombre,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: TextStyle(
-                        fontWeight: FontWeight.bold,
-                        fontSize: 18,
-                        color: cardColor,
-                      ),
-                    ),
-
-                    const SizedBox(height: 4),
-                    Text(
-                      subtitulo,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: TextStyle(
-                        fontWeight: FontWeight.bold,
-                        color: cardColor,
-                      ),
-                    ),
-                    const SizedBox(height: 4),
-                    Text(
-                      'Folio: #$id',
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                    ),
-                    // ✅ MEJORADO: Mostrar todas las ubicaciones del préstamo
-                    if (prestamo.ubicaciones != null &&
-                        prestamo.ubicaciones!.isNotEmpty) ...[
-                      const SizedBox(height: 6),
-                      ..._buildUbicacionesWidgets(
-                        context,
-                        prestamo.ubicaciones!,
-                      ),
-                    ],
-                  ],
-                ),
-              ),
-              const SizedBox(width: 8),
-              PopupMenuButton(
-                itemBuilder: (context) => [
-                  PopupMenuItem(
-                    child: const Row(
-                      children: [
-                        Icon(Icons.cancel, color: Colors.red, size: 20),
-                        SizedBox(width: 8),
-                        Text('Anular', style: TextStyle(color: Colors.red)),
-                      ],
-                    ),
-                    onTap: () {
-                      Future.delayed(const Duration(milliseconds: 100), () {
-                        _mostrarDialogoAnular(context, prestamo, tipo);
-                      });
-                    },
-                  ),
-                ],
-                child: const Icon(Icons.more_vert, size: 20),
-              ),
-            ],
-          ),
-        ),
-      ),
-    );
-  }
-
-  /// Mostrar diálogo para confirmar anulación
-  void _mostrarDialogoAnular(BuildContext context, dynamic prestamo, String tipo) {
-    final razonController = TextEditingController();
-
-    showDialog(
-      context: context,
-      builder: (context) => AlertDialog(
-        title: const Text('Anular Préstamo'),
-        content: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.start,
+    return DefaultTabController(
+      length: 3,
+      child: Scaffold(
+        appBar: widget.showAppBar
+            ? const CustomGradientAppBar(title: 'Préstamos')
+            : null,
+        body: Column(
           children: [
-            const Text('¿Está seguro de que desea anular este préstamo?'),
-            const SizedBox(height: 16),
-            TextField(
-              controller: razonController,
-              maxLines: 3,
-              decoration: InputDecoration(
-                hintText: 'Razón de anulación (opcional)',
-                border: OutlineInputBorder(
-                  borderRadius: BorderRadius.circular(8),
-                ),
-                fillColor: Colors.grey.shade100,
-                filled: true,
+            Material(
+              color: Theme.of(context).cardColor,
+              child: TabBar(
+                labelColor: acento,
+                unselectedLabelColor: HomeEstilo.textoSuave(context),
+                indicatorColor: acento,
+                indicatorSize: TabBarIndicatorSize.tab,
+                dividerColor: HomeEstilo.borde(context),
+                labelPadding: const EdgeInsets.symmetric(horizontal: 4),
+                tabs: [
+                  for (final (nombre, tipo, cantidad) in [
+                    ('Clientes', 'cliente', prestamos.prestamosClientes.length),
+                    ('Eventos', 'evento', prestamos.prestamosEventos.length),
+                    (
+                      'Proveedores',
+                      'proveedor',
+                      prestamos.prestamosProveedores.length,
+                    ),
+                  ])
+                    Tab(
+                      height: 64,
+                      child: FittedBox(
+                        fit: BoxFit.scaleDown,
+                        child: Column(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            Icon(iconoPrestamo(tipo), size: 22),
+                            const SizedBox(height: 2),
+                            Text(
+                              '$nombre ($cantidad)',
+                              style: const TextStyle(
+                                fontSize: 13,
+                                fontWeight: FontWeight.w600,
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                    ),
+                ],
+              ),
+            ),
+            Expanded(
+              child: TabBarView(
+                children: [
+                  for (final tipo in const ['cliente', 'evento', 'proveedor'])
+                    _Lista(tipo, key: ValueKey(tipo), onCargar: _cargar),
+                ],
               ),
             ),
           ],
         ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(context),
-            child: const Text('Cancelar'),
+        floatingActionButton: FloatingActionButton.extended(
+          onPressed: _nuevo,
+          backgroundColor: AppColors.secondaryLight,
+          foregroundColor: AppColors.primaryDark,
+          icon: const Icon(Icons.add),
+          label: const Text(
+            'Nuevo préstamo',
+            style: TextStyle(fontWeight: FontWeight.w700),
           ),
-          FilledButton.tonal(
-            onPressed: () async {
-              Navigator.pop(context);
-              await _anularPrestamo(prestamo, tipo, razonController.text);
-            },
-            style: FilledButton.styleFrom(
-              backgroundColor: Colors.red,
-              foregroundColor: Colors.white,
-            ),
-            child: const Text('Anular Préstamo'),
-          ),
-        ],
+        ),
       ),
     );
   }
+}
 
-  /// Anular préstamo
-  Future<void> _anularPrestamo(
-    dynamic prestamo,
-    String tipo,
-    String razon,
-  ) async {
-    try {
-      final prestamosProvider = context.read<PrestamosProvider>();
-      final prestamoId = prestamo.id;
+/// Los préstamos de un tipo, con búsqueda y filtro por estado.
+class _Lista extends StatefulWidget {
+  final String tipo;
+  final Future<void> Function() onCargar;
 
-      bool resultado = false;
+  const _Lista(this.tipo, {super.key, required this.onCargar});
 
-      switch (tipo) {
-        case 'cliente':
-          resultado = await prestamosProvider.anularPrestamoCliente(
-            prestamoId,
-            razonAnulacion: razon.isNotEmpty ? razon : null,
-          );
-          break;
-        case 'evento':
-          resultado = await prestamosProvider.anularPrestamoEvento(
-            prestamoId,
-            razonAnulacion: razon.isNotEmpty ? razon : null,
-          );
-          break;
-        case 'proveedor':
-          resultado = await prestamosProvider.anularPrestamoProveedor(
-            prestamoId,
-            razonAnulacion: razon.isNotEmpty ? razon : null,
-          );
-          break;
-      }
+  @override
+  State<_Lista> createState() => _ListaState();
+}
 
-      if (mounted) {
-        if (resultado) {
-          ScaffoldMessenger.of(context).showSnackBar(
-            const SnackBar(
-              content: Text('✅ Préstamo anulado exitosamente'),
-              backgroundColor: Colors.green,
-            ),
-          );
-          _cargarPrestamos();
-        } else {
-          final error = prestamosProvider.error ?? 'Error anulando préstamo';
-          ScaffoldMessenger.of(context).showSnackBar(
-            SnackBar(
-              content: Text('❌ $error'),
-              backgroundColor: Colors.red,
-            ),
-          );
-        }
-      }
-    } catch (e) {
-      if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(
-            content: Text('❌ Error: $e'),
-            backgroundColor: Colors.red,
-          ),
-        );
-      }
-    }
+class _ListaState extends State<_Lista> with AutomaticKeepAliveClientMixin {
+  final _busqueda = TextEditingController();
+  _Filtro _filtro = _Filtro.todos;
+
+  @override
+  bool get wantKeepAlive => true;
+
+  @override
+  void dispose() {
+    _busqueda.dispose();
+    super.dispose();
   }
 
-  IconData _getIconForType(String tipo) {
-    switch (tipo) {
-      case 'cliente':
-        return Icons.person;
-      case 'evento':
-        return Icons.event;
-      case 'proveedor':
-        return Icons.business;
-      default:
-        return Icons.inventory; // ✅ CORREGIDO: Icons.package no existe
-    }
-  }
-
-  Color _getColorByEstado(BuildContext context, String estado) {
-    final isDark = Theme.of(context).brightness == Brightness.dark;
-
-    if (estado.isEmpty) {
-      return isDark ? Colors.grey.shade800 : Colors.grey.shade100;
-    }
-
-    if (estado == 'COMPLETAMENTE_DEVUELTO') {
-      return Color(0xFF1B5E20);
-    }
-
-    // ACTIVO y PARCIALMENTE_DEVUELTO
-    if (estado == 'ACTIVO' || estado == 'PARCIALMENTE_DEVUELTO') {
-      return Color(0xFF503CBD);
-    }
-
-    //CANCELADO
-    if (estado == 'CANCELADO') {
-      return Color(0xFFB71C1C);
-    }
-
-    return isDark ? Colors.grey.shade800 : Colors.grey.shade100;
-  }
-
-  /// Construir widget de perfil del cliente o icono genérico
-  Widget _buildProfileWidget(
-    BuildContext context,
-    String tipo,
-    dynamic prestamo,
-  ) {
-    // Si es cliente y tiene foto de perfil, mostrar imagen
-    if (tipo == 'cliente' && prestamo.cliente?.fotoPerfil != null) {
-      return _buildClienteImageWidget(prestamo.cliente!.fotoPerfil!);
-    }
-
-    // Si es cliente pero sin foto, mostrar avatar con iniciales
-    if (tipo == 'cliente') {
-      return _buildClienteAvatarWidget(prestamo.cliente?.nombre ?? 'C');
-    }
-
-    // Para evento y proveedor, mostrar icono genérico
-    return Container(
-      width: 48,
-      height: 48,
-      decoration: BoxDecoration(borderRadius: BorderRadius.circular(8)),
-      child: Icon(_getIconForType(tipo)),
+  Future<void> _abrir(dynamic prestamo) async {
+    await Navigator.push(
+      context,
+      MaterialPageRoute(
+        builder: (_) =>
+            PrestamoDetalleScreen(prestamo: prestamo, tipo: widget.tipo),
+      ),
     );
+    if (mounted) widget.onCargar();
   }
 
-  /// Widget para mostrar imagen de cliente
-  Widget _buildClienteImageWidget(String fotoPerfil) {
-    final imageUrl = AppUrls.buildImageUrl(fotoPerfil);
+  Future<void> _anular(PrestamoVista prestamo) async {
+    final razon = await showDialog<String>(
+      context: context,
+      builder: (_) => _AnularDialogo(prestamo),
+    );
+    if (razon == null || !mounted) return;
 
-    return ClipRRect(
-      borderRadius: BorderRadius.circular(8),
-      child: Container(
-        width: 48,
-        height: 48,
-        color: Theme.of(context).primaryColor.withAlpha(50),
-        child: Image.network(
-          imageUrl,
-          fit: BoxFit.cover,
-          errorBuilder: (context, error, stackTrace) {
-            debugPrint('❌ Error cargando imagen: $imageUrl - $error');
-            return Container(
-              color: Theme.of(context).primaryColor.withAlpha(50),
-              child: Icon(Icons.person, color: Theme.of(context).primaryColor),
-            );
-          },
-          loadingBuilder: (context, child, loadingProgress) {
-            if (loadingProgress == null) return child;
-            return Center(
-              child: SizedBox(
-                width: 20,
-                height: 20,
-                child: CircularProgressIndicator(
-                  value: loadingProgress.expectedTotalBytes != null
-                      ? loadingProgress.cumulativeBytesLoaded /
-                            loadingProgress.expectedTotalBytes!
-                      : null,
-                  strokeWidth: 2,
-                  valueColor: AlwaysStoppedAnimation<Color>(
-                    Theme.of(context).primaryColor,
-                  ),
+    final prestamos = context.read<PrestamosProvider>();
+    final motivo = razon.isEmpty ? null : razon;
+    final anulado = await switch (widget.tipo) {
+      'evento' => prestamos.anularPrestamoEvento(
+        prestamo.id,
+        razonAnulacion: motivo,
+      ),
+      'proveedor' => prestamos.anularPrestamoProveedor(
+        prestamo.id,
+        razonAnulacion: motivo,
+      ),
+      _ => prestamos.anularPrestamoCliente(prestamo.id, razonAnulacion: motivo),
+    };
+    if (!mounted) return;
+    avisarPrestamo(
+      context,
+      anulado
+          ? 'Préstamo #${prestamo.id} anulado'
+          : prestamos.error ?? 'No se pudo anular el préstamo',
+      error: !anulado,
+    );
+    if (anulado) widget.onCargar();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    super.build(context);
+    final provider = context.watch<PrestamosProvider>();
+    final (List<dynamic> todos, cargando) = switch (widget.tipo) {
+      'evento' => (provider.prestamosEventos, provider.loadingEventos),
+      'proveedor' => (
+        provider.prestamosProveedores,
+        provider.loadingProveedores,
+      ),
+      _ => (provider.prestamosClientes, provider.loadingClientes),
+    };
+
+    if (todos.isEmpty) {
+      if (cargando) return const Center(child: CircularProgressIndicator());
+      final error = provider.errorCarga;
+      return CatalogoMensaje(
+        icono: error == null
+            ? iconoPrestamo(widget.tipo)
+            : Icons.cloud_off_outlined,
+        titulo: error == null
+            ? 'No hay préstamos'
+            : 'No se pudieron cargar los préstamos',
+        detalle: error,
+        accion: error == null ? 'Actualizar' : 'Reintentar',
+        onAccion: widget.onCargar,
+      );
+    }
+
+    final texto = _busqueda.text.trim().toLowerCase();
+    final vistas = [
+      for (final prestamo in todos)
+        (prestamo, PrestamoVista(prestamo, widget.tipo)),
+    ];
+    final visibles = vistas
+        .where(
+          (v) =>
+              _filtro.incluye(v.$2) &&
+              (texto.isEmpty ||
+                  v.$2.nombre.toLowerCase().contains(texto) ||
+                  '${v.$2.id}' == texto.replaceFirst('#', '')),
+        )
+        .toList();
+
+    return RefreshIndicator(
+      onRefresh: widget.onCargar,
+      color: HomeEstilo.acento(context),
+      child: ListView.builder(
+        physics: const AlwaysScrollableScrollPhysics(),
+        keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
+        // Deja libre el botón de nuevo préstamo
+        padding: const EdgeInsets.fromLTRB(16, 16, 16, 96),
+        itemCount: visibles.length + 1,
+        itemBuilder: (context, i) => i == 0
+            ? _buildFiltros(
+                vistas.map((v) => v.$2).toList(),
+                hay: visibles.isNotEmpty,
+              )
+            : Padding(
+                padding: const EdgeInsets.only(bottom: 10),
+                child: _Tarjeta(
+                  visibles[i - 1].$2,
+                  onTap: () => _abrir(visibles[i - 1].$1),
+                  onAnular: () => _anular(visibles[i - 1].$2),
                 ),
               ),
-            );
-          },
-        ),
       ),
     );
   }
 
-  /// Widget para mostrar avatar con iniciales
-  Widget _buildClienteAvatarWidget(String nombre) {
-    final iniciales = nombre
-        .split(' ')
-        .take(2)
-        .map((w) => w.isNotEmpty ? w[0].toUpperCase() : '')
-        .join();
-
-    return Container(
-      width: 48,
-      height: 48,
-      decoration: BoxDecoration(
-        color: Theme.of(context).primaryColor,
-        borderRadius: BorderRadius.circular(8),
-      ),
-      child: Center(
-        child: Text(
-          iniciales.isNotEmpty ? iniciales : '?',
-          style: const TextStyle(
-            color: Colors.white,
-            fontWeight: FontWeight.bold,
-            fontSize: 16,
+  Widget _buildFiltros(List<PrestamoVista> prestamos, {required bool hay}) {
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        TextField(
+          controller: _busqueda,
+          textInputAction: TextInputAction.search,
+          onChanged: (_) => setState(() {}),
+          decoration: InputDecoration(
+            hintText: 'Buscar por nombre o folio',
+            prefixIcon: const Icon(Icons.search),
+            suffixIcon: _busqueda.text.isEmpty
+                ? null
+                : IconButton(
+                    onPressed: () => setState(_busqueda.clear),
+                    tooltip: 'Borrar',
+                    icon: const Icon(Icons.close),
+                  ),
           ),
         ),
-      ),
-    );
-  }
-
-  Widget _buildFilterSection(String tipo) {
-    return Container(
-      padding: const EdgeInsets.all(12),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          TextField(
-            controller: _searchControllers[tipo],
-            decoration: InputDecoration(
-              hintText: 'Buscar por nombre...',
-              prefixIcon: const Icon(Icons.search),
-              suffixIcon: _searchControllers[tipo]!.text.isNotEmpty
-                  ? IconButton(
-                      icon: const Icon(Icons.clear),
-                      onPressed: () {
-                        _searchControllers[tipo]!.clear();
-                        setState(() {});
-                      },
-                    )
-                  : null,
-              border: OutlineInputBorder(
-                borderRadius: BorderRadius.circular(8),
-              ),
-              contentPadding: const EdgeInsets.symmetric(horizontal: 12),
-              isDense: true,
-            ),
-            onChanged: (_) {
-              setState(() {});
-            },
-          ),
-          const SizedBox(height: 12),
-          Wrap(
-            spacing: 8,
+        const SizedBox(height: 12),
+        SingleChildScrollView(
+          scrollDirection: Axis.horizontal,
+          clipBehavior: Clip.none,
+          child: Row(
             children: [
-              _buildEstadoChip(tipo, 'ACTIVOS'),
-              _buildEstadoChip(tipo, 'COMPLETAMENTE_DEVUELTO'),
-              _buildEstadoChip(tipo, 'CANCELADO'),
-              if (_estadosFiltrados[tipo]!.isNotEmpty)
-                TextButton.icon(
-                  onPressed: () {
-                    setState(() {
-                      _estadosFiltrados[tipo]!.clear();
-                    });
-                  },
-                  icon: Icon(
-                    Icons.clear,
-                    size: 16,
-                    color: context.colorScheme.secondary,
-                  ),
-                  label: Text(
-                    'Limpiar filtros',
-                    style: TextStyle(color: context.colorScheme.secondary),
-                  ),
+              for (final filtro in _Filtro.values)
+                FiltroChip(
+                  nombre: filtro.nombre,
+                  color: filtro.color,
+                  cantidad: '${prestamos.where(filtro.incluye).length}',
+                  activo: filtro == _filtro,
+                  onTap: () => setState(() => _filtro = filtro),
                 ),
             ],
           ),
-        ],
-      ),
-    );
-  }
-
-  Widget _buildEstadoChip(String tipo, String estado) {
-    final isSelected = _estadosFiltrados[tipo]!.contains(estado);
-    final colorInfo = _getEstadoColorAndIcon(estado);
-
-    // Cambiar label para COMPLETAMENTE_DEVUELTO
-    final label = estado == 'COMPLETAMENTE_DEVUELTO'
-        ? 'TERMINADO'
-        : estado.replaceAll('_', ' ');
-
-    return FilterChip(
-      label: Row(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          Icon(
-            colorInfo['icon'] as IconData,
-            size: 16,
-            color: isSelected ? Colors.white : colorInfo['color'] as Color,
-          ),
-          const SizedBox(width: 6),
-          Text(
-            label,
-            style: TextStyle(
-              fontWeight: isSelected ? FontWeight.w600 : FontWeight.w500,
+        ),
+        const SizedBox(height: 12),
+        if (!hay)
+          Padding(
+            padding: const EdgeInsets.only(top: 12),
+            child: Text(
+              'Ningún préstamo coincide',
+              style: TextStyle(
+                fontSize: 14,
+                color: HomeEstilo.textoSuave(context),
+              ),
             ),
           ),
-        ],
-      ),
-      selected: isSelected,
-      selectedColor: colorInfo['color'] as Color,
-      backgroundColor: (colorInfo['color'] as Color).withOpacity(0.1),
-      side: BorderSide(
-        color: colorInfo['color'] as Color,
-        width: isSelected ? 2 : 1,
-      ),
-      onSelected: (selected) {
-        setState(() {
-          if (selected) {
-            _estadosFiltrados[tipo]!.add(estado);
-          } else {
-            _estadosFiltrados[tipo]!.remove(estado);
-          }
-        });
-      },
+      ],
     );
   }
+}
 
-  Map<String, dynamic> _getEstadoColorAndIcon(String estado) {
-    switch (estado) {
-      case 'ACTIVOS':
-        return {
-          'color': Colors.orange.shade600,
-          'icon': Icons.hourglass_bottom_outlined,
-        };
-      case 'COMPLETAMENTE_DEVUELTO':
-        return {
-          'color': Colors.green.shade600,
-          'icon': Icons.check_circle_outline,
-        };
-      case 'CANCELADO':
-        return {'color': Colors.red.shade600, 'icon': Icons.cancel_outlined};
-      default:
-        return {'color': Colors.grey, 'icon': Icons.help_outline};
-    }
-  }
+class _Tarjeta extends StatelessWidget {
+  final PrestamoVista prestamo;
+  final VoidCallback onTap;
+  final VoidCallback onAnular;
 
-  List<dynamic> _filtrarPrestamos(List<dynamic> prestamos, String tipo) {
-    final searchText = _searchControllers[tipo]!.text.toLowerCase();
-    final estadosFiltrados = _estadosFiltrados[tipo]!;
+  const _Tarjeta(this.prestamo, {required this.onTap, required this.onAnular});
 
-    return prestamos.where((prestamo) {
-      // Filtro por búsqueda de nombre
-      bool cumpleBusqueda = true;
-      if (searchText.isNotEmpty) {
-        String nombre = '';
-        switch (tipo) {
-          case 'cliente':
-            nombre = prestamo.cliente?.nombre ?? '';
-            break;
-          case 'evento':
-            nombre = prestamo.nombreEvento ?? '';
-            break;
-          case 'proveedor':
-            nombre = prestamo.proveedor?.nombre ?? '';
-            break;
-        }
-        cumpleBusqueda = nombre.toLowerCase().contains(searchText);
-      }
+  @override
+  Widget build(BuildContext context) {
+    final p = prestamo;
+    final suave = HomeEstilo.textoSuave(context);
+    final rojo = PedidoAviso.rojo(context);
+    final (estado, color) = p.etiqueta;
+    final encargado = p.tipo != 'evento'
+        ? null
+        : p.datos.where((d) => d.$1 == 'Encargado').firstOrNull?.$2;
 
-      // Filtro por estado
-      bool cumpleEstado = true;
-      if (estadosFiltrados.isNotEmpty) {
-        final estado = prestamo.estado ?? '';
-
-        // Si seleccionó "ACTIVOS", incluye tanto ACTIVO como PARCIALMENTE_DEVUELTO
-        if (estadosFiltrados.contains('ACTIVOS')) {
-          cumpleEstado =
-              estado == 'ACTIVO' || estado == 'PARCIALMENTE_DEVUELTO';
-        } else {
-          cumpleEstado = estadosFiltrados.contains(estado);
-        }
-      }
-
-      return cumpleBusqueda && cumpleEstado;
-    }).toList();
-  }
-
-  Future<void> _refreshPrestamos(BuildContext context, String tipo) async {
-    final provider = context.read<PrestamosProvider>();
-    // Aquí se podría recargar solo el tipo específico si fuera necesario
-    // Por ahora, vuelve a cargar todo
-  }
-
-  /// Construir widgets para mostrar múltiples ubicaciones
-  List<Widget> _buildUbicacionesWidgets(
-    BuildContext context,
-    List<dynamic> ubicaciones,
-  ) {
-    final widgets = <Widget>[];
-
-    for (int i = 0; i < ubicaciones.length; i++) {
-      final ubicacion = ubicaciones[i];
-
-      // Mostrar número de ubicación si hay más de una
-      if (ubicaciones.length > 1) {
-        widgets.add(
-          Row(
+    return Material(
+      color: Theme.of(context).cardColor,
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(HomeEstilo.radio),
+        side: BorderSide(color: HomeEstilo.borde(context)),
+      ),
+      clipBehavior: Clip.antiAlias,
+      child: InkWell(
+        onTap: onTap,
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(12, 12, 4, 12),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              Container(
-                width: 18,
-                height: 18,
-                decoration: BoxDecoration(shape: BoxShape.circle),
-                child: Center(
-                  child: Text(
-                    '${i + 1}',
-                    style: const TextStyle(
-                      color: Colors.white,
-                      fontSize: 10,
-                      fontWeight: FontWeight.bold,
+              Row(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  PrestamoFoto.de(p),
+                  const SizedBox(width: 12),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          p.nombre,
+                          maxLines: 2,
+                          overflow: TextOverflow.ellipsis,
+                          style: const TextStyle(
+                            fontSize: 15,
+                            fontWeight: FontWeight.w700,
+                          ),
+                        ),
+                        const SizedBox(height: 6),
+                        Wrap(
+                          spacing: 8,
+                          runSpacing: 4,
+                          crossAxisAlignment: WrapCrossAlignment.center,
+                          children: [
+                            Text(
+                              'Folio #${p.id}',
+                              style: TextStyle(fontSize: 13, color: suave),
+                            ),
+                            EstadoEtiqueta(estado, color),
+                          ],
+                        ),
+                      ],
                     ),
                   ),
-                ),
+                  if (p.activo)
+                    PopupMenuButton<void>(
+                      tooltip: 'Más opciones',
+                      icon: Icon(Icons.more_vert, color: suave),
+                      itemBuilder: (_) => [
+                        PopupMenuItem(
+                          onTap: onAnular,
+                          child: Text(
+                            'Anular préstamo',
+                            style: TextStyle(color: rojo),
+                          ),
+                        ),
+                      ],
+                    )
+                  else
+                    const SizedBox(width: 8),
+                ],
               ),
-              const SizedBox(width: 8),
-              Expanded(
-                child: Text(
-                  'Ubicación ${i + 1}',
-                  style: TextStyle(fontWeight: FontWeight.w600),
+              const SizedBox(height: 10),
+              for (final articulo in p.articulos)
+                Padding(
+                  padding: const EdgeInsets.only(right: 8, bottom: 4),
+                  child: Row(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Expanded(
+                        child: Text(
+                          articulo.nombre,
+                          style: const TextStyle(fontSize: 14),
+                        ),
+                      ),
+                      const SizedBox(width: 12),
+                      Text(
+                        !p.activo
+                            ? unidades(articulo.prestadas)
+                            : articulo.faltan == articulo.prestadas
+                            ? 'Faltan ${articulo.faltan}'
+                            : articulo.faltan == 0
+                            ? 'Devuelto'
+                            : 'Faltan ${articulo.faltan} de ${articulo.prestadas}',
+                        style: TextStyle(
+                          fontSize: 14,
+                          fontWeight: FontWeight.w700,
+                          color: p.activo ? HomeEstilo.acento(context) : suave,
+                        ),
+                      ),
+                    ],
+                  ),
                 ),
-              ),
+              if (p.activo && p.devolverEl != null)
+                PrestamoDato(
+                  p.vencido
+                      ? Icons.warning_amber_rounded
+                      : Icons.event_available_outlined,
+                  p.vencido
+                      ? 'Debía volver el ${fechaCorta(p.devolverEl)}'
+                      : 'Devolver hasta el ${fechaCorta(p.devolverEl)}',
+                  color: p.vencido ? rojo : null,
+                ),
+              if (encargado != null)
+                PrestamoDato(Icons.badge_outlined, 'Encargado: $encargado'),
+              for (final ubicacion in p.ubicaciones)
+                if (_lugar(ubicacion) case final lugar when lugar.isNotEmpty)
+                  PrestamoDato(Icons.location_on_outlined, lugar),
             ],
           ),
-        );
-        widgets.add(const SizedBox(height: 4));
-      }
-
-      // Dirección
-      /*if (ubicacion.direccion != null) {
-        widgets.add(
-          Row(
-            children: [
-              const Icon(Icons.location_on, size: 14),
-              const SizedBox(width: 4),
-              Expanded(
-                child: Text(
-                  ubicacion.direccion!,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                ),
-              ),
-            ],
-          ),
-        );
-      }*/
-
-      // Observaciones
-      if (ubicacion.observaciones != null &&
-          ubicacion.observaciones!.isNotEmpty) {
-        widgets.add(const SizedBox(height: 4));
-        widgets.add(
-          Text(
-            '📝 ${ubicacion.observaciones!}',
-            maxLines: 1,
-            overflow: TextOverflow.ellipsis,
-            style: TextStyle(fontStyle: FontStyle.italic),
-          ),
-        );
-      }
-
-      //localidad
-      if (ubicacion.localidad != null) {
-        widgets.add(const SizedBox(height: 4));
-        widgets.add(
-          Text(
-            '📍 ${ubicacion.localidad!.nombre}',
-            maxLines: 1,
-            overflow: TextOverflow.ellipsis,
-            style: TextStyle(fontStyle: FontStyle.italic),
-          ),
-        );
-      }
-
-      // Espaciador entre ubicaciones
-      if (i < ubicaciones.length - 1) {
-        widgets.add(const SizedBox(height: 6));
-      }
-    }
-
-    return widgets;
+        ),
+      ),
+    );
   }
+
+  static String _lugar(PrestamoUbicacion ubicacion) => [
+    ubicacion.observaciones ?? '',
+    ubicacion.localidad?.nombre ?? '',
+  ].where((t) => t.trim().isNotEmpty).join(' · ');
+}
+
+/// Confirma la anulación. Devuelve la razón, o null si se arrepiente.
+class _AnularDialogo extends StatefulWidget {
+  final PrestamoVista prestamo;
+
+  const _AnularDialogo(this.prestamo);
+
+  @override
+  State<_AnularDialogo> createState() => _AnularDialogoState();
+}
+
+class _AnularDialogoState extends State<_AnularDialogo> {
+  final _razon = TextEditingController();
+
+  @override
+  void dispose() {
+    _razon.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) => AlertDialog(
+    title: Text('¿Anular el préstamo #${widget.prestamo.id}?'),
+    scrollable: true,
+    content: Column(
+      mainAxisSize: MainAxisSize.min,
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Text('${widget.prestamo.nombre}. No se puede deshacer.'),
+        const SizedBox(height: 16),
+        TextField(
+          controller: _razon,
+          maxLength: 500,
+          minLines: 2,
+          maxLines: 4,
+          textCapitalization: TextCapitalization.sentences,
+          decoration: const InputDecoration(
+            labelText: 'Motivo (opcional)',
+            alignLabelWithHint: true,
+            counterText: '',
+          ),
+        ),
+      ],
+    ),
+    actions: [
+      TextButton(
+        onPressed: () => Navigator.pop(context),
+        style: TextButton.styleFrom(
+          foregroundColor: HomeEstilo.acento(context),
+        ),
+        child: const Text('Volver'),
+      ),
+      TextButton(
+        onPressed: () => Navigator.pop(context, _razon.text.trim()),
+        style: TextButton.styleFrom(foregroundColor: PedidoAviso.rojo(context)),
+        child: const Text('Anular préstamo'),
+      ),
+    ],
+  );
 }

@@ -3,15 +3,18 @@ import 'package:flutter/material.dart';
 import 'package:geolocator/geolocator.dart';
 import 'package:image_picker/image_picker.dart';
 import 'package:provider/provider.dart';
-import '../../config/app_text_styles.dart';
 import '../../models/models.dart';
 import '../../providers/providers.dart';
-import '../../services/gps_service.dart';
 import '../../services/image_compression_service.dart';
 import '../../widgets/widgets.dart';
-import '../../utils/utils.dart';
-import '../clients/widgets/client_image_with_fallback.dart';
+import '../clients/widgets/visitas_tab_widget.dart' show iconoVisita;
+import '../cliente/widgets/home/home_estilo.dart';
+import '../pedidos/widgets/entrega_piezas.dart';
+import '../pedidos/widgets/pedido_piezas.dart';
+import '../pedidos/widgets/resumen_piezas.dart';
+import 'widgets/prestamo_piezas.dart';
 
+/// Registra la visita a un cliente. Devuelve true si se guardó.
 class MarcarVisitaScreen extends StatefulWidget {
   final Client cliente;
 
@@ -21,589 +24,424 @@ class MarcarVisitaScreen extends StatefulWidget {
   State<MarcarVisitaScreen> createState() => _MarcarVisitaScreenState();
 }
 
+/// Por qué no hay ubicación y qué ajuste lo arregla (si hay uno).
+typedef _FalloGps = ({
+  String texto,
+  String? accion,
+  Future<bool> Function()? abrir,
+});
+
 class _MarcarVisitaScreenState extends State<MarcarVisitaScreen> {
-  final _formKey = GlobalKey<FormState>();
-  final _observacionesController = TextEditingController();
-  final _gpsService = GpsService();
-  final _imagePicker = ImagePicker();
+  final _observaciones = TextEditingController();
+  final _scroll = ScrollController();
+  TipoVisitaPreventista _tipo = TipoVisitaPreventista.TOMA_PEDIDO;
+  EstadoVisitaPreventista _estado = EstadoVisitaPreventista.EXITOSA;
+  MotivoNoAtencionVisita? _motivo;
 
-  TipoVisitaPreventista _tipoVisitaSeleccionado =
-      TipoVisitaPreventista.TOMA_PEDIDO;
-  EstadoVisitaPreventista _estadoVisitaSeleccionado =
-      EstadoVisitaPreventista.EXITOSA;
-  MotivoNoAtencionVisita? _motivoNoAtencionSeleccionado;
+  Position? _ubicacion;
+  _FalloGps? _falloGps;
 
-  Position? _ubicacionActual;
-  File? _fotoLocal;
-  bool _cargandoUbicacion = false;
-  bool _dentroVentanaHoraria = true;
-  String? _mensajeAdvertenciaHorario;
+  /// La búsqueda en curso, para esperarla al registrar.
+  Future<void>? _buscando;
+
+  File? _foto;
+  String? _avisoHorario;
+  bool _guardando = false;
+
+  bool get _noAtendido => _estado == EstadoVisitaPreventista.NO_ATENDIDO;
 
   @override
   void initState() {
     super.initState();
-    _obtenerUbicacion();
-    _validarHorarioCliente();
+    _buscando = _ubicar();
+    _revisarHorario();
   }
 
   @override
   void dispose() {
-    _observacionesController.dispose();
+    _observaciones.dispose();
+    _scroll.dispose();
     super.dispose();
   }
 
-  Future<void> _obtenerUbicacion() async {
-    setState(() => _cargandoUbicacion = true);
-
+  Future<void> _ubicar() async {
+    Position? ubicacion;
+    _FalloGps? fallo;
     try {
-      await _gpsService.initialize();
-      final position = await Geolocator.getCurrentPosition();
-
-      setState(() {
-        _ubicacionActual = position;
-        _cargandoUbicacion = false;
-      });
+      if (!await Geolocator.isLocationServiceEnabled()) {
+        fallo = (
+          texto: 'El GPS del teléfono está apagado.',
+          accion: 'Ajustes',
+          abrir: Geolocator.openLocationSettings,
+        );
+      } else {
+        var permiso = await Geolocator.checkPermission();
+        if (permiso == LocationPermission.denied) {
+          permiso = await Geolocator.requestPermission();
+        }
+        if (permiso == LocationPermission.denied ||
+            permiso == LocationPermission.deniedForever) {
+          fallo = (
+            texto: 'La app no tiene permiso para usar la ubicación.',
+            accion: 'Ajustes',
+            abrir: Geolocator.openAppSettings,
+          );
+        } else {
+          ubicacion = await Geolocator.getCurrentPosition(
+            locationSettings: const LocationSettings(
+              timeLimit: Duration(seconds: 25),
+            ),
+          );
+        }
+      }
     } catch (e) {
-      setState(() => _cargandoUbicacion = false);
-      _mostrarError('Error al obtener ubicación GPS: ${e.toString()}');
+      debugPrint('Error al obtener la ubicación: $e');
+      fallo = (
+        texto: 'No se pudo obtener la ubicación. Acércate a un lugar abierto.',
+        accion: null,
+        abrir: null,
+      );
     }
+    if (!mounted) return;
+    setState(() {
+      _ubicacion = ubicacion;
+      _falloGps = fallo;
+      _buscando = null;
+    });
   }
 
-  Future<void> _validarHorarioCliente() async {
-    final visitaProvider = context.read<VisitaProvider>();
-    final resultado = await visitaProvider.validarHorarioCliente(
-      widget.cliente.id,
-    );
+  Future<void> _reintentarUbicacion() {
+    final busqueda = _ubicar();
+    setState(() {
+      _falloGps = null;
+      _buscando = busqueda;
+    });
+    return busqueda;
+  }
 
-    if (resultado != null && mounted) {
-      setState(() {
-        _dentroVentanaHoraria = resultado['dentro_ventana'] ?? true;
-        _mensajeAdvertenciaHorario = resultado['advertencia'];
-      });
-    }
+  Future<void> _revisarHorario() async {
+    final resultado = await context
+        .read<VisitaProvider>()
+        .validarHorarioCliente(widget.cliente.id);
+    if (!mounted || resultado?['dentro_ventana'] != false) return;
+    setState(
+      () => _avisoHorario =
+          resultado?['advertencia'] ?? 'Visita fuera de horario programado',
+    );
   }
 
   Future<void> _tomarFoto() async {
     try {
-      final XFile? imagen = await _imagePicker.pickImage(
+      final imagen = await ImagePicker().pickImage(
         source: ImageSource.camera,
         maxWidth: 1024,
         maxHeight: 1024,
         imageQuality: 85,
       );
-
-      if (imagen != null) {
-        final fotoOriginal = File(imagen.path);
-        debugPrint('📸 Comprimiendo imagen...');
-
-        try {
-          final fotoComprimida =
-              await ImageCompressionService.comprimirYValidarImagen(
-                fotoOriginal,
-              );
-
-          setState(() {
-            _fotoLocal = fotoComprimida;
-          });
-
-          debugPrint('✅ Imagen comprimida exitosamente');
-        } catch (e) {
-          _mostrarError('Error al comprimir imagen: ${e.toString()}');
-        }
-      }
+      if (imagen == null) return;
+      final foto = await ImageCompressionService.comprimirYValidarImagen(
+        File(imagen.path),
+      );
+      if (mounted) setState(() => _foto = foto);
     } catch (e) {
-      _mostrarError('Error al capturar foto: ${e.toString()}');
+      debugPrint('Error al tomar la foto: $e');
+      if (mounted) {
+        avisarPrestamo(context, 'No se pudo tomar la foto', error: true);
+      }
     }
   }
 
-  Future<void> _registrarVisita() async {
-    if (!_formKey.currentState!.validate()) {
+  Future<void> _registrar() async {
+    FocusScope.of(context).unfocus();
+    if (_noAtendido && _motivo == null) {
+      avisarPrestamo(context, 'Elige por qué no te atendió', error: true);
       return;
     }
 
-    if (_ubicacionActual == null) {
-      _mostrarError('Esperando ubicación GPS...');
+    final visitas = context.read<VisitaProvider>();
+    setState(() => _guardando = true);
+    if (_ubicacion == null) await (_buscando ?? _reintentarUbicacion());
+    if (!mounted) return;
+    final ubicacion = _ubicacion;
+    if (ubicacion == null) {
+      setState(() => _guardando = false);
+      // El motivo y cómo arreglarlo están arriba
+      _scroll.jumpTo(0);
+      avisarPrestamo(context, 'Falta la ubicación', error: true);
       return;
     }
 
-    // Validar motivo de no atención
-    if (_estadoVisitaSeleccionado == EstadoVisitaPreventista.NO_ATENDIDO &&
-        _motivoNoAtencionSeleccionado == null) {
-      _mostrarError('Debes seleccionar un motivo de no atención');
-      return;
-    }
-
-    final visitaProvider = context.read<VisitaProvider>();
-
-    final exito = await visitaProvider.registrarVisita(
+    final observaciones = _observaciones.text.trim();
+    final registrada = await visitas.registrarVisita(
       clienteId: widget.cliente.id,
       fechaHoraVisita: DateTime.now(),
-      tipoVisita: _tipoVisitaSeleccionado,
-      estadoVisita: _estadoVisitaSeleccionado,
-      motivoNoAtencion: _motivoNoAtencionSeleccionado,
-      latitud: _ubicacionActual!.latitude,
-      longitud: _ubicacionActual!.longitude,
-      fotoLocal: _fotoLocal,
-      observaciones: _observacionesController.text.trim().isEmpty
-          ? null
-          : _observacionesController.text.trim(),
+      tipoVisita: _tipo,
+      estadoVisita: _estado,
+      motivoNoAtencion: _noAtendido ? _motivo : null,
+      latitud: ubicacion.latitude,
+      longitud: ubicacion.longitude,
+      fotoLocal: _foto,
+      observaciones: observaciones.isEmpty ? null : observaciones,
     );
-
     if (!mounted) return;
 
-    if (exito) {
-      _mostrarExito('Visita registrada correctamente');
+    if (registrada) {
+      avisarPrestamo(context, 'Visita registrada');
       Navigator.pop(context, true);
-    } else {
-      _mostrarError(visitaProvider.errorMessage ?? 'Error al registrar visita');
+      return;
     }
+    setState(() => _guardando = false);
+    final error = visitas.errorMessage ?? '';
+    avisarPrestamo(
+      context,
+      error.isEmpty ? 'No se pudo registrar la visita' : error,
+      error: true,
+    );
   }
 
   @override
-  Widget build(BuildContext context) {
-    final colorScheme = Theme.of(context).colorScheme;
-    final visitaProvider = context.watch<VisitaProvider>();
-
-    return Scaffold(
-      appBar: AppBar(title: const Text('Registrar Visita')),
-      body: visitaProvider.isLoading
-          ? const CustomLoadingWidget(
-              mensaje: 'Registrando visita...',
-              icono: Icons.assignment_turned_in,
-            )
-          : SingleChildScrollView(
-              padding: const EdgeInsets.all(16),
-              child: Form(
-                key: _formKey,
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    // Info del cliente
-                    _buildClienteInfo(),
-                    const SizedBox(height: 16),
-
-                    // Advertencia horario
-                    if (!_dentroVentanaHoraria &&
-                        _mensajeAdvertenciaHorario != null)
-                      _buildAdvertenciaHorario(),
-
-                    const SizedBox(height: 16),
-
-                    // Tipo de visita
-                    _buildTipoVisitaSelector(),
-                    const SizedBox(height: 16),
-
-                    // Estado de visita
-                    _buildEstadoVisitaSelector(),
-                    const SizedBox(height: 16),
-
-                    // Motivo de no atención (condicional)
-                    if (_estadoVisitaSeleccionado ==
-                        EstadoVisitaPreventista.NO_ATENDIDO)
-                      _buildMotivoNoAtencionSelector(),
-
-                    const SizedBox(height: 16),
-
-                    // Ubicación GPS
-                    /* _buildUbicacionGPS(),
-                    const SizedBox(height: 16), */
-
-                    // Foto
-                    _buildFotoSection(),
-                    const SizedBox(height: 16),
-
-                    // Observaciones
-                    _buildObservacionesField(),
-                    const SizedBox(height: 32),
-
-                    // Botón registrar
-                    SizedBox(
-                      width: double.infinity,
-                      height: 50,
-                      child: ElevatedButton(
-                        onPressed: visitaProvider.isLoading
-                            ? null
-                            : _registrarVisita,
-                        style: ElevatedButton.styleFrom(
-                          backgroundColor: colorScheme.primary,
-                        ),
-                        child: Text(
-                          'Registrar Visita',
-                          style: TextStyle(color: Colors.white, fontSize: 14),
-                        ),
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-            ),
-    );
-  }
-
-  Widget _buildClienteInfo() {
-    return Card(
-      child: Padding(
-        padding: const EdgeInsets.all(16),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Row(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                // Imagen del cliente
-                _buildClientProfileImage(),
-                const SizedBox(width: 16),
-                // Información del cliente
-                Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text(
-                        'Cliente',
-                        style: TextStyle(color: Colors.grey[600]),
-                      ),
-                      const SizedBox(height: 4),
-                      Text(
-                        widget.cliente.nombre,
-                        style: TextStyle(fontWeight: FontWeight.bold),
-                        maxLines: 2,
-                        overflow: TextOverflow.ellipsis,
-                      ),
-                      if (widget.cliente.codigoCliente != null) ...[
-                        const SizedBox(height: 4),
-                        Text(
-                          'Código: ${widget.cliente.codigoCliente}',
-                          style: TextStyle(color: Colors.grey[600]),
-                        ),
-                      ],
-                      if (widget.cliente.telefono != null &&
-                          widget.cliente.telefono!.isNotEmpty) ...[
-                        const SizedBox(height: 4),
-                        Row(
-                          children: [
-                            Icon(
-                              Icons.phone,
-                              size: 16,
-                              color: Colors.grey[600],
-                            ),
-                            const SizedBox(width: 4),
-                            Text(
-                              widget.cliente.telefono!,
-                              style: TextStyle(color: Colors.grey[600]),
-                            ),
-                          ],
-                        ),
-                      ],
-                    ],
-                  ),
+  Widget build(BuildContext context) => PopScope(
+    canPop: !_guardando,
+    child: Scaffold(
+      appBar: const CustomGradientAppBar(title: 'Marcar visita'),
+      body: AbsorbPointer(
+        absorbing: _guardando,
+        child: SingleChildScrollView(
+          controller: _scroll,
+          padding: const EdgeInsets.all(16),
+          keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              _Cliente(widget.cliente),
+              if (_avisoHorario case final aviso?) ...[
+                const SizedBox(height: 10),
+                PedidoAviso(
+                  icono: Icons.schedule,
+                  texto: aviso,
+                  color: PrestamoCuenta.naranja(context),
                 ),
               ],
+              ..._buildUbicacion(context),
+              const ResumenTitulo('¿Te atendió?'),
+              _buildOpciones([
+                for (final (estado, icono, nombre) in const [
+                  (
+                    EstadoVisitaPreventista.EXITOSA,
+                    Icons.check_circle_outline,
+                    'Sí, me atendió',
+                  ),
+                  (
+                    EstadoVisitaPreventista.NO_ATENDIDO,
+                    Icons.cancel_outlined,
+                    'No me atendió',
+                  ),
+                ])
+                  ResumenOpcion(
+                    icono: icono,
+                    titulo: nombre,
+                    elegido: _estado == estado,
+                    onTap: () => setState(() => _estado = estado),
+                  ),
+              ]),
+              if (_noAtendido) ...[
+                const ResumenTitulo('¿Por qué?'),
+                _buildOpciones([
+                  for (final motivo in MotivoNoAtencionVisita.values)
+                    ResumenOpcion(
+                      titulo: motivo.label,
+                      elegido: _motivo == motivo,
+                      onTap: () => setState(() => _motivo = motivo),
+                    ),
+                ]),
+              ],
+              const ResumenTitulo('Tipo de visita'),
+              _buildOpciones([
+                for (final tipo in TipoVisitaPreventista.values)
+                  ResumenOpcion(
+                    icono: iconoVisita(tipo),
+                    titulo: tipo.label,
+                    elegido: _tipo == tipo,
+                    onTap: () => setState(() => _tipo = tipo),
+                  ),
+              ]),
+              const ResumenTitulo('Foto del local (opcional)'),
+              _buildFoto(),
+              const SizedBox(height: 24),
+              TextField(
+                controller: _observaciones,
+                minLines: 3,
+                maxLines: 5,
+                maxLength: 1000,
+                textCapitalization: TextCapitalization.sentences,
+                decoration: const InputDecoration(
+                  labelText: 'Observaciones (opcional)',
+                  alignLabelWithHint: true,
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+      bottomNavigationBar: BarraAccion(
+        texto: 'Registrar visita',
+        ocupado: _guardando,
+        onTap: _registrar,
+      ),
+    ),
+  );
+
+  /// De a dos por fila.
+  Widget _buildOpciones(List<Widget> opciones) => Column(
+    children: [
+      for (var i = 0; i < opciones.length; i += 2) ...[
+        if (i > 0) const SizedBox(height: 10),
+        Row(
+          children: [
+            Expanded(child: opciones[i]),
+            const SizedBox(width: 10),
+            Expanded(child: opciones[i + 1]),
+          ],
+        ),
+      ],
+    ],
+  );
+
+  /// Solo mientras se busca o si falló.
+  List<Widget> _buildUbicacion(BuildContext context) {
+    final fallo = _falloGps;
+    if (fallo != null) {
+      return [
+        const SizedBox(height: 10),
+        PedidoAviso(
+          icono: Icons.location_off_outlined,
+          titulo: 'Sin ubicación',
+          texto: '${fallo.texto} Hace falta para registrar la visita.',
+          color: PedidoAviso.rojo(context),
+        ),
+        const SizedBox(height: 10),
+        Row(
+          children: [
+            if (fallo.accion case final accion?) ...[
+              Expanded(
+                child: BotonSuave(
+                  Icons.settings_outlined,
+                  accion,
+                  onTap: fallo.abrir,
+                ),
+              ),
+              const SizedBox(width: 10),
+            ],
+            Expanded(
+              child: BotonSuave(
+                Icons.refresh,
+                'Reintentar',
+                onTap: _reintentarUbicacion,
+              ),
             ),
           ],
         ),
-      ),
-    );
+      ];
+    }
+    if (_ubicacion != null) return const [];
+    return const [
+      SizedBox(height: 10),
+      PedidoAviso(icono: Icons.my_location, texto: 'Buscando tu ubicación…'),
+    ];
   }
 
-  Widget _buildAdvertenciaHorario() {
+  Widget _buildFoto() {
+    final foto = _foto;
+    if (foto == null) {
+      return BotonSuave(
+        Icons.photo_camera_outlined,
+        'Tomar foto',
+        onTap: _tomarFoto,
+      );
+    }
+    return Column(
+      children: [
+        ClipRRect(
+          borderRadius: BorderRadius.circular(HomeEstilo.radio),
+          child: Image.file(
+            foto,
+            height: 220,
+            width: double.infinity,
+            fit: BoxFit.cover,
+          ),
+        ),
+        const SizedBox(height: 10),
+        Row(
+          children: [
+            Expanded(
+              child: BotonSuave(
+                Icons.photo_camera_outlined,
+                'Cambiar',
+                onTap: _tomarFoto,
+              ),
+            ),
+            const SizedBox(width: 10),
+            Expanded(
+              child: BotonSuave(
+                Icons.delete_outline,
+                'Quitar',
+                onTap: () => setState(() => _foto = null),
+              ),
+            ),
+          ],
+        ),
+      ],
+    );
+  }
+}
+
+/// A quién se visita.
+class _Cliente extends StatelessWidget {
+  final Client cliente;
+
+  const _Cliente(this.cliente);
+
+  @override
+  Widget build(BuildContext context) {
+    final telefono = cliente.telefono?.trim() ?? '';
     return Container(
       padding: const EdgeInsets.all(12),
-      decoration: BoxDecoration(
-        color: Colors.orange.shade50,
-        border: Border.all(color: Colors.orange),
-        borderRadius: BorderRadius.circular(8),
-      ),
+      decoration: HomeEstilo.tarjeta(context),
       child: Row(
         children: [
-          Icon(Icons.warning, color: Colors.orange),
+          PrestamoFoto(
+            nombre: cliente.nombre,
+            foto: cliente.fotoPerfil,
+            lado: 64,
+          ),
           const SizedBox(width: 12),
           Expanded(
-            child: Text(
-              _mensajeAdvertenciaHorario!,
-              style: TextStyle(color: Colors.orange.shade900),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  cliente.nombre,
+                  maxLines: 2,
+                  overflow: TextOverflow.ellipsis,
+                  style: const TextStyle(
+                    fontSize: 16,
+                    fontWeight: FontWeight.w700,
+                  ),
+                ),
+                if (cliente.codigoCliente case final codigo?)
+                  Text(
+                    codigo,
+                    style: TextStyle(
+                      fontSize: 13,
+                      color: HomeEstilo.textoSuave(context),
+                    ),
+                  ),
+                if (telefono.isNotEmpty) PrestamoTelefono(telefono),
+              ],
             ),
           ),
         ],
       ),
-    );
-  }
-
-  Widget _buildTipoVisitaSelector() {
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        Text('Tipo de Visita *', style: TextStyle(fontWeight: FontWeight.bold)),
-        const SizedBox(height: 8),
-        DropdownButtonFormField<TipoVisitaPreventista>(
-          value: _tipoVisitaSeleccionado,
-          decoration: const InputDecoration(
-            border: OutlineInputBorder(),
-            contentPadding: EdgeInsets.symmetric(horizontal: 12, vertical: 8),
-          ),
-          items: TipoVisitaPreventista.values.map((tipo) {
-            return DropdownMenuItem(value: tipo, child: Text(tipo.label));
-          }).toList(),
-          onChanged: (value) {
-            if (value != null) {
-              setState(() => _tipoVisitaSeleccionado = value);
-            }
-          },
-        ),
-      ],
-    );
-  }
-
-  Widget _buildEstadoVisitaSelector() {
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        Text(
-          'Estado de Visita *',
-          style: TextStyle(fontWeight: FontWeight.bold),
-        ),
-        const SizedBox(height: 8),
-        DropdownButtonFormField<EstadoVisitaPreventista>(
-          value: _estadoVisitaSeleccionado,
-          decoration: const InputDecoration(
-            border: OutlineInputBorder(),
-            contentPadding: EdgeInsets.symmetric(horizontal: 12, vertical: 8),
-          ),
-          items: EstadoVisitaPreventista.values.map((estado) {
-            return DropdownMenuItem(value: estado, child: Text(estado.label));
-          }).toList(),
-          onChanged: (value) {
-            if (value != null) {
-              setState(() {
-                _estadoVisitaSeleccionado = value;
-                if (value == EstadoVisitaPreventista.EXITOSA) {
-                  _motivoNoAtencionSeleccionado = null;
-                }
-              });
-            }
-          },
-        ),
-      ],
-    );
-  }
-
-  Widget _buildMotivoNoAtencionSelector() {
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        Text(
-          'Motivo de No Atención *',
-          style: TextStyle(fontWeight: FontWeight.bold),
-        ),
-        const SizedBox(height: 8),
-        DropdownButtonFormField<MotivoNoAtencionVisita>(
-          value: _motivoNoAtencionSeleccionado,
-          decoration: const InputDecoration(
-            border: OutlineInputBorder(),
-            contentPadding: EdgeInsets.symmetric(horizontal: 12, vertical: 8),
-          ),
-          items: MotivoNoAtencionVisita.values.map((motivo) {
-            return DropdownMenuItem(value: motivo, child: Text(motivo.label));
-          }).toList(),
-          onChanged: (value) {
-            setState(() => _motivoNoAtencionSeleccionado = value);
-          },
-        ),
-      ],
-    );
-  }
-
-  Widget _buildUbicacionGPS() {
-    return Card(
-      child: Padding(
-        padding: const EdgeInsets.all(16),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Row(
-              children: [
-                Icon(
-                  Icons.location_on,
-                  color: Theme.of(context).colorScheme.primary,
-                ),
-                const SizedBox(width: 8),
-                Text(
-                  'Ubicación GPS',
-                  style: TextStyle(
-                    fontSize: AppTextStyles.bodyLarge(context).fontSize!,
-                    fontWeight: FontWeight.bold,
-                  ),
-                ),
-              ],
-            ),
-            const SizedBox(height: 8),
-            if (_cargandoUbicacion)
-              const Center(child: CircularProgressIndicator())
-            else if (_ubicacionActual != null)
-              Text(
-                'Lat: ${_ubicacionActual!.latitude.toStringAsFixed(6)}\n'
-                'Lng: ${_ubicacionActual!.longitude.toStringAsFixed(6)}\n'
-                'Precisión: ${_ubicacionActual!.accuracy.toStringAsFixed(1)}m',
-                style: TextStyle(color: Colors.grey[600]),
-              )
-            else
-              Row(
-                children: [
-                  const Text('No disponible'),
-                  const Spacer(),
-                  TextButton.icon(
-                    onPressed: _obtenerUbicacion,
-                    icon: const Icon(Icons.refresh),
-                    label: const Text('Reintentar'),
-                  ),
-                ],
-              ),
-          ],
-        ),
-      ),
-    );
-  }
-
-  Widget _buildFotoSection() {
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        Text(
-          'Foto del Local (Opcional)',
-          style: TextStyle(fontWeight: FontWeight.bold),
-        ),
-        const SizedBox(height: 8),
-        if (_fotoLocal != null)
-          Stack(
-            children: [
-              ClipRRect(
-                borderRadius: BorderRadius.circular(8),
-                child: Image.file(
-                  _fotoLocal!,
-                  height: 200,
-                  width: double.infinity,
-                  fit: BoxFit.cover,
-                ),
-              ),
-              Positioned(
-                top: 8,
-                right: 8,
-                child: IconButton(
-                  onPressed: () => setState(() => _fotoLocal = null),
-                  icon: const Icon(Icons.close),
-                  color: Colors.white,
-                  style: IconButton.styleFrom(backgroundColor: Colors.black54),
-                ),
-              ),
-            ],
-          )
-        else
-          OutlinedButton.icon(
-            onPressed: _tomarFoto,
-            icon: const Icon(Icons.camera_alt),
-            label: const Text('Tomar Foto'),
-            style: OutlinedButton.styleFrom(
-              minimumSize: const Size(double.infinity, 50),
-            ),
-          ),
-      ],
-    );
-  }
-
-  Widget _buildObservacionesField() {
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        Text(
-          'Observaciones (Opcional)',
-          style: TextStyle(fontWeight: FontWeight.bold),
-        ),
-        const SizedBox(height: 8),
-        TextFormField(
-          controller: _observacionesController,
-          maxLines: 4,
-          maxLength: 1000,
-          decoration: const InputDecoration(
-            border: OutlineInputBorder(),
-            hintText: 'Escribe notas adicionales sobre la visita...',
-          ),
-        ),
-      ],
-    );
-  }
-
-  Widget _buildClientProfileImage() {
-    if (widget.cliente.fotoPerfil == null ||
-        widget.cliente.fotoPerfil!.isEmpty) {
-      return Container(
-        width: 80,
-        height: 80,
-        decoration: BoxDecoration(
-          borderRadius: BorderRadius.circular(8),
-          color: Colors.grey[300],
-          border: Border.all(
-            color: Theme.of(context).colorScheme.primary,
-            width: 2,
-          ),
-        ),
-        child: Icon(Icons.person, size: 40, color: Colors.grey[600]),
-      );
-    }
-
-    final imagePath = widget.cliente.fotoPerfil!;
-    final urls = ImageUtils.buildMultipleImageUrls(imagePath);
-
-    if (urls.isEmpty) {
-      return Container(
-        width: 80,
-        height: 80,
-        decoration: BoxDecoration(
-          borderRadius: BorderRadius.circular(8),
-          color: Colors.grey[300],
-          border: Border.all(
-            color: Theme.of(context).colorScheme.primary,
-            width: 2,
-          ),
-        ),
-        child: Icon(Icons.person, size: 40, color: Colors.grey[600]),
-      );
-    }
-
-    return ClipRRect(
-      borderRadius: BorderRadius.circular(8),
-      child: ClientImageWithFallback(
-        urls: urls,
-        width: 80,
-        height: 80,
-        fit: BoxFit.cover,
-        fallbackWidget: Icon(Icons.person, size: 40, color: Colors.grey[600]),
-        loadingWidget: Container(
-          width: 80,
-          height: 80,
-          decoration: BoxDecoration(
-            color: Colors.grey[300],
-            borderRadius: BorderRadius.circular(8),
-          ),
-          child: const Center(
-            child: SizedBox(
-              width: 30,
-              height: 30,
-              child: CircularProgressIndicator(strokeWidth: 2),
-            ),
-          ),
-        ),
-      ),
-    );
-  }
-
-  void _mostrarError(String mensaje) {
-    ScaffoldMessenger.of(context).showSnackBar(
-      SnackBar(content: Text(mensaje), backgroundColor: Colors.red),
-    );
-  }
-
-  void _mostrarExito(String mensaje) {
-    ScaffoldMessenger.of(context).showSnackBar(
-      SnackBar(content: Text(mensaje), backgroundColor: Colors.green),
     );
   }
 }

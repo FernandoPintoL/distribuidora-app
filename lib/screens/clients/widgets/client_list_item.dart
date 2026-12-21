@@ -1,423 +1,195 @@
 import 'package:flutter/material.dart';
 import '../../../models/models.dart';
-import '../../../utils/utils.dart';
-import 'image_with_fallback.dart';
+import '../../cliente/widgets/home/home_estilo.dart';
+import '../../pedidos/widgets/pedido_estado_etiqueta.dart';
+import 'cliente_foto.dart';
 
+/// Tarjeta de un cliente, con sus datos y las acciones más usadas.
 class ClientListItem extends StatelessWidget {
   final Client client;
   final VoidCallback onTap;
+  final VoidCallback onEdit;
+  final VoidCallback onMarcarVisita;
+  final VoidCallback onViewMap;
+
+  /// null = no tiene teléfono.
   final VoidCallback? onCall;
   final VoidCallback? onWhatsApp;
-  final VoidCallback? onEdit;
-  final VoidCallback? onMarcarVisita;
-  final VoidCallback? onViewMap;
 
   const ClientListItem({
     super.key,
     required this.client,
     required this.onTap,
+    required this.onEdit,
+    required this.onMarcarVisita,
+    required this.onViewMap,
     this.onCall,
     this.onWhatsApp,
-    this.onEdit,
-    this.onMarcarVisita,
-    this.onViewMap,
   });
+
+  String get _localidad => switch (client.localidad) {
+    final Localidad l => l.nombre,
+    final String nombre => nombre,
+    _ => '',
+  };
 
   @override
   Widget build(BuildContext context) {
-    final colorScheme = Theme.of(context).colorScheme;
-
     return Container(
-      margin: const EdgeInsets.symmetric(horizontal: 16, vertical: 6),
-      decoration: BoxDecoration(
-        borderRadius: BorderRadius.circular(16),
-        color: colorScheme.surface,
-      ),
+      margin: const EdgeInsets.fromLTRB(16, 0, 16, 10),
+      decoration: HomeEstilo.tarjeta(context),
+      clipBehavior: Clip.antiAlias,
       child: Material(
         color: Colors.transparent,
         child: InkWell(
-          borderRadius: BorderRadius.circular(16),
           onTap: onTap,
-          child: Padding(
-            padding: const EdgeInsets.all(12),
-            child: Row(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                _buildProfileAvatar(context, colorScheme),
-                const SizedBox(width: 12),
-                Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [_buildClientInfo(colorScheme)],
-                  ),
-                ),
-                _buildActionsAndStatus(colorScheme),
-              ],
-            ),
-          ),
-        ),
-      ),
-    );
-  }
-
-  Widget _buildProfileAvatar(BuildContext context, ColorScheme colorScheme) {
-    return Container(
-      width: 60,
-      height: 60,
-      decoration: BoxDecoration(
-        color: colorScheme.secondary,
-        borderRadius: BorderRadius.circular(12),
-      ),
-      child: Padding(
-        padding: const EdgeInsets.all(2),
-        child: Container(
-          decoration: BoxDecoration(
-            color: colorScheme.surface,
-            borderRadius: BorderRadius.circular(10),
-          ),
-          child: ClipRRect(
-            borderRadius: BorderRadius.circular(10),
-            child: client.fotoPerfil != null && client.fotoPerfil!.isNotEmpty
-                ? _buildProfileImage(context, client.fotoPerfil!)
-                : Container(
-                    color: colorScheme.secondaryContainer,
-                    child: Icon(
-                      Icons.person,
-                      color: colorScheme.onSecondaryContainer,
-                      size: 32,
+          child: Column(
+            children: [
+              Padding(
+                padding: const EdgeInsets.fromLTRB(12, 12, 4, 10),
+                child: Row(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    ClienteFoto(client),
+                    const SizedBox(width: 12),
+                    Expanded(child: _buildDatos(context)),
+                    IconButton(
+                      onPressed: onEdit,
+                      tooltip: 'Editar',
+                      icon: Icon(
+                        Icons.edit_outlined,
+                        size: 20,
+                        color: HomeEstilo.textoSuave(context),
+                      ),
                     ),
+                  ],
+                ),
+              ),
+              Divider(height: 1, color: HomeEstilo.borde(context)),
+              Row(
+                children: [
+                  _Accion(
+                    Icons.assignment_turned_in_outlined,
+                    'Visita',
+                    Colors.purple,
+                    onMarcarVisita,
                   ),
+                  _Accion(
+                    Icons.location_on_outlined,
+                    'Mapa',
+                    Colors.blue,
+                    onViewMap,
+                  ),
+                  if (onCall case final llamar?)
+                    _Accion(
+                      Icons.call_outlined,
+                      'Llamar',
+                      Colors.orange,
+                      llamar,
+                    ),
+                  if (onWhatsApp case final whatsApp?)
+                    _Accion(
+                      Icons.chat_outlined,
+                      'WhatsApp',
+                      Colors.green,
+                      whatsApp,
+                    ),
+                ],
+              ),
+            ],
           ),
         ),
       ),
     );
   }
 
-  Widget _buildClientInfo(ColorScheme colorScheme) {
+  Widget _buildDatos(BuildContext context) {
+    final suave = HomeEstilo.textoSuave(context);
+    final razonSocial = client.razonSocial?.trim() ?? '';
+    final ubicacion = [
+      if (client.codigoCliente?.isNotEmpty ?? false) client.codigoCliente!,
+      if (_localidad.isNotEmpty) _localidad,
+    ].join(' · ');
+    final contacto = [
+      if (client.telefono?.trim().isNotEmpty ?? false) client.telefono!.trim(),
+      if (client.email?.trim().isNotEmpty ?? false) client.email!.trim(),
+    ].join(' · ');
+
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
         Text(
           client.nombre,
-          style: TextStyle(
-            fontWeight: FontWeight.bold,
-            color: colorScheme.onSurface,
-          ),
-          maxLines: 1,
+          maxLines: 2,
           overflow: TextOverflow.ellipsis,
+          style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w700),
         ),
-        const SizedBox(height: 4),
-        if (client.razonSocial != null && client.razonSocial!.isNotEmpty)
-          Padding(
-            padding: const EdgeInsets.only(bottom: 4),
-            child: Text(
-              client.razonSocial!,
-              style: TextStyle(
-                color: colorScheme.onSurfaceVariant,
-                fontStyle: FontStyle.italic,
+        for (final dato in [
+          if (razonSocial != client.nombre.trim()) razonSocial,
+          ubicacion,
+          contacto,
+        ])
+          if (dato.isNotEmpty)
+            Padding(
+              padding: const EdgeInsets.only(top: 2),
+              child: Text(
+                dato,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: TextStyle(fontSize: 13, color: suave),
               ),
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
             ),
-          ),
-        Row(
+        const SizedBox(height: 6),
+        Wrap(
+          spacing: 6,
+          runSpacing: 4,
           children: [
-            if (client.telefono != null && client.telefono!.isNotEmpty) ...[
-              Icon(Icons.phone, size: 14, color: colorScheme.onSurfaceVariant),
+            client.activo
+                ? const EstadoEtiqueta('Activo', '#16A34A')
+                : const EstadoEtiqueta('Inactivo', '#DC2626'),
+            for (final c in client.categorias ?? const <CategoriaCliente>[])
+              if (c.nombre ?? c.clave case final String nombre)
+                EstadoEtiqueta(nombre, '#D4A017'),
+          ],
+        ),
+      ],
+    );
+  }
+}
+
+class _Accion extends StatelessWidget {
+  final IconData icono;
+  final String texto;
+  final Color color;
+  final VoidCallback onTap;
+
+  const _Accion(this.icono, this.texto, this.color, this.onTap);
+
+  @override
+  Widget build(BuildContext context) => Expanded(
+    child: InkWell(
+      onTap: onTap,
+      child: Container(
+        height: 48,
+        alignment: Alignment.center,
+        padding: const EdgeInsets.symmetric(horizontal: 4),
+        child: FittedBox(
+          fit: BoxFit.scaleDown,
+          child: Row(
+            children: [
+              Icon(icono, size: 18, color: color),
               const SizedBox(width: 4),
-              Expanded(
-                child: Text(
-                  client.telefono!,
-                  style: TextStyle(color: colorScheme.onSurfaceVariant),
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
+              Text(
+                texto,
+                style: const TextStyle(
+                  fontSize: 12,
+                  fontWeight: FontWeight.w600,
                 ),
               ),
-              const SizedBox(width: 12),
             ],
-          ],
-        ),
-        if (client.email != null && client.email!.isNotEmpty)
-          Padding(
-            padding: const EdgeInsets.only(top: 4),
-            child: Row(
-              children: [
-                Icon(
-                  Icons.email,
-                  size: 14,
-                  color: colorScheme.onSurfaceVariant,
-                ),
-                const SizedBox(width: 4),
-                Expanded(
-                  child: Text(
-                    client.email!,
-                    style: TextStyle(color: colorScheme.onSurfaceVariant),
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                  ),
-                ),
-              ],
-            ),
-          ),
-        if (client.localidad != null ||
-            (client.codigoCliente != null && client.codigoCliente!.isNotEmpty))
-          Padding(
-            padding: const EdgeInsets.only(top: 4),
-            child: Row(
-              children: [
-                if (client.localidad != null) ...[
-                  Icon(
-                    Icons.location_on,
-                    size: 14,
-                    color: colorScheme.onSurfaceVariant,
-                  ),
-                  const SizedBox(width: 4),
-                  Expanded(
-                    child: Text(
-                      _getLocalidadName(client.localidad),
-                      style: TextStyle(color: colorScheme.onSurfaceVariant),
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                    ),
-                  ),
-                  if (client.codigoCliente != null &&
-                      client.codigoCliente!.isNotEmpty)
-                    const SizedBox(width: 8),
-                ],
-                if (client.codigoCliente != null &&
-                    client.codigoCliente!.isNotEmpty)
-                  Flexible(
-                    child: Text(
-                      'Cód: ${client.codigoCliente}',
-                      style: TextStyle(
-                        color: colorScheme.onSurfaceVariant,
-                        fontWeight: FontWeight.w500,
-                      ),
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                    ),
-                  ),
-              ],
-            ),
-          ),
-        if (client.categorias != null && client.categorias!.isNotEmpty)
-          Padding(
-            padding: const EdgeInsets.only(top: 6),
-            child: Wrap(
-              spacing: 4,
-              runSpacing: 4,
-              children: client.categorias!
-                  .take(2)
-                  .map(
-                    (c) => Container(
-                      padding: const EdgeInsets.symmetric(
-                        horizontal: 8,
-                        vertical: 3,
-                      ),
-                      decoration: BoxDecoration(
-                        color: colorScheme.secondary,
-                        borderRadius: BorderRadius.circular(10),
-                      ),
-                      child: Text(
-                        c.nombre ?? c.clave ?? 'Cat',
-                        style: TextStyle(
-                          color: colorScheme.onPrimary,
-                          fontWeight: FontWeight.w600,
-                        ),
-                      ),
-                    ),
-                  )
-                  .toList(),
-            ),
-          ),
-      ],
-    );
-  }
-
-  Widget _buildActionsAndStatus(ColorScheme colorScheme) {
-    return Column(
-      mainAxisAlignment: MainAxisAlignment.start,
-      crossAxisAlignment: CrossAxisAlignment.end,
-      children: [
-        Container(
-          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
-          decoration: BoxDecoration(
-            color: client.activo ? colorScheme.secondary : colorScheme.error,
-            borderRadius: BorderRadius.circular(12),
-          ),
-          child: Text(
-            client.activo ? 'Activo' : 'Inactivo',
-            style: TextStyle(
-              color: client.activo
-                  ? colorScheme.onPrimary
-                  : colorScheme.onError,
-              fontWeight: FontWeight.bold,
-            ),
-          ),
-        ),
-        const SizedBox(height: 8),
-        PopupMenuButton<String>(
-          icon: Icon(
-            Icons.more_vert,
-            color: colorScheme.onSurfaceVariant,
-            size: 20,
-          ),
-          offset: const Offset(-100, 0),
-          onSelected: (value) {
-            switch (value) {
-              case 'edit':
-                onEdit?.call();
-                break;
-              case 'map':
-                onViewMap?.call();
-                break;
-              case 'visita':
-                onMarcarVisita?.call();
-                break;
-              case 'call':
-                onCall?.call();
-                break;
-              case 'whatsapp':
-                onWhatsApp?.call();
-                break;
-            }
-          },
-          itemBuilder: (BuildContext context) => [
-            PopupMenuItem(
-              value: 'edit',
-              child: Row(
-                children: [
-                  Icon(Icons.edit, size: 18, color: colorScheme.tertiary),
-                  const SizedBox(width: 12),
-                  const Text('Editar'),
-                ],
-              ),
-            ),
-            if (onViewMap != null)
-              PopupMenuItem(
-                value: 'map',
-                child: Row(
-                  children: [
-                    Icon(Icons.location_on, size: 18, color: Colors.green),
-                    const SizedBox(width: 12),
-                    const Text('Ver Mapa'),
-                  ],
-                ),
-              ),
-            if (onMarcarVisita != null)
-              PopupMenuItem(
-                value: 'visita',
-                child: Row(
-                  children: [
-                    Icon(
-                      Icons.assignment_turned_in,
-                      size: 18,
-                      color: Colors.purple,
-                    ),
-                    const SizedBox(width: 12),
-                    const Text('Marcar Visita'),
-                  ],
-                ),
-              ),
-            if (onCall != null &&
-                client.telefono != null &&
-                client.telefono!.isNotEmpty)
-              PopupMenuItem(
-                value: 'call',
-                child: Row(
-                  children: [
-                    Icon(Icons.call, size: 18, color: colorScheme.primary),
-                    const SizedBox(width: 12),
-                    const Text('Llamar'),
-                  ],
-                ),
-              ),
-            if (onWhatsApp != null &&
-                client.telefono != null &&
-                client.telefono!.isNotEmpty)
-              PopupMenuItem(
-                value: 'whatsapp',
-                child: Row(
-                  children: [
-                    Icon(Icons.message, size: 18, color: Colors.green),
-                    const SizedBox(width: 12),
-                    const Text('WhatsApp'),
-                  ],
-                ),
-              ),
-          ],
-        ),
-      ],
-    );
-  }
-
-  Widget _buildProfileImage(BuildContext context, String imagePath) {
-    if (imagePath.isEmpty) {
-      // debugPrint('⚠️ ImagePath está vacío, mostrando fallback');
-      return _buildFallbackIcon(context);
-    }
-
-    final urls = ImageUtils.buildMultipleImageUrls(imagePath);
-
-    if (urls.isEmpty) {
-      // debugPrint('⚠️ No se pudieron generar URLs para la imagen: $imagePath');
-      return _buildFallbackIcon(context);
-    }
-
-    // debugPrint('🔍 Intentando cargar imagen de perfil desde URLs: $urls');
-
-    final colorScheme = Theme.of(context).colorScheme;
-    return ImageWithFallback(
-      urls: urls,
-      width: 50,
-      height: 50,
-      fit: BoxFit.cover,
-      fallbackWidget: _buildFallbackIcon(context),
-      loadingWidget: Center(
-        child: SizedBox(
-          width: 20,
-          height: 20,
-          child: CircularProgressIndicator(
-            strokeWidth: 2,
-            valueColor: AlwaysStoppedAnimation<Color>(colorScheme.primary),
           ),
         ),
       ),
-    );
-  }
-
-  Widget _buildFallbackIcon(BuildContext context) {
-    final colorScheme = Theme.of(context).colorScheme;
-    return Container(
-      width: 50,
-      height: 50,
-      decoration: BoxDecoration(
-        color: colorScheme.secondaryContainer,
-        borderRadius: BorderRadius.circular(6),
-      ),
-      child: Icon(
-        Icons.person_outline,
-        color: colorScheme.onSecondaryContainer,
-        size: 28,
-      ),
-    );
-  }
-
-  String _getLocalidadName(dynamic localidad) {
-    if (localidad == null) return '';
-
-    if (localidad is String) {
-      return localidad;
-    }
-
-    if (localidad is Map<String, dynamic>) {
-      return localidad['nombre'] ?? localidad.toString();
-    }
-
-    try {
-      return localidad.nombre ?? '';
-    } catch (e) {
-      return localidad.toString();
-    }
-  }
+    ),
+  );
 }

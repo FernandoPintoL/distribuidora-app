@@ -4,6 +4,7 @@ import '../services/local_notification_service.dart';
 
 class StockNotification {
   final String titulo;
+  final String? mensaje;
   final String compraNumero;
   final Map<String, dynamic> proveedor;
   final List<Map<String, dynamic>> productos;
@@ -14,6 +15,7 @@ class StockNotification {
 
   StockNotification({
     required this.titulo,
+    this.mensaje,
     required this.compraNumero,
     required this.proveedor,
     required this.productos,
@@ -26,6 +28,7 @@ class StockNotification {
   factory StockNotification.fromMap(Map<String, dynamic> map) {
     return StockNotification(
       titulo: map['titulo'] ?? '📦 Nuevo Stock',
+      mensaje: map['mensaje']?.toString(),
       compraNumero: map['compra_numero']?.toString() ?? 'N/A',
       proveedor: map['proveedor'] ?? {},
       productos: List<Map<String, dynamic>>.from(map['productos'] ?? []),
@@ -87,16 +90,12 @@ class StockNotificationProvider with ChangeNotifier {
   /// Mostrar notificación local simplificada
   Future<void> _showLocalNotification(StockNotification notification) async {
     try {
-      // Notificación simplificada: solo nombre, SKU y cantidad
-      final productosSimple = notification.productos
-          .map((p) =>
-              '${p['producto_nombre'] ?? 'Producto'} (SKU: ${p['sku'] ?? 'N/A'}) - ${p['cantidad_llegada'] ?? 0} unidades')
-          .join('\n');
-
+      // Solo avisa que hay nuevo stock (sin cantidades ni nº de compra)
+      final mensaje = notification.mensaje ?? 'Hay productos nuevos disponibles';
       await _localNotificationService.showStockDisponibleNotification(
-        titulo: '📦 Nuevo Stock',
-        body: productosSimple,
-        compraNumero: notification.compraNumero,
+        titulo: '📦 Nuevo stock disponible',
+        body: mensaje,
+        clave: mensaje,
       );
 
       debugPrint('✅ [StockNotificationProvider] Notificación de stock mostrada (simplificada)');

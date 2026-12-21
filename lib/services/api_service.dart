@@ -200,7 +200,8 @@ class ApiService {
         } catch (retryError) {
           debugPrint('❌ Token save retry failed: $retryError');
           debugPrint(
-              '⚠️ Token stored in memory only. Some features may not work after app restart.');
+            '⚠️ Token stored in memory only. Some features may not work after app restart.',
+          );
         }
       }
     }
@@ -265,7 +266,9 @@ class ApiService {
           debugPrint('⚠️ Token refresh response missing token field');
         }
       } else {
-        debugPrint('⚠️ Token refresh failed with status: ${response.statusCode}');
+        debugPrint(
+          '⚠️ Token refresh failed with status: ${response.statusCode}',
+        );
       }
     } catch (e) {
       debugPrint('❌ Token refresh failed: $e');
@@ -410,20 +413,24 @@ class ApiService {
         params['fecha_hasta'] = fechaHasta.toIso8601String().split('T')[0];
       }
       if (fechaVencimientoDesde != null) {
-        params['fecha_vencimiento_desde'] =
-            fechaVencimientoDesde.toIso8601String().split('T')[0];
+        params['fecha_vencimiento_desde'] = fechaVencimientoDesde
+            .toIso8601String()
+            .split('T')[0];
       }
       if (fechaVencimientoHasta != null) {
-        params['fecha_vencimiento_hasta'] =
-            fechaVencimientoHasta.toIso8601String().split('T')[0];
+        params['fecha_vencimiento_hasta'] = fechaVencimientoHasta
+            .toIso8601String()
+            .split('T')[0];
       }
       if (fechaEntregaSolicitadaDesde != null) {
-        params['fecha_entrega_solicitada_desde'] =
-            fechaEntregaSolicitadaDesde.toIso8601String().split('T')[0];
+        params['fecha_entrega_solicitada_desde'] = fechaEntregaSolicitadaDesde
+            .toIso8601String()
+            .split('T')[0];
       }
       if (fechaEntregaSolicitadaHasta != null) {
-        params['fecha_entrega_solicitada_hasta'] =
-            fechaEntregaSolicitadaHasta.toIso8601String().split('T')[0];
+        params['fecha_entrega_solicitada_hasta'] = fechaEntregaSolicitadaHasta
+            .toIso8601String()
+            .split('T')[0];
       }
       params['formato'] = formato;
 
@@ -540,7 +547,9 @@ class ApiService {
       );
 
       if (response.statusCode == 200) {
-        debugPrint('✅ Imagen con stock descargada: ${response.data.length} bytes');
+        debugPrint(
+          '✅ Imagen con stock descargada: ${response.data.length} bytes',
+        );
         return response.data as List<int>;
       } else {
         throw Exception('Error: ${response.statusCode}');
@@ -554,9 +563,12 @@ class ApiService {
   /// ✅ NUEVO: Descargar imagen con servicio Python (mejor calidad)
   /// GET /api/app/stock/imagen-python
   /// Retorna imagen JPEG de alta calidad desde servicio Python remoto
-  Future<List<int>> descargarStockDisponibleImagenPython({bool conStock = false}) async {
+  Future<List<int>> descargarStockDisponibleImagenPython({
+    bool conStock = false,
+  }) async {
     try {
-      final url = '$baseUrl/app/stock/imagen-python${conStock ? '?incluir_stock=1' : ''}';
+      final url =
+          '$baseUrl/app/stock/imagen-python${conStock ? '?incluir_stock=1' : ''}';
 
       debugPrint('🐍 Descargando imagen con servicio Python desde: $url');
 
@@ -569,7 +581,9 @@ class ApiService {
       );
 
       if (response.statusCode == 200) {
-        debugPrint('✅ Imagen Python descargada: ${response.data.length} bytes (${(response.data.length / 1024).toStringAsFixed(2)} KB)');
+        debugPrint(
+          '✅ Imagen Python descargada: ${response.data.length} bytes (${(response.data.length / 1024).toStringAsFixed(2)} KB)',
+        );
         return response.data as List<int>;
       } else {
         throw Exception('Error: ${response.statusCode}');
@@ -585,7 +599,8 @@ class ApiService {
   /// Parámetros: mostrar_stock (true/false para mostrar/ocultar badge de stock)
   Future<List<int>> descargarCatalogoPdf({bool mostrarStock = false}) async {
     try {
-      final url = '$baseUrl/app/stock/catalogo-pdf?mostrar_stock=${mostrarStock ? 1 : 0}';
+      final url =
+          '$baseUrl/app/stock/catalogo-pdf?mostrar_stock=${mostrarStock ? 1 : 0}';
 
       debugPrint('📄 Descargando catálogo PDF desde: $url');
 
@@ -598,7 +613,9 @@ class ApiService {
       );
 
       if (response.statusCode == 200) {
-        debugPrint('✅ Catálogo PDF descargado: ${response.data.length} bytes (${(response.data.length / 1024).toStringAsFixed(2)} KB)');
+        debugPrint(
+          '✅ Catálogo PDF descargado: ${response.data.length} bytes (${(response.data.length / 1024).toStringAsFixed(2)} KB)',
+        );
         return response.data as List<int>;
       } else {
         throw Exception('Error: ${response.statusCode}');
@@ -612,9 +629,12 @@ class ApiService {
   /// ✅ NUEVO: Descargar catálogo imagen HD con servicio Python
   /// GET /api/app/stock/catalogo-imagen-python?mostrar_stock=1
   /// Retorna imagen WebP de alta calidad con grilla de productos con stock
-  Future<List<int>> descargarCatalogoImagenPython({bool mostrarStock = false}) async {
+  Future<List<int>> descargarCatalogoImagenPython({
+    bool mostrarStock = false,
+  }) async {
     try {
-      final url = '$baseUrl/app/stock/catalogo-imagen-python?mostrar_stock=${mostrarStock ? 1 : 0}';
+      final url =
+          '$baseUrl/app/stock/catalogo-imagen-python?mostrar_stock=${mostrarStock ? 1 : 0}';
 
       debugPrint('🐍 Descargando catálogo imagen con Python desde: $url');
 
@@ -627,7 +647,9 @@ class ApiService {
       );
 
       if (response.statusCode == 200) {
-        debugPrint('✅ Catálogo imagen descargado: ${response.data.length} bytes (${(response.data.length / 1024).toStringAsFixed(2)} KB)');
+        debugPrint(
+          '✅ Catálogo imagen descargado: ${response.data.length} bytes (${(response.data.length / 1024).toStringAsFixed(2)} KB)',
+        );
         return response.data as List<int>;
       } else {
         throw Exception('Error: ${response.statusCode}');
@@ -638,91 +660,54 @@ class ApiService {
     }
   }
 
-  /// ✅ NUEVO: Obtener reporte de productos vendidos (JSON)
-  /// GET /api/reportes/productos-vendidos
-  /// Retorna datos del reporte para mostrar en pantalla
-  Future<Map<String, dynamic>> getReporteProductosVendidos({
-    DateTime? fechaDesde,
-    DateTime? fechaHasta,
-    int? usuarioCreadorId,
-    int? clienteId,
-  }) async {
-    try {
-      final params = <String, dynamic>{};
-
-      if (fechaDesde != null) {
-        params['fecha_desde'] = fechaDesde.toIso8601String().split('T')[0];
-      }
-      if (fechaHasta != null) {
-        params['fecha_hasta'] = fechaHasta.toIso8601String().split('T')[0];
-      }
-      if (usuarioCreadorId != null) {
-        params['usuario_creador_id'] = usuarioCreadorId;
-      }
-      if (clienteId != null) {
-        params['cliente_id'] = clienteId;
-      }
-
-      final response = await _dio.get(
-        '/reportes/productos-vendidos',
-        queryParameters: params,
-      );
-
-      if (response.statusCode == 200 && response.data['success'] == true) {
-        return response.data as Map<String, dynamic>;
-      } else {
-        throw Exception('Error: ${response.data['error'] ?? 'Unknown error'}');
-      }
-    } catch (e) {
-      debugPrint('❌ Error obteniendo reporte productos vendidos: $e');
-      rethrow;
-    }
+  /// Reporte de productos vendidos: el de [preventistaId], el de [todos], o sin
+  /// ninguno el mismo con que abre la web (lo propio si es preventista).
+  Future<Response> getReporteProductosVendidos({
+    required DateTime desde,
+    required DateTime hasta,
+    int? preventistaId,
+    bool todos = false,
+  }) {
+    _initializeDio();
+    return _dio.get(
+      '/reportes/productos-vendidos',
+      queryParameters: _filtrosReporte(desde, hasta, preventistaId, todos),
+    );
   }
 
-  /// ✅ NUEVO: Descargar PDF del reporte de productos vendidos
-  /// GET /ventas/reporte-productos-vendidos/imprimir
-  /// Retorna lista de bytes (binario) del PDF
+  /// El mismo reporte en PDF.
   Future<List<int>> descargarReporteProductosVendidosPdf({
-    DateTime? fechaDesde,
-    DateTime? fechaHasta,
-    int? usuarioCreadorId,
-    int? clienteId,
+    required DateTime desde,
+    required DateTime hasta,
+    int? preventistaId,
+    bool todos = false,
   }) async {
-    try {
-      final params = <String, dynamic>{};
-
-      if (fechaDesde != null) {
-        params['fecha_desde'] = fechaDesde.toIso8601String().split('T')[0];
-      }
-      if (fechaHasta != null) {
-        params['fecha_hasta'] = fechaHasta.toIso8601String().split('T')[0];
-      }
-      if (usuarioCreadorId != null) {
-        params['usuario_creador_id'] = usuarioCreadorId;
-      }
-      if (clienteId != null) {
-        params['cliente_id'] = clienteId;
-      }
-      params['accion'] = 'download';
-
-      final response = await _dio.get(
-        '/ventas/reporte-productos-vendidos/imprimir',
-        queryParameters: params,
-        options: Options(
-          responseType: ResponseType.bytes,
-        ),
-      );
-
-      if (response.statusCode == 200) {
-        return response.data as List<int>;
-      } else {
-        throw Exception('Error: ${response.statusCode}');
-      }
-    } catch (e) {
-      debugPrint('❌ Error descargando PDF reporte productos vendidos: $e');
-      rethrow;
+    _initializeDio();
+    final response = await _dio.get(
+      '/ventas/reporte-productos-vendidos/imprimir',
+      queryParameters: {
+        ..._filtrosReporte(desde, hasta, preventistaId, todos),
+        'accion': 'download',
+      },
+      options: Options(responseType: ResponseType.bytes),
+    );
+    if (response.statusCode != 200) {
+      throw Exception('Error: ${response.statusCode}');
     }
+    return response.data as List<int>;
   }
+
+  static Map<String, dynamic> _filtrosReporte(
+    DateTime desde,
+    DateTime hasta,
+    int? preventistaId,
+    bool todos,
+  ) => {
+    'fecha_desde': desde.toIso8601String().split('T').first,
+    'fecha_hasta': hasta.toIso8601String().split('T').first,
+    'usuario_creador_id': ?preventistaId,
+    if (todos) 'todos': 1,
+  };
 
   // Singleton con inicialización lazy
   static ApiService? _instance;

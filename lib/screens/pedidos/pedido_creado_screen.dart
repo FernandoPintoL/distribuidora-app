@@ -1,16 +1,19 @@
 import 'package:flutter/material.dart';
-import '../../config/app_text_styles.dart';
-import '../../models/models.dart';
-import '../../services/estados_helpers.dart'; // ✅ AGREGADO para estados dinámicos
-import '../../extensions/theme_extension.dart';
-import '../../services/api_service.dart';
-import '../../services/print_service.dart'; // ✅ Para descargar PDFs
 import 'package:share_plus/share_plus.dart';
 import 'package:url_launcher/url_launcher.dart';
+import '../../config/app_colors.dart';
+import '../../models/models.dart';
+import '../../services/api_service.dart';
+import '../../services/datetime_util_service.dart';
+import '../../services/estados_helpers.dart';
+import '../../services/print_service.dart';
+import '../cliente/widgets/home/home_estilo.dart';
+import 'pedidos_historial_screen.dart';
+import 'widgets/pedido_piezas.dart';
 
-class PedidoCreadoScreen extends StatelessWidget {
+/// Confirmación después de crear un pedido o guardar cambios en una proforma.
+class PedidoCreadoScreen extends StatefulWidget {
   final Pedido pedido;
-  // ✅ NUEVO: Parámetro para detectar si es creación o actualización
   final bool esActualizacion;
 
   const PedidoCreadoScreen({
@@ -20,529 +23,333 @@ class PedidoCreadoScreen extends StatelessWidget {
   });
 
   @override
+  State<PedidoCreadoScreen> createState() => _PedidoCreadoScreenState();
+}
+
+class _PedidoCreadoScreenState extends State<PedidoCreadoScreen> {
+  /// Hay un documento preparándose: evita pedirlo dos veces.
+  bool _ocupado = false;
+
+  Pedido get _pedido => widget.pedido;
+
+  String get _urlProforma => '${ApiService().baseUrl}/proformas/${_pedido.id}';
+
+  String _urlPdf(String accion) =>
+      '$_urlProforma/imprimir?formato=TICKET_80&accion=$accion';
+
+  void _avisar(String mensaje) {
+    ScaffoldMessenger.of(context)
+      ..hideCurrentSnackBar()
+      ..showSnackBar(SnackBar(content: Text(mensaje)));
+  }
+
+  /// Corre [tarea] y avisa con [error] si devuelve false o falla.
+  Future<void> _hacer(Future<bool> Function() tarea, String error) async {
+    setState(() => _ocupado = true);
+    var bien = false;
+    try {
+      bien = await tarea();
+    } catch (e) {
+      debugPrint('❌ [PedidoCreado] $error: $e');
+    }
+    if (!mounted) return;
+    setState(() => _ocupado = false);
+    if (!bien) _avisar(error);
+  }
+
+  Future<void> _descargarPdf() => _hacer(
+    () => PrintService().downloadDocument(
+      documentoId: _pedido.id,
+      documentType: PrintDocumentType.proforma,
+      format: PrintFormat.ticket80,
+    ),
+    'No se pudo descargar el PDF',
+  );
+
+  Future<void> _descargarImagen() => _hacer(() async {
+    final archivo = await PrintService().downloadImage(
+      imageUrl:
+          '$_urlProforma/descargar-imagen?formato=jpeg&dpi=150&quality=85',
+      nombreArchivo:
+          'proforma_${_pedido.numero}_${DateTime.now().millisecondsSinceEpoch}.jpeg',
+      showShareDialog: true,
+    );
+    return archivo != null;
+  }, 'No se pudo descargar la imagen');
+
+  Future<void> _verEnNavegador() => _hacer(
+    () => launchUrl(
+      Uri.parse(_urlPdf('stream')),
+      mode: LaunchMode.externalApplication,
+    ),
+    'No se pudo abrir el navegador',
+  );
+
+  Future<void> _compartir() => _hacer(() async {
+    await Share.share(
+      'Proforma: ${_pedido.numero}\n\nDescargar PDF: ${_urlPdf('compartir')}',
+      subject: 'Proforma ${_pedido.numero}',
+    );
+    return true;
+  }, 'No se pudo compartir');
+
+  @override
   Widget build(BuildContext context) {
-    final colorScheme = context.colorScheme;
-    final isDark = context.isDark;
-
     return Scaffold(
-      body: SafeArea(
-        child: SingleChildScrollView(
-          child: Padding(
-            padding: const EdgeInsets.all(24),
-            child: Column(
-              mainAxisAlignment: MainAxisAlignment.center,
-              children: [
-                // Animación de éxito
-                Container(
-                  width: 200,
-                  height: 200,
-                  decoration: BoxDecoration(
-                    shape: BoxShape.circle,
-                    color: Color(0xFF4CAF50).withOpacity(isDark ? 0.15 : 0.1),
+      body: SingleChildScrollView(
+        child: Column(
+          children: [
+            _buildCabecera(),
+            Padding(
+              padding: const EdgeInsets.all(16),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  _buildDatos(),
+                  const SizedBox(height: 12),
+                  _buildAviso(),
+                  const SizedBox(height: 24),
+                  const Text(
+                    'Comprobante',
+                    style: TextStyle(fontSize: 17, fontWeight: FontWeight.w700),
                   ),
-                  child: Icon(
-                    Icons.check_circle,
-                    size: 120,
-                    color: Color(0xFF4CAF50),
-                  ),
-                ),
+                  const SizedBox(height: 10),
+                  _buildDocumentos(),
+                ],
+              ),
+            ),
+          ],
+        ),
+      ),
+      bottomNavigationBar: _buildBotones(),
+    );
+  }
 
-                const SizedBox(height: 16),
+  Widget _buildCabecera() {
+    return Container(
+      width: double.infinity,
+      padding: EdgeInsets.fromLTRB(
+        24,
+        MediaQuery.paddingOf(context).top + 32,
+        24,
+        32,
+      ),
+      decoration: BoxDecoration(
+        color: Theme.of(context).primaryColor,
+        borderRadius: const BorderRadius.vertical(bottom: Radius.circular(24)),
+      ),
+      child: Column(
+        children: [
+          Container(
+            width: 72,
+            height: 72,
+            decoration: const BoxDecoration(
+              color: AppColors.secondaryLight,
+              shape: BoxShape.circle,
+            ),
+            child: const Icon(
+              Icons.check_rounded,
+              size: 44,
+              color: AppColors.primaryDark,
+            ),
+          ),
+          const SizedBox(height: 16),
+          Text(
+            widget.esActualizacion ? 'Cambios guardados' : '¡Pedido enviado!',
+            textAlign: TextAlign.center,
+            style: const TextStyle(
+              fontSize: 24,
+              fontWeight: FontWeight.w700,
+              color: Colors.white,
+            ),
+          ),
+          const SizedBox(height: 4),
+          Text(
+            widget.esActualizacion
+                ? 'La proforma quedó actualizada'
+                : 'Ya recibimos el pedido',
+            textAlign: TextAlign.center,
+            style: const TextStyle(fontSize: 15, color: Colors.white70),
+          ),
+        ],
+      ),
+    );
+  }
 
-                // ✅ NUEVO: Título dinámico según sea creación o actualización
-                Text(
-                  esActualizacion ? 'Proforma Actualizada' : 'Proforma Creada',
-                  style: TextStyle(fontWeight: FontWeight.bold, fontSize: 24),
-                  textAlign: TextAlign.center,
-                ),
+  Widget _buildDatos() {
+    final fecha = (_pedido.fechaEntregaSolicitada ?? _pedido.fechaProgramada)
+        ?.toLocal();
+    final hora = _pedido.horaEntregaSolicitada ?? '';
+    final filas = [
+      ('Folio', PedidoDatos.texto('#${_pedido.id}')),
+      ('Estado', _buildEstado()),
+      if (fecha != null)
+        (
+          _pedido.tipoEntrega == 'PICKUP' ? 'Retiro' : 'Entrega',
+          PedidoDatos.texto(
+            '${DateTimeUtilService.formatearFecha(fecha)}'
+            '${hora.length >= 5 ? ', ${hora.substring(0, 5)}' : ''}',
+          ),
+        ),
+      ('Total', PedidoDatos.total(context, _pedido.total)),
+    ];
 
-                const SizedBox(height: 8),
+    return PedidoDatos(filas);
+  }
 
-                // ✅ NUEVO: Mensaje dinámico según sea creación o actualización
-                Text(
-                  esActualizacion
-                      ? 'Los cambios han sido guardados exitosamente'
-                      : 'Tu pedido ha sido registrado exitosamente',
-                  style: TextStyle(color: colorScheme.onSurfaceVariant),
-                  textAlign: TextAlign.center,
-                ),
+  Widget _buildEstado() {
+    return Row(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        Container(
+          width: 10,
+          height: 10,
+          decoration: BoxDecoration(
+            shape: BoxShape.circle,
+            color: _color(
+              EstadosHelper.getEstadoColor(
+                _pedido.estadoCategoria,
+                _pedido.estadoCodigo,
+              ),
+            ),
+          ),
+        ),
+        const SizedBox(width: 8),
+        Flexible(child: PedidoDatos.texto(_pedido.estadoNombre)),
+      ],
+    );
+  }
 
-                const SizedBox(height: 16),
+  /// "#RRGGBB" o "#AARRGGBB".
+  static Color _color(String hex) {
+    final limpio = hex.replaceFirst('#', '');
+    final valor = int.tryParse(
+      limpio.length == 6 ? 'ff$limpio' : limpio,
+      radix: 16,
+    );
+    return valor == null ? Colors.grey : Color(valor);
+  }
 
-                // Card con información del pedido
-                Card(
-                  elevation: 0,
-                  shape: RoundedRectangleBorder(
-                    borderRadius: BorderRadius.circular(12),
-                  ),
+  Widget _buildAviso() => PedidoAviso(
+    texto: widget.esActualizacion
+        ? 'Nuestro equipo revisará los cambios.'
+        : 'Está pendiente de aprobación. Te avisaremos cuando lo '
+              'aprobemos y esté listo para entregar.',
+  );
+
+  Widget _buildDocumentos() {
+    final opciones = [
+      (Icons.picture_as_pdf_outlined, 'PDF', _descargarPdf),
+      (Icons.image_outlined, 'Imagen', _descargarImagen),
+      (Icons.open_in_browser, 'Ver', _verEnNavegador),
+      (Icons.share_outlined, 'Compartir', _compartir),
+    ];
+    final acento = HomeEstilo.acento(context);
+
+    return Material(
+      color: Theme.of(context).cardColor,
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(HomeEstilo.radio),
+        side: BorderSide(color: HomeEstilo.borde(context)),
+      ),
+      clipBehavior: Clip.antiAlias,
+      child: Opacity(
+        opacity: _ocupado ? 0.4 : 1,
+        child: Row(
+          children: [
+            for (final (icono, nombre, accion) in opciones)
+              Expanded(
+                child: InkWell(
+                  onTap: _ocupado ? null : accion,
                   child: Padding(
-                    padding: const EdgeInsets.all(20),
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 4,
+                      vertical: 14,
+                    ),
                     child: Column(
                       children: [
-                        // Número de pedido con botón de impresión
-                        Row(
-                          mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                          children: [
-                            Text(
-                              'Folio:',
-                              style: TextStyle(
-                                color: colorScheme.onSurfaceVariant,
-                              ),
+                        Icon(icono, color: acento),
+                        const SizedBox(height: 6),
+                        FittedBox(
+                          fit: BoxFit.scaleDown,
+                          child: Text(
+                            nombre,
+                            style: const TextStyle(
+                              fontSize: 13,
+                              fontWeight: FontWeight.w600,
                             ),
-                            Flexible(
-                              child: Row(
-                                mainAxisSize: MainAxisSize.min,
-                                children: [
-                                  Flexible(
-                                    fit: FlexFit.loose,
-                                    child: Text(
-                                      '#' + pedido.id.toString(),
-                                      style: TextStyle(
-                                        fontSize: 16,
-                                        fontWeight: FontWeight.bold,
-                                        color: colorScheme.onSurface,
-                                      ),
-                                      textAlign: TextAlign.right,
-                                      overflow: TextOverflow.ellipsis,
-                                    ),
-                                  ),
-                                  const SizedBox(width: 8),
-                                  // ✅ Botón de descargar/compartir impresión
-                                  PopupMenuButton<String>(
-                                    onSelected: (value) {
-                                      // ✅ Usar ApiService para obtener baseUrl dinámicamente
-                                      final apiService = ApiService();
-                                      final baseUrl = apiService
-                                          .baseUrl; // http://localhost:8000/api
-
-                                      String impresionUrl;
-                                      if (value == 'imagen') {
-                                        // 🖼️ NUEVO: Descargar como imagen
-                                        impresionUrl =
-                                            '$baseUrl/proformas/${pedido.id}/descargar-imagen?formato=jpeg&dpi=150&quality=85';
-                                      } else {
-                                        // PDF original
-                                        impresionUrl =
-                                            '$baseUrl/proformas/${pedido.id}/imprimir?formato=TICKET_80&accion=$value';
-                                      }
-
-                                      _manejarAccionImpresion(
-                                        context,
-                                        value,
-                                        impresionUrl,
-                                        pedido.numero,
-                                        colorScheme,
-                                        pedido.id,
-                                      );
-                                    },
-                                    itemBuilder: (BuildContext context) => [
-                                      PopupMenuItem<String>(
-                                        value: 'download',
-                                        child: Row(
-                                          mainAxisSize: MainAxisSize.min,
-                                          children: [
-                                            Icon(
-                                              Icons.download,
-                                              size: 24,
-                                              color: colorScheme.primary,
-                                            ),
-                                            const SizedBox(width: 8),
-                                            const Text('Descargar PDF'),
-                                          ],
-                                        ),
-                                      ),
-                                      PopupMenuItem<String>(
-                                        value: 'imagen',
-                                        child: Row(
-                                          mainAxisSize: MainAxisSize.min,
-                                          children: [
-                                            Icon(
-                                              Icons.image,
-                                              size: 18,
-                                              color: colorScheme.primary,
-                                            ),
-                                            const SizedBox(width: 8),
-                                            const Text('Descargar Imagen'),
-                                          ],
-                                        ),
-                                      ),
-                                      PopupMenuItem<String>(
-                                        value: 'stream',
-                                        child: Row(
-                                          mainAxisSize: MainAxisSize.min,
-                                          children: [
-                                            Icon(
-                                              Icons.preview,
-                                              size: 18,
-                                              color: colorScheme.primary,
-                                            ),
-                                            const SizedBox(width: 8),
-                                            const Text('Ver en navegador'),
-                                          ],
-                                        ),
-                                      ),
-                                      PopupMenuItem<String>(
-                                        value: 'compartir',
-                                        child: Row(
-                                          mainAxisSize: MainAxisSize.min,
-                                          children: [
-                                            Icon(
-                                              Icons.share,
-                                              size: 18,
-                                              color: colorScheme.primary,
-                                            ),
-                                            const SizedBox(width: 8),
-                                            const Text('Compartir'),
-                                          ],
-                                        ),
-                                      ),
-                                    ],
-                                    icon: Icon(
-                                      Icons.more_vert,
-                                      size: 20,
-                                      color: colorScheme.onSurface.withOpacity(
-                                        0.6,
-                                      ),
-                                    ),
-                                    padding: EdgeInsets.zero,
-                                  ),
-                                ],
-                              ),
-                            ),
-                          ],
-                        ),
-
-                        Divider(
-                          height: 12,
-                          color: colorScheme.outline.withAlpha(
-                            isDark ? 80 : 40,
                           ),
-                        ),
-
-                        // Estado
-                        Row(
-                          mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                          children: [
-                            Text(
-                              'Estado',
-                              style: TextStyle(
-                                color: colorScheme.onSurfaceVariant,
-                              ),
-                            ),
-                            // ✅ ACTUALIZADO: Badge dinámico usando datos del estado
-                            Flexible(
-                              child: Container(
-                                padding: const EdgeInsets.symmetric(
-                                  horizontal: 12,
-                                  vertical: 6,
-                                ),
-                                decoration: BoxDecoration(
-                                  // ✅ CORREGIDO: Convertir hex string a Color
-                                  color: _hexToColor(
-                                    EstadosHelper.getEstadoColor(
-                                      pedido.estadoCategoria,
-                                      pedido.estadoCodigo,
-                                    ),
-                                  ),
-                                  borderRadius: BorderRadius.circular(20),
-                                ),
-                                child: Row(
-                                  mainAxisSize: MainAxisSize.min,
-                                  children: [
-                                    Text(
-                                      EstadosHelper.getEstadoIcon(
-                                        pedido.estadoCategoria,
-                                        pedido.estadoCodigo,
-                                      ),
-                                    ),
-                                    const SizedBox(width: 6),
-                                    Flexible(
-                                      child: Text(
-                                        pedido.estadoNombre,
-                                        style: const TextStyle(
-                                          color: Colors.white,
-                                          fontWeight: FontWeight.w600,
-                                        ),
-                                        overflow: TextOverflow.ellipsis,
-                                      ),
-                                    ),
-                                  ],
-                                ),
-                              ),
-                            ),
-                          ],
-                        ),
-
-                        Divider(
-                          height: 12,
-                          color: colorScheme.outline.withAlpha(
-                            isDark ? 80 : 40,
-                          ),
-                        ),
-
-                        // Total
-                        Row(
-                          mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                          children: [
-                            Text(
-                              'Total',
-                              style: TextStyle(fontWeight: FontWeight.w600),
-                            ),
-                            Flexible(
-                              child: Text(
-                                'Bs. ${pedido.total.toStringAsFixed(2)}',
-                                style: TextStyle(
-                                  fontSize: 16,
-                                  fontWeight: FontWeight.bold,
-                                  color: Color(0xFF4CAF50),
-                                ),
-                                textAlign: TextAlign.right,
-                                overflow: TextOverflow.ellipsis,
-                              ),
-                            ),
-                          ],
                         ),
                       ],
                     ),
                   ),
                 ),
-
-                const SizedBox(height: 12),
-
-                // ✅ NUEVO: Información adicional dinámica según sea creación o actualización
-                Container(
-                  padding: const EdgeInsets.all(16),
-                  decoration: BoxDecoration(
-                    color: colorScheme.primary.withOpacity(
-                      isDark ? 0.15 : 0.08,
-                    ),
-                    borderRadius: BorderRadius.circular(12),
-                  ),
-                  child: Row(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Icon(
-                        Icons.info_outline,
-                        color: colorScheme.primary,
-                        size: 24,
-                      ),
-                      const SizedBox(width: 12),
-                      Expanded(
-                        child: Text(
-                          esActualizacion
-                              ? 'Tu proforma ha sido actualizada correctamente. Los cambios serán revisados por nuestro equipo.'
-                              : 'Tu proforma está pendiente de aprobación. Te notificaremos cuando sea aprobada y esté lista para entrega.',
-                          style: TextStyle(
-                            color: colorScheme.onSurface,
-                            height: 1.4,
-                          ),
-                        ),
-                      ),
-                    ],
-                  ),
-                ),
-
-                const SizedBox(height: 16),
-
-                // Botones
-                Column(
-                  children: [
-                    SizedBox(
-                      width: double.infinity,
-                      child: ElevatedButton(
-                        onPressed: () {
-                          Navigator.pushNamedAndRemoveUntil(
-                            context,
-                            '/mis-pedidos',
-                            (route) => route.isFirst,
-                          );
-                        },
-                        style: ElevatedButton.styleFrom(
-                          padding: const EdgeInsets.symmetric(vertical: 16),
-                          shape: RoundedRectangleBorder(
-                            borderRadius: BorderRadius.circular(12),
-                          ),
-                        ),
-                        child: Text(
-                          'Ver Mis Pedidos',
-                          style: TextStyle(
-                            fontWeight: FontWeight.w600,
-                            fontSize: 18,
-                          ),
-                        ),
-                      ),
-                    ),
-
-                    const SizedBox(height: 12),
-
-                    SizedBox(
-                      width: double.infinity,
-                      child: OutlinedButton(
-                        onPressed: () {
-                          Navigator.pushNamedAndRemoveUntil(
-                            context,
-                            '/',
-                            (route) => false,
-                          );
-                        },
-                        style: OutlinedButton.styleFrom(
-                          padding: const EdgeInsets.symmetric(vertical: 16),
-                          shape: RoundedRectangleBorder(
-                            borderRadius: BorderRadius.circular(12),
-                          ),
-                        ),
-                        child: Text(
-                          'Volver al Inicio',
-                          style: TextStyle(
-                            fontSize: 18,
-                            fontWeight: FontWeight.w600,
-                          ),
-                        ),
-                      ),
-                    ),
-                  ],
-                ),
-              ],
-            ),
-          ),
+              ),
+          ],
         ),
       ),
     );
   }
 
-  /// ✅ Manejar acciones de impresión/descarga
-  static void _manejarAccionImpresion(
-    BuildContext context,
-    String accion,
-    String impresionUrl,
-    String numeroPedido,
-    ColorScheme colorScheme,
-    int proformaId,
-  ) async {
-    try {
-      switch (accion) {
-        case 'download':
-          // ✅ Descargar PDF usando PrintService (como en pedidos_historial_screen)
-          final printService = PrintService();
-          final success = await printService.downloadDocument(
-            documentoId: proformaId,
-            documentType: PrintDocumentType.proforma,
-            format: PrintFormat.ticket80,
-          );
+  Widget _buildBotones() {
+    const forma = RoundedRectangleBorder(
+      borderRadius: BorderRadius.all(Radius.circular(10)),
+    );
+    const texto = TextStyle(fontSize: 15, fontWeight: FontWeight.w700);
+    final acento = HomeEstilo.acento(context);
 
-          if (!success && context.mounted) {
-            ScaffoldMessenger.of(context).showSnackBar(
-              const SnackBar(
-                content: Text('No se pudo descargar el PDF'),
-                duration: Duration(seconds: 3),
-                backgroundColor: Colors.red,
-              ),
-            );
-          } else if (context.mounted) {
-            ScaffoldMessenger.of(context).showSnackBar(
-              const SnackBar(
-                content: Text('Abriendo PDF...'),
-                duration: Duration(seconds: 2),
-                backgroundColor: Colors.green,
-              ),
-            );
-          }
-          break;
-
-        case 'imagen':
-          // 🖼️ NUEVO: Descargar como imagen y mostrar diálogo de compartir
-          if (context.mounted) {
-            ScaffoldMessenger.of(context).showSnackBar(
-              const SnackBar(
-                content: Text('Descargando imagen de proforma...'),
-                duration: Duration(seconds: 2),
-                backgroundColor: Colors.blue,
-              ),
-            );
-          }
-
-          final printService = PrintService();
-          final nombreArchivo =
-              'proforma_${numeroPedido}_${DateTime.now().millisecondsSinceEpoch}.jpeg';
-          final filePath = await printService.downloadImage(
-            imageUrl: impresionUrl,
-            nombreArchivo: nombreArchivo,
-            showShareDialog: true, // Mostrar diálogo de compartir
-          );
-
-          if (filePath == null && context.mounted) {
-            ScaffoldMessenger.of(context).showSnackBar(
-              const SnackBar(
-                content: Text('No se pudo descargar la imagen'),
-                duration: Duration(seconds: 3),
-                backgroundColor: Colors.red,
-              ),
-            );
-          } else if (filePath != null && context.mounted) {
-            ScaffoldMessenger.of(context).showSnackBar(
-              const SnackBar(
-                content: Text('✅ Imagen lista para compartir'),
-                duration: Duration(seconds: 2),
-                backgroundColor: Colors.green,
-              ),
-            );
-          }
-          break;
-
-        case 'stream':
-          // ✅ Ver en navegador
-          final streamUrl = impresionUrl.replaceAll(
-            'accion=stream',
-            'accion=stream',
-          );
-          if (await canLaunchUrl(Uri.parse(streamUrl))) {
-            await launchUrl(
-              Uri.parse(streamUrl),
-              mode: LaunchMode.externalApplication,
-            );
-          } else {
-            if (context.mounted) {
-              ScaffoldMessenger.of(context).showSnackBar(
-                SnackBar(
-                  content: const Text('No se pudo abrir el navegador'),
-                  backgroundColor: colorScheme.error,
+    return DecoratedBox(
+      decoration: BoxDecoration(
+        color: Theme.of(context).cardColor,
+        border: Border(top: BorderSide(color: HomeEstilo.borde(context))),
+      ),
+      child: SafeArea(
+        top: false,
+        child: Padding(
+          padding: const EdgeInsets.all(12),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              SizedBox(
+                width: double.infinity,
+                height: 48,
+                child: FilledButton(
+                  onPressed: () => Navigator.pushNamedAndRemoveUntil(
+                    context,
+                    '/mis-pedidos',
+                    (route) => route.isFirst,
+                    // Que se vea el recién hecho, se entregue cuando se entregue
+                    arguments: PedidosHistorialScreen.verTodos,
+                  ),
+                  style: FilledButton.styleFrom(
+                    backgroundColor: AppColors.secondaryLight,
+                    foregroundColor: AppColors.primaryDark,
+                    shape: forma,
+                  ),
+                  child: const Text('Ver mis pedidos', style: texto),
                 ),
-              );
-            }
-          }
-          break;
-
-        case 'compartir':
-          // ✅ Compartir
-          await Share.share(
-            'Proforma: $numeroPedido\n\nDescargar PDF: $impresionUrl',
-            subject: 'Proforma $numeroPedido',
-          );
-          break;
-      }
-    } catch (e) {
-      if (context.mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(
-            content: Text('Error: ${e.toString()}'),
-            backgroundColor: colorScheme.error,
+              ),
+              const SizedBox(height: 4),
+              SizedBox(
+                width: double.infinity,
+                height: 48,
+                child: TextButton(
+                  onPressed: () => Navigator.pushNamedAndRemoveUntil(
+                    context,
+                    '/',
+                    (route) => false,
+                  ),
+                  style: TextButton.styleFrom(
+                    foregroundColor: acento,
+                    shape: forma,
+                  ),
+                  child: const Text('Volver al inicio', style: texto),
+                ),
+              ),
+            ],
           ),
-        );
-      }
-    }
-  }
-
-  /// ✅ HELPER: Convertir hex string (#RRGGBB) a Color
-  Color _hexToColor(String hexString) {
-    final buffer = StringBuffer();
-    if (hexString.length == 6 || hexString.length == 7) {
-      buffer.write('ff');
-      buffer.write(hexString.replaceFirst('#', ''));
-    } else if (hexString.length == 8 || hexString.length == 9) {
-      buffer.write(hexString.replaceFirst('#', ''));
-    } else {
-      return Colors.grey; // Fallback
-    }
-    return Color(int.parse(buffer.toString(), radix: 16));
+        ),
+      ),
+    );
   }
 }

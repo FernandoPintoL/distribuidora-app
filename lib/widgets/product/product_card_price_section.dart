@@ -1,5 +1,7 @@
 import 'package:flutter/material.dart';
+import 'package:provider/provider.dart';
 import '../../models/models.dart';
+import '../../providers/promociones_provider.dart';
 
 class ProductCardPriceSection extends StatelessWidget {
   final Producto product;
@@ -16,6 +18,14 @@ class ProductCardPriceSection extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final precioActual = product.precioVentaFinal;
+    // Antes de agregarlo al carrito: precio de la promoción vigente, si es menor.
+    // Ya en el carrito, el servidor lo devuelve en detalleConRango.
+    final precioPromo = detalleConRango == null
+        ? context.watch<PromocionesProvider>().precioPara(product.id)
+        : null;
+    if (precioPromo != null && precioPromo < precioActual) {
+      return _buildPrecioPromocion(context, precioActual, precioPromo);
+    }
     final precioBajoRango = detalleConRango?.precioUnitario ?? precioActual;
 
     final cambioDePrecio =
@@ -88,6 +98,44 @@ class ProductCardPriceSection extends StatelessWidget {
     );
   }
 
+  Widget _buildPrecioPromocion(
+    BuildContext context,
+    double precioNormal,
+    double precioPromo,
+  ) {
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        _buildTipoPrecioBadge('Promoción'),
+        const SizedBox(height: 2),
+        Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Text(
+              'Bs ${precioNormal.toStringAsFixed(2)}',
+              style: TextStyle(
+                decoration: TextDecoration.lineThrough,
+                color: Colors.red.shade500,
+              ),
+            ),
+            const SizedBox(width: 4),
+            Flexible(
+              child: Text(
+                'Bs ${precioPromo.toStringAsFixed(2)}',
+                style: TextStyle(
+                  fontWeight: FontWeight.bold,
+                  color: Colors.green.shade700,
+                ),
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+              ),
+            ),
+          ],
+        ),
+      ],
+    );
+  }
+
   Widget _buildTipoPrecioBadge(String tipoPrecioNombre) {
     final colorMap = {
       'Precio de Venta': Colors.blue,
@@ -95,6 +143,7 @@ class ProductCardPriceSection extends StatelessWidget {
       'P. Especial': Colors.orange,
       'Descuento': Colors.green,
       'Especial': Colors.orange,
+      'Promoción': Colors.green,
     };
 
     final color = colorMap.entries

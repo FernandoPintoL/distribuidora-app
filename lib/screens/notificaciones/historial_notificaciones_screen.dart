@@ -5,6 +5,8 @@ import '../../providers/providers.dart';
 import '../../services/services.dart';
 import '../../widgets/widgets.dart';
 import '../../widgets/notificaciones/notificacion_tile.dart';
+import '../cliente/widgets/home/home_estilo.dart';
+import '../products/widgets/catalogo_grilla.dart';
 import 'notificacion_navegacion.dart';
 
 /// Historial completo de notificaciones del usuario (las leídas se conservan
@@ -13,10 +15,12 @@ class HistorialNotificacionesScreen extends StatefulWidget {
   const HistorialNotificacionesScreen({super.key});
 
   @override
-  State<HistorialNotificacionesScreen> createState() => _HistorialNotificacionesScreenState();
+  State<HistorialNotificacionesScreen> createState() =>
+      _HistorialNotificacionesScreenState();
 }
 
-class _HistorialNotificacionesScreenState extends State<HistorialNotificacionesScreen> {
+class _HistorialNotificacionesScreenState
+    extends State<HistorialNotificacionesScreen> {
   final _service = NotificationService();
   final _scroll = ScrollController();
 
@@ -29,16 +33,32 @@ class _HistorialNotificacionesScreenState extends State<HistorialNotificacionesS
   String? _error;
   int _total = 0;
 
+  bool get _filtrado => _categoria != null || _soloNoLeidas;
+
   /// Evita mezclar respuestas de filtros anteriores
   int _consulta = 0;
 
-  static const _meses = ['ene', 'feb', 'mar', 'abr', 'may', 'jun', 'jul', 'ago', 'sep', 'oct', 'nov', 'dic'];
+  static const _meses = [
+    'ene',
+    'feb',
+    'mar',
+    'abr',
+    'may',
+    'jun',
+    'jul',
+    'ago',
+    'sep',
+    'oct',
+    'nov',
+    'dic',
+  ];
 
   @override
   void initState() {
     super.initState();
     _scroll.addListener(() {
-      if (_scroll.position.pixels > _scroll.position.maxScrollExtent - 300) _cargarMas();
+      if (_scroll.position.pixels > _scroll.position.maxScrollExtent - 300)
+        _cargarMas();
     });
     _reiniciar();
   }
@@ -92,7 +112,9 @@ class _HistorialNotificacionesScreenState extends State<HistorialNotificacionesS
 
   Future<void> _marcar(AppNotification n, {required bool leida}) async {
     final provider = context.read<NotificationProvider>();
-    final ok = leida ? await provider.markAsRead(n.id) : await provider.markAsUnread(n.id);
+    final ok = leida
+        ? await provider.markAsRead(n.id)
+        : await provider.markAsUnread(n.id);
     if (!ok || !mounted) return;
     setState(() {
       final i = _items.indexWhere((x) => x.id == n.id);
@@ -110,7 +132,9 @@ class _HistorialNotificacionesScreenState extends State<HistorialNotificacionesS
       _total = _total > 0 ? _total - 1 : 0;
     });
 
-    final ok = await context.read<NotificationProvider>().deleteNotification(n.id);
+    final ok = await context.read<NotificationProvider>().deleteNotification(
+      n.id,
+    );
     if (ok || !mounted) return;
     setState(() {
       _items.insert(index.clamp(0, _items.length), n);
@@ -128,13 +152,19 @@ class _HistorialNotificacionesScreenState extends State<HistorialNotificacionesS
       formatoFecha: (d) => '${d.day} ${_meses[d.month - 1]} ${d.year}',
     );
 
+    final acento = HomeEstilo.acento(context);
+
     return Scaffold(
       appBar: CustomGradientAppBar(
         title: 'Historial de notificaciones',
         actions: [
           IconButton(
             tooltip: _soloNoLeidas ? 'Mostrar todas' : 'Solo no leídas',
-            icon: Icon(_soloNoLeidas ? Icons.mark_email_unread : Icons.mark_email_unread_outlined),
+            icon: Icon(
+              _soloNoLeidas
+                  ? Icons.mark_email_unread
+                  : Icons.mark_email_unread_outlined,
+            ),
             onPressed: () {
               _soloNoLeidas = !_soloNoLeidas;
               _reiniciar();
@@ -144,12 +174,15 @@ class _HistorialNotificacionesScreenState extends State<HistorialNotificacionesS
       ),
       body: Column(
         children: [
-          NotificacionCategoriaChips(
-            seleccionada: _categoria,
-            onChanged: (c) {
-              _categoria = c;
-              _reiniciar();
-            },
+          Align(
+            alignment: Alignment.centerLeft,
+            child: NotificacionCategoriaChips(
+              seleccionada: _categoria,
+              onChanged: (c) {
+                _categoria = c;
+                _reiniciar();
+              },
+            ),
           ),
           Padding(
             padding: const EdgeInsets.symmetric(horizontal: 16),
@@ -158,23 +191,48 @@ class _HistorialNotificacionesScreenState extends State<HistorialNotificacionesS
               child: Text(
                 '$_total ${_total == 1 ? 'notificación' : 'notificaciones'}'
                 '${_soloNoLeidas ? ' sin leer' : ''} · las leídas se conservan 90 días',
-                style: Theme.of(context).textTheme.bodySmall,
+                style: TextStyle(
+                  fontSize: 13,
+                  color: HomeEstilo.textoSuave(context),
+                ),
               ),
             ),
           ),
           Expanded(
             child: RefreshIndicator(
               onRefresh: () async => _reiniciar(),
+              color: acento,
               child: _items.isEmpty
                   ? ListView(
                       physics: const AlwaysScrollableScrollPhysics(),
                       children: [
-                        const SizedBox(height: 120),
-                        Center(
-                          child: _cargando
-                              ? const CircularProgressIndicator()
-                              : Text(_error ?? 'No hay notificaciones con este filtro'),
-                        ),
+                        const SizedBox(height: 60),
+                        if (_cargando)
+                          Center(
+                            child: CircularProgressIndicator(color: acento),
+                          )
+                        else if (_error != null)
+                          CatalogoMensaje(
+                            icono: Icons.cloud_off_outlined,
+                            titulo: 'No se pudo cargar el historial',
+                            detalle: 'Revisa tu internet e intenta de nuevo',
+                            accion: 'Reintentar',
+                            onAccion: _cargarMas,
+                          )
+                        else
+                          CatalogoMensaje(
+                            icono: Icons.notifications_none,
+                            titulo: 'No hay notificaciones',
+                            detalle: _filtrado
+                                ? 'Prueba quitando los filtros'
+                                : 'Cuando recibas una, la verás aquí',
+                            accion: _filtrado ? 'Quitar filtros' : 'Actualizar',
+                            onAccion: () {
+                              _categoria = null;
+                              _soloNoLeidas = false;
+                              _reiniciar();
+                            },
+                          ),
                       ],
                     )
                   : ListView(
@@ -186,6 +244,7 @@ class _HistorialNotificacionesScreenState extends State<HistorialNotificacionesS
                           NotificacionGrupoHeader(grupo.key),
                           for (final n in grupo.value)
                             NotificacionTile(
+                              key: ValueKey(n.id),
                               notificacion: n,
                               onTap: () {
                                 if (!n.read) _marcar(n, leida: true);
@@ -196,13 +255,23 @@ class _HistorialNotificacionesScreenState extends State<HistorialNotificacionesS
                             ),
                         ],
                         if (_cargando)
-                          const Padding(
-                            padding: EdgeInsets.all(16),
-                            child: Center(child: CircularProgressIndicator()),
+                          Padding(
+                            padding: const EdgeInsets.all(16),
+                            child: Center(
+                              child: CircularProgressIndicator(color: acento),
+                            ),
                           ),
                         if (_error != null)
                           Center(
-                            child: TextButton(onPressed: _cargarMas, child: const Text('Reintentar')),
+                            child: TextButton(
+                              onPressed: _cargarMas,
+                              style: TextButton.styleFrom(
+                                foregroundColor: acento,
+                              ),
+                              child: const Text(
+                                'No se pudieron cargar más. Reintentar',
+                              ),
+                            ),
                           ),
                       ],
                     ),

@@ -223,8 +223,9 @@ class Producto {
             : null,
         // ✅ NUEVO: Campos de combos
         esCombo: json['es_combo'] ?? false,
-        comboItems: json['combo_items'] != null
-            ? (json['combo_items'] as List)
+        comboItems: (json['combo_items'] ?? json['comboItems']) != null
+            // El detalle de una venta lo manda como comboItems
+            ? ((json['combo_items'] ?? json['comboItems']) as List)
                   .map((i) => ComboItem.fromJson(i))
                   .toList()
             : null,

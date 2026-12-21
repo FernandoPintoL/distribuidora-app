@@ -35,6 +35,22 @@ class DetalleCarritoConRango {
     return proximoRango != null && ahorroProximo != null && ahorroProximo! > 0;
   }
 
+  /// Precio por unidad al llegar al próximo rango. El servidor manda el ahorro
+  /// total al comprar la cantidad mínima de ese rango.
+  double? get precioProximo {
+    final minima = proximoRango?.cantidadMinima ?? 0;
+    if (!tieneOportunidadAhorro || minima <= 0) return null;
+    return precioUnitario - ahorroProximo! / minima;
+  }
+
+  /// "Desde 12: Bs 8.50 c/u", o null si no hay un rango mejor.
+  String? get textoSiguienteRango {
+    final precio = precioProximo;
+    if (precio == null) return null;
+    return 'Desde ${proximoRango!.cantidadMinima}: '
+        'Bs ${precio.toStringAsFixed(2)} c/u';
+  }
+
   factory DetalleCarritoConRango.fromJson(Map<String, dynamic> json) {
     return DetalleCarritoConRango(
       productoId: json['producto_id'] ?? 0,

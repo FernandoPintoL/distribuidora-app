@@ -11,6 +11,9 @@ import 'combo_item_seleccionado.dart';
 import 'entrega_info.dart';
 import 'estado_documento.dart';
 
+/// Una página de ventas y cuántas hay en total.
+typedef PaginaVentas = ({List<Venta> ventas, int total, bool hayMas});
+
 class Venta {
   final int id;
   final String numero;
@@ -46,6 +49,10 @@ class Venta {
 
   // ✅ NUEVO (2026-02-17): Información de entrega
   final int? entregaId; // ID de la entrega asignada a esta venta
+
+  /// Préstamos de prestables (cliente o evento) creados para esta venta.
+  /// Solo viene en el detalle (/ventas/{id}); en la lista queda vacío.
+  final List<PrestamoDeVenta> prestamos;
   final String? numeroEntrega; // Número de entrega (ej: ENT-20260217-001)
   final String?
   estadoEntrega; // Estado de la entrega (ASIGNADA, EN_CAMINO, ENTREGADO, etc)
@@ -66,6 +73,32 @@ class Venta {
   // ✅ NUEVO (2026-06-29): Información completa de la entrega
   final EntregaInfo?
   entrega; // Información de entrega (chofer, vehículo, estado, etc)
+
+  /// Cuándo se registró. [fecha] es solo el día, sin la hora.
+  final DateTime? creada;
+
+  /// Nombre del preventista asignado.
+  final String? preventista;
+
+  /// Nombre de quien registró la venta; en caja suele ser otra persona.
+  final String? creador;
+
+  bool get anulada => estadoDocumentoObj?.codigo?.toUpperCase() == 'ANULADO';
+
+  /// Ya tiene un resultado, se haya entregado o no.
+  bool get atendida => const {
+    'ENTREGADO',
+    'DEVOLUCION_PARCIAL',
+    'CLIENTE_CERRADO',
+    'RECHAZADO',
+    'RETIRADO',
+    'SIN_REPORTE',
+  }.contains(estadoLogisticoCodigo);
+
+  /// La última visita. Vienen en distinto orden según quién las pida.
+  EntregaVentaConfirmacion? get ultimaConfirmacion => confirmaciones.isEmpty
+      ? null
+      : confirmaciones.reduce((a, b) => a.id > b.id ? a : b);
 
   Venta({
     required this.id,
@@ -92,6 +125,7 @@ class Venta {
     this.politicaPago,
     this.tipoPago,
     this.entregaId,
+    this.prestamos = const [],
     this.numeroEntrega,
     this.estadoEntrega,
     this.tipoEntrega, // ✅ NUEVO
@@ -101,6 +135,9 @@ class Venta {
     this.proformaId, // ✅ NUEVO 2026-06-23: ID de proforma
     this.proforma, // ✅ NUEVO 2026-06-23: Proforma relacionada
     this.entrega, // ✅ NUEVO 2026-06-29: Información de entrega
+    this.creada,
+    this.preventista,
+    this.creador,
   });
 
   factory Venta.fromJson(Map<String, dynamic> json) {
@@ -265,7 +302,22 @@ class Venta {
       canalOrigen: json['canal_origen'] as String?,
       politicaPago: json['politica_pago'] as String?,
       tipoPago: tipoPago,
+      creada: DateTime.tryParse('${json['created_at']}')?.toLocal(),
+      preventista: switch (json['preventista']) {
+        {'name': final String nombre} => nombre,
+        _ => null,
+      },
+      creador: switch (json['usuario']) {
+        {'name': final String nombre} => nombre,
+        _ => null,
+      },
       entregaId: json['entrega_id'] as int?,
+      prestamos: [
+        for (final p in (json['prestamos_cliente'] as List? ?? const []))
+          if (p is Map<String, dynamic>) PrestamoDeVenta.fromJson(p, 'cliente'),
+        for (final p in (json['prestamos_evento'] as List? ?? const []))
+          if (p is Map<String, dynamic>) PrestamoDeVenta.fromJson(p, 'evento'),
+      ],
       numeroEntrega: json['numero_entrega'] as String?,
       // ✅ CORREGIDO 2026-03-05: Extraer código de estado_entrega (es un objeto, no string)
       estadoEntrega: (() {
@@ -460,6 +512,9 @@ class VentaDetalle {
   nombreProducto; // ✅ NUEVO 2026-02-21: Nombre del producto desde backend
   final List<ComboItemSeleccionado>? comboItemsSeleccionados;
 
+  /// Rango de precio con el que se vendió ("P. Descuento").
+  final String? tipoPrecioNombre;
+
   VentaDetalle({
     required this.id,
     required this.ventaId,
@@ -471,6 +526,7 @@ class VentaDetalle {
     this.producto,
     this.nombreProducto,
     this.comboItemsSeleccionados,
+    this.tipoPrecioNombre,
   });
 
   factory VentaDetalle.fromJson(Map<String, dynamic> json) {
@@ -503,6 +559,7 @@ class VentaDetalle {
       subtotal: _parseDouble(json['subtotal']),
       producto: productoObj,
       nombreProducto: json['producto_nombre'] as String?,
+      tipoPrecioNombre: json['tipo_precio_nombre'] as String?,
       comboItemsSeleccionados: json['combo_items_seleccionados'] != null
           ? (json['combo_items_seleccionados'] as List)
                 .map(
@@ -557,8 +614,43 @@ class VentaDetalle {
       'descuento': descuento,
       'subtotal': subtotal,
       'producto': producto?.toJson(),
+      'tipo_precio_nombre': tipoPrecioNombre,
       if (comboItemsSeleccionados != null)
         'combo_items_seleccionados': comboItemsSeleccionados,
     };
   }
+}
+
+
+/// Referencia liviana a un préstamo de prestables ligado a una venta.
+/// Para ver el préstamo completo se pide /prestamos-{tipo}/{id}.
+class PrestamoDeVenta {
+  final int id;
+
+  /// 'cliente' o 'evento'.
+  final String tipo;
+  final String? estado;
+  final DateTime? fechaPrestamo;
+  final DateTime? fechaEsperadaDevolucion;
+
+  const PrestamoDeVenta({
+    required this.id,
+    required this.tipo,
+    this.estado,
+    this.fechaPrestamo,
+    this.fechaEsperadaDevolucion,
+  });
+
+  factory PrestamoDeVenta.fromJson(Map<String, dynamic> json, String tipo) =>
+      PrestamoDeVenta(
+        id: (json['id'] as num).toInt(),
+        tipo: tipo,
+        estado: json['estado'] as String?,
+        fechaPrestamo: DateTime.tryParse('${json['fecha_prestamo']}'),
+        fechaEsperadaDevolucion:
+            DateTime.tryParse('${json['fecha_esperada_devolucion']}'),
+      );
+
+  bool get devuelto => estado == 'COMPLETAMENTE_DEVUELTO';
+  bool get anulado => estado == 'ANULADO';
 }

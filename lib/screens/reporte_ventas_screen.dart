@@ -1,12 +1,21 @@
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
-import 'package:intl/intl.dart';
+import '../models/models.dart';
 import '../providers/providers.dart';
-import '../config/config.dart';
 import '../services/print_service.dart';
-import '../utils/date_picker_utils.dart';
+import '../widgets/widgets.dart';
+import 'chofer/widgets/prestamo_campos.dart' show diaServidor;
+import 'chofer/widgets/prestamo_piezas.dart' show avisarPrestamo;
+import 'cliente/widgets/home/filtro_chip.dart';
+import 'cliente/widgets/home/home_estilo.dart';
+import 'products/widgets/catalogo_grilla.dart';
+import 'reportes/widgets/reporte_ventas_piezas.dart';
+import 'visitas/widgets/orden_hojas.dart';
+import 'visitas/widgets/orden_piezas.dart';
 
-/// Pantalla de Reporte de Productos Vendidos
+enum _Vista { productos, ventas, sinEntregar }
+
+/// Productos vendidos entre dos fechas.
 class ReporteVentasScreen extends StatefulWidget {
   const ReporteVentasScreen({super.key});
 
@@ -14,654 +23,421 @@ class ReporteVentasScreen extends StatefulWidget {
   State<ReporteVentasScreen> createState() => _ReporteVentasScreenState();
 }
 
-class _ReporteVentasScreenState extends State<ReporteVentasScreen>
-    with TickerProviderStateMixin {
-  late DateTime _fechaDesde;
-  late DateTime _fechaHasta;
-  late TabController _tabController;
+class _ReporteVentasScreenState extends State<ReporteVentasScreen> {
+  final _busqueda = TextEditingController();
+  _Vista _vista = _Vista.productos;
+  late DateTimeRange _fechas = _rapidas.first.$2;
+
+  /// null = todos. Hasta que llega el primer reporte no se sabe: el servidor
+  /// decide con cuál se abre, igual que en la web.
+  int? _preventista;
+  bool _preventistaDefinido = false;
+
+  ReporteVentas? _reporte;
+  String? _error;
+  bool _bajandoPdf = false;
+
+  /// Se conservan entre un reporte y otro, para que el filtro no desaparezca.
+  List<({int id, String nombre})> _preventistas = const [];
+
+  /// Para descartar una respuesta vieja si ya se cambiaron los filtros.
+  int _pedido = 0;
+
+  /// Los períodos más usados; el primero es con el que se abre.
+  static List<(String, DateTimeRange)> get _rapidas {
+    final hoy = DateUtils.dateOnly(DateTime.now());
+    DateTimeRange desde(DateTime inicio, [DateTime? fin]) =>
+        DateTimeRange(start: inicio, end: fin ?? hoy);
+    final ayer = DateUtils.addDaysToDate(hoy, -1);
+    return [
+      ('Este mes', desde(DateTime(hoy.year, hoy.month))),
+      ('Hoy', desde(hoy)),
+      ('Ayer', desde(ayer, ayer)),
+      ('Últimos 7 días', desde(DateUtils.addDaysToDate(hoy, -6))),
+      (
+        'Mes pasado',
+        desde(
+          DateTime(hoy.year, hoy.month - 1),
+          DateTime(hoy.year, hoy.month, 0),
+        ),
+      ),
+    ];
+  }
 
   @override
   void initState() {
     super.initState();
-    final ahora = DateTime.now();
-    _fechaHasta = ahora;
-    _fechaDesde = DateTime(ahora.year, ahora.month, 1);
-
-    _tabController = TabController(length: 2, vsync: this);
-
-    // Cargar reporte con fechas por defecto
-    WidgetsBinding.instance.addPostFrameCallback((_) {
-      context.read<ReporteVentasProvider>().loadReporte(
-        fechaDesde: _fechaDesde,
-        fechaHasta: _fechaHasta,
-      );
-    });
+    _cargar();
   }
 
   @override
   void dispose() {
-    _tabController.dispose();
+    _busqueda.dispose();
     super.dispose();
   }
 
-  Future<void> _selectFechaDesde(BuildContext context) async {
-    final pickedDate = await DatePickerUtils.showThemedDatePicker(
+  Future<void> _cargar() async {
+    final pedido = ++_pedido;
+    final respuesta = await context
+        .read<ReporteVentasProvider>()
+        .obtenerReporte(
+          desde: _fechas.start,
+          hasta: _fechas.end,
+          preventistaId: _preventista,
+          todos: _preventistaDefinido && _preventista == null,
+        );
+    if (!mounted || pedido != _pedido) return;
+    final reporte = respuesta.success ? respuesta.data : null;
+    if (reporte == null && _reporte != null) {
+      // Se conserva lo que ya está en pantalla
+      avisarPrestamo(
+        context,
+        'No se pudo actualizar. ${respuesta.message}',
+        error: true,
+      );
+      return;
+    }
+    setState(() {
+      _error = reporte == null ? respuesta.message : null;
+      _reporte = reporte;
+      if (reporte != null) {
+        _preventistas = reporte.preventistas;
+        _preventista = reporte.preventistaId;
+        _preventistaDefinido = true;
+      }
+    });
+  }
+
+  /// Aplica un filtro y pide el reporte de nuevo.
+  void _filtrar(VoidCallback cambio) {
+    setState(() {
+      cambio();
+      _reporte = null;
+      _error = null;
+    });
+    _cargar();
+  }
+
+  Future<void> _elegirFechas() async {
+    final hoy = DateUtils.dateOnly(DateTime.now());
+    final fechas = await showDateRangePicker(
       context: context,
-      initialDate: _fechaDesde,
+      initialDateRange: _fechas,
       firstDate: DateTime(2020),
-      lastDate: DateTime.now(),
+      lastDate: hoy,
     );
-    if (pickedDate != null) {
-      setState(() => _fechaDesde = pickedDate);
+    if (fechas != null && mounted) _filtrar(() => _fechas = fechas);
+  }
+
+  Future<void> _elegirPreventista() async {
+    final elegido = await elegirOpcion<int?>(
+      context,
+      titulo: 'Preventista',
+      opciones: [
+        ('Todos', null),
+        for (final p in _preventistas) (p.nombre, p.id),
+      ],
+      elegida: _preventista,
+    );
+    if (elegido != null && mounted) {
+      _filtrar(() => _preventista = elegido.valor);
     }
   }
 
-  Future<void> _selectFechaHasta(BuildContext context) async {
-    final pickedDate = await DatePickerUtils.showThemedDatePicker(
-      context: context,
-      initialDate: _fechaHasta,
-      firstDate: _fechaDesde,
-      lastDate: DateTime.now(),
+  Future<void> _bajarPdf() async {
+    final fechas = _fechas;
+    final nombre =
+        'reporte-ventas-${diaServidor(fechas.start)}'
+        '-al-${diaServidor(fechas.end)}.pdf';
+    setState(() => _bajandoPdf = true);
+    final pdf = await context.read<ReporteVentasProvider>().descargarPdf(
+      desde: fechas.start,
+      hasta: fechas.end,
+      preventistaId: _preventista,
+      todos: _preventista == null,
     );
-    if (pickedDate != null) {
-      setState(() => _fechaHasta = pickedDate);
-    }
-  }
-
-  void _aplicarFiltros() {
-    context.read<ReporteVentasProvider>().loadReporte(
-      fechaDesde: _fechaDesde,
-      fechaHasta: _fechaHasta,
-    );
-  }
-
-  Future<void> _descargarPdf() async {
-    if (!mounted) return;
-
-    ScaffoldMessenger.of(context).showSnackBar(
-      const SnackBar(
-        content: Text('Generando PDF...'),
-        duration: Duration(seconds: 10),
-      ),
-    );
-
-    try {
-      final pdfBytes = await context
-          .read<ReporteVentasProvider>()
-          .descargarPdfReporte();
-
-      if (pdfBytes != null && mounted) {
+    final abierto =
+        pdf != null &&
         await PrintService().abrirPdfDesdeBytes(
-          pdfBytes: pdfBytes,
-          nombreArchivo:
-              'reporte-productos-vendidos-${DateTime.now().year}-${DateTime.now().month}-${DateTime.now().day}.pdf',
+          pdfBytes: pdf,
+          nombreArchivo: nombre,
         );
-
-        if (mounted) {
-          ScaffoldMessenger.of(context).showSnackBar(
-            const SnackBar(
-              content: Text('✅ PDF descargado exitosamente'),
-              backgroundColor: Colors.green,
-            ),
-          );
-        }
-      }
-    } catch (e) {
-      if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(
-            content: Text('Error al descargar PDF: $e'),
-            backgroundColor: Colors.red,
-          ),
-        );
-      }
+    if (!mounted) return;
+    setState(() => _bajandoPdf = false);
+    if (!abierto) {
+      avisarPrestamo(
+        context,
+        'No se pudo generar el PDF. Si son muchos días, prueba con menos',
+        error: true,
+      );
     }
   }
+
+  void _abrirVenta(int id) =>
+      Navigator.pushNamed(context, '/venta-detalle', arguments: id);
 
   @override
   Widget build(BuildContext context) {
+    final reporte = _reporte;
+    final hayPdf = reporte != null && reporte.ventas.isNotEmpty;
+
     return Scaffold(
-      appBar: AppBar(
-        title: const Text('Reporte de Productos Vendidos'),
-        elevation: 0,
-      ),
-      body: Consumer<ReporteVentasProvider>(
-        builder: (context, provider, child) {
-          return RefreshIndicator(
-            onRefresh: () async {
-              _aplicarFiltros();
-              await Future.delayed(const Duration(milliseconds: 500));
-            },
-            child: SingleChildScrollView(
-              physics: const AlwaysScrollableScrollPhysics(),
-              child: Padding(
-                padding: const EdgeInsets.all(16),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    // Sección de Filtros
-                    Card(
-                      shape: RoundedRectangleBorder(
-                        borderRadius: BorderRadius.circular(12),
-                      ),
-                      child: Padding(
-                        padding: const EdgeInsets.all(16),
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            Text(
-                              '🔍 Filtros',
-                              style: TextStyle(fontWeight: FontWeight.bold),
-                            ),
-                            const SizedBox(height: 12),
-                            // Fechas en una fila con 2 columnas responsivas
-                            Row(
-                              children: [
-                                Expanded(
-                                  child: GestureDetector(
-                                    onTap: () => _selectFechaDesde(context),
-                                    child: Container(
-                                      padding: const EdgeInsets.all(12),
-                                      decoration: BoxDecoration(
-                                        border: Border.all(
-                                          color: Colors.grey.shade300,
-                                        ),
-                                        borderRadius: BorderRadius.circular(8),
-                                      ),
-                                      child: Column(
-                                        crossAxisAlignment:
-                                            CrossAxisAlignment.start,
-                                        children: [
-                                          Row(
-                                            children: [
-                                              const Icon(
-                                                Icons.calendar_today,
-                                                size: 18,
-                                              ),
-                                              const SizedBox(width: 6),
-                                              const Text('Desde'),
-                                            ],
-                                          ),
-                                          const SizedBox(height: 4),
-                                          Text(
-                                            DateFormat(
-                                              'dd/MM/yyyy',
-                                            ).format(_fechaDesde),
-                                            style: const TextStyle(
-                                              fontWeight: FontWeight.bold,
-                                            ),
-                                          ),
-                                        ],
-                                      ),
-                                    ),
-                                  ),
-                                ),
-                                const SizedBox(width: 12),
-                                Expanded(
-                                  child: GestureDetector(
-                                    onTap: () => _selectFechaHasta(context),
-                                    child: Container(
-                                      padding: const EdgeInsets.all(12),
-                                      decoration: BoxDecoration(
-                                        border: Border.all(
-                                          color: Colors.grey.shade300,
-                                        ),
-                                        borderRadius: BorderRadius.circular(8),
-                                      ),
-                                      child: Column(
-                                        crossAxisAlignment:
-                                            CrossAxisAlignment.start,
-                                        children: [
-                                          Row(
-                                            children: [
-                                              const Icon(
-                                                Icons.calendar_today,
-                                                size: 18,
-                                              ),
-                                              const SizedBox(width: 6),
-                                              const Text('Hasta'),
-                                            ],
-                                          ),
-                                          const SizedBox(height: 4),
-                                          Text(
-                                            DateFormat(
-                                              'dd/MM/yyyy',
-                                            ).format(_fechaHasta),
-                                            style: const TextStyle(
-                                              fontWeight: FontWeight.bold,
-                                            ),
-                                          ),
-                                        ],
-                                      ),
-                                    ),
-                                  ),
-                                ),
-                              ],
-                            ),
-                            const SizedBox(height: 16),
-                            // Botones de acción
-                            Row(
-                              children: [
-                                Expanded(
-                                  child: ElevatedButton.icon(
-                                    onPressed: _aplicarFiltros,
-                                    icon: const Icon(Icons.search),
-                                    label: const Text('Buscar'),
-                                  ),
-                                ),
-                                const SizedBox(width: 8),
-                                Expanded(
-                                  child: OutlinedButton.icon(
-                                    onPressed: () {
-                                      context
-                                          .read<ReporteVentasProvider>()
-                                          .clearFiltros();
-                                      _aplicarFiltros();
-                                    },
-                                    icon: const Icon(Icons.refresh),
-                                    label: const Text('Limpiar'),
-                                  ),
-                                ),
-                              ],
-                            ),
-                          ],
-                        ),
-                      ),
-                    ),
-                    const SizedBox(height: 16),
-
-                    // Estado de carga
-                    if (provider.isLoading)
-                      const Center(child: CircularProgressIndicator())
-                    else if (provider.errorMessage != null)
-                      Container(
-                        padding: const EdgeInsets.all(12),
-                        decoration: BoxDecoration(
-                          color: Colors.red.shade50,
-                          borderRadius: BorderRadius.circular(8),
-                          border: Border.all(color: Colors.red.shade200),
-                        ),
-                        child: Row(
-                          children: [
-                            Icon(
-                              Icons.error_outline,
-                              color: Colors.red.shade700,
-                            ),
-                            const SizedBox(width: 8),
-                            Expanded(
-                              child: Text(
-                                provider.errorMessage!,
-                                style: TextStyle(color: Colors.red.shade700),
-                              ),
-                            ),
-                          ],
-                        ),
-                      )
-                    else
-                      Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          // Totales con botón Descargar PDF
-                          _buildTotalesCardWithPdf(context, provider),
-                          const SizedBox(height: 16),
-
-                          // TabBar para Productos y Ventas
-                          if (provider.productos.isNotEmpty ||
-                              provider.ventas.isNotEmpty) ...[
-                            Card(
-                              shape: RoundedRectangleBorder(
-                                borderRadius: BorderRadius.circular(12),
-                              ),
-                              child: Column(
-                                children: [
-                                  TabBar(
-                                    controller: _tabController,
-                                    tabs: [
-                                      Tab(
-                                        text:
-                                            '📦 Productos (${provider.productos.length})',
-                                      ),
-                                      Tab(
-                                        text:
-                                            '📋 Ventas (${provider.ventas.length})',
-                                      ),
-                                    ],
-                                  ),
-                                  SizedBox(
-                                    height: 400,
-                                    child: TabBarView(
-                                      controller: _tabController,
-                                      children: [
-                                        // Tab de Productos
-                                        provider.productos.isNotEmpty
-                                            ? SingleChildScrollView(
-                                                padding: const EdgeInsets.all(
-                                                  12,
-                                                ),
-                                                child: _buildProductosTable(
-                                                  context,
-                                                  provider,
-                                                ),
-                                              )
-                                            : Center(
-                                                child: Column(
-                                                  mainAxisAlignment:
-                                                      MainAxisAlignment.center,
-                                                  children: [
-                                                    Icon(
-                                                      Icons.inbox_outlined,
-                                                      size: 48,
-                                                      color:
-                                                          Colors.grey.shade400,
-                                                    ),
-                                                    const SizedBox(height: 12),
-                                                    Text(
-                                                      'Sin productos',
-                                                      style: TextStyle(
-                                                        color: Colors
-                                                            .grey
-                                                            .shade600,
-                                                      ),
-                                                    ),
-                                                  ],
-                                                ),
-                                              ),
-                                        // Tab de Ventas
-                                        provider.ventas.isNotEmpty
-                                            ? SingleChildScrollView(
-                                                padding: const EdgeInsets.all(
-                                                  12,
-                                                ),
-                                                child: _buildVentasTable(
-                                                  context,
-                                                  provider,
-                                                ),
-                                              )
-                                            : Center(
-                                                child: Column(
-                                                  mainAxisAlignment:
-                                                      MainAxisAlignment.center,
-                                                  children: [
-                                                    Icon(
-                                                      Icons.inbox_outlined,
-                                                      size: 48,
-                                                      color:
-                                                          Colors.grey.shade400,
-                                                    ),
-                                                    const SizedBox(height: 12),
-                                                    Text(
-                                                      'Sin ventas',
-                                                      style: TextStyle(
-                                                        color: Colors
-                                                            .grey
-                                                            .shade600,
-                                                      ),
-                                                    ),
-                                                  ],
-                                                ),
-                                              ),
-                                      ],
-                                    ),
-                                  ),
-                                ],
-                              ),
-                            ),
-                          ] else
-                            Container(
-                              padding: const EdgeInsets.symmetric(vertical: 24),
-                              child: Center(
-                                child: Column(
-                                  children: [
-                                    Icon(
-                                      Icons.inbox_outlined,
-                                      size: 48,
-                                      color: Colors.grey.shade400,
-                                    ),
-                                    const SizedBox(height: 12),
-                                    Text(
-                                      'Sin datos para mostrar',
-                                      style: TextStyle(
-                                        color: Colors.grey.shade600,
-                                      ),
-                                    ),
-                                  ],
-                                ),
-                              ),
-                            ),
-                        ],
-                      ),
-                  ],
+      appBar: CustomGradientAppBar(
+        title: 'Reporte de ventas',
+        actions: [
+          if (_bajandoPdf)
+            const Padding(
+              padding: EdgeInsets.all(14),
+              child: SizedBox.square(
+                dimension: 20,
+                child: CircularProgressIndicator(
+                  strokeWidth: 2.5,
+                  color: Colors.white,
                 ),
               ),
+            )
+          else if (hayPdf)
+            IconButton(
+              onPressed: _bajarPdf,
+              tooltip: 'Descargar PDF',
+              icon: const Icon(Icons.picture_as_pdf_outlined),
             ),
-          );
-        },
+        ],
       ),
-    );
-  }
-
-  Widget _buildTotalesCardWithPdf(
-    BuildContext context,
-    ReporteVentasProvider provider,
-  ) {
-    final totales = provider.totales;
-
-    return Card(
-      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
-      child: Padding(
-        padding: const EdgeInsets.all(16),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Row(
-              mainAxisAlignment: MainAxisAlignment.spaceBetween,
-              children: [
-                Text(
-                  '📊 Resumen',
-                  style: TextStyle(fontWeight: FontWeight.bold),
-                ),
-                ElevatedButton.icon(
-                  onPressed: provider.isDownloadingPdf ? null : _descargarPdf,
-                  icon: provider.isDownloadingPdf
-                      ? SizedBox(
-                          width: 16,
-                          height: 16,
-                          child: CircularProgressIndicator(strokeWidth: 2),
-                        )
-                      : const Icon(Icons.file_download, size: 18),
-                  label: Text(
-                    provider.isDownloadingPdf ? 'Descargando...' : 'PDF',
-                  ),
-                  style: ElevatedButton.styleFrom(
-                    padding: const EdgeInsets.symmetric(
-                      horizontal: 12,
-                      vertical: 8,
-                    ),
-                  ),
-                ),
-              ],
-            ),
-            const SizedBox(height: 16),
-            Row(
-              children: [
-                Expanded(
-                  child: _buildStatItem(
-                    label: 'Productos',
-                    value: (totales['cantidad_productos'] ?? 0).toString(),
-                    icon: Icons.shopping_cart,
-                    color: Colors.blue,
-                  ),
-                ),
-                const SizedBox(width: 12),
-                Expanded(
-                  child: _buildStatItem(
-                    label: 'Cantidad Total',
-                    value: (totales['cantidad_total_vendida'] ?? 0)
-                        .toStringAsFixed(2),
-                    icon: Icons.inventory_2,
-                    color: Colors.green,
-                  ),
-                ),
-              ],
-            ),
-            const SizedBox(height: 12),
-            Row(
-              children: [
-                Expanded(
-                  child: _buildStatItem(
-                    label: 'Total Venta',
-                    value:
-                        'Bs. ${(totales['total_venta_general'] ?? 0).toStringAsFixed(2)}',
-                    icon: Icons.attach_money,
-                    color: Colors.orange,
-                  ),
-                ),
-                const SizedBox(width: 12),
-                Expanded(
-                  child: _buildStatItem(
-                    label: 'Precio Promedio',
-                    value:
-                        'Bs. ${(totales['precio_promedio_general'] ?? 0).toStringAsFixed(2)}',
-                    icon: Icons.trending_up,
-                    color: Colors.teal,
-                  ),
-                ),
-              ],
-            ),
-          ],
-        ),
-      ),
-    );
-  }
-
-  Widget _buildStatItem({
-    required String label,
-    required String value,
-    required IconData icon,
-    required Color color,
-  }) {
-    return Container(
-      padding: const EdgeInsets.all(12),
-      decoration: BoxDecoration(
-        color: color.withOpacity(0.1),
-        borderRadius: BorderRadius.circular(8),
-      ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
+      body: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          Row(
+          const SizedBox(height: 12),
+          _buildFiltros(),
+          Expanded(child: _buildContenido(context)),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildFiltros() {
+    final rapidas = _rapidas;
+    // El primer día del mes, "Hoy" y "Este mes" son lo mismo
+    final elegida = rapidas.indexWhere((r) => r.$2 == _fechas);
+    final DateTimeRange(:start, :end) = _fechas;
+    final preventista = _preventistas
+        .where((p) => p.id == _preventista)
+        .firstOrNull;
+
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        SingleChildScrollView(
+          scrollDirection: Axis.horizontal,
+          padding: const EdgeInsets.only(left: 16, right: 8),
+          child: Row(
             children: [
-              Icon(icon, color: color, size: 20),
-              const SizedBox(width: 6),
-              Expanded(
-                child: Text(
-                  label,
-                  style: TextStyle(color: Colors.grey.shade700),
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
+              for (final (i, (nombre, fechas)) in rapidas.indexed)
+                FiltroChip(
+                  nombre: nombre,
+                  activo: i == elegida,
+                  onTap: () => _filtrar(() => _fechas = fechas),
                 ),
+              FiltroChip(
+                nombre: 'Otras fechas',
+                activo: elegida < 0,
+                icono: Icons.expand_more,
+                onTap: _elegirFechas,
               ),
             ],
           ),
-          const SizedBox(height: 6),
-          Text(
-            value,
-            style: TextStyle(fontWeight: FontWeight.bold, color: color),
+        ),
+        if (_preventistas.isNotEmpty)
+          Padding(
+            padding: const EdgeInsets.fromLTRB(16, 8, 8, 0),
+            child: FittedBox(
+              fit: BoxFit.scaleDown,
+              child: FiltroChip(
+                nombre: preventista?.nombre ?? 'Todos los preventistas',
+                activo: preventista != null,
+                icono: Icons.expand_more,
+                onTap: _elegirPreventista,
+              ),
+            ),
           ),
+        Padding(
+          padding: const EdgeInsets.fromLTRB(16, 10, 16, 4),
+          child: Text(
+            start == end
+                ? diaRelativo(start)
+                : 'Del ${_dia(start)} al ${_dia(end)}',
+            style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w700),
+          ),
+        ),
+      ],
+    );
+  }
+
+  static String _dia(DateTime fecha) =>
+      '${diaMes(fecha)}'
+      '${fecha.year == DateTime.now().year ? '' : ' de ${fecha.year}'}';
+
+  Widget _buildContenido(BuildContext context) {
+    final acento = HomeEstilo.acento(context);
+    if (_error != null) {
+      return CatalogoMensaje(
+        icono: Icons.cloud_off_outlined,
+        titulo: 'No se pudo cargar el reporte',
+        detalle: _error,
+        accion: 'Reintentar',
+        onAccion: () => _filtrar(() {}),
+      );
+    }
+    final reporte = _reporte;
+    if (reporte == null) {
+      return Center(child: CircularProgressIndicator(color: acento));
+    }
+    if (reporte.ventas.isEmpty && reporte.sinEntregar.isEmpty) {
+      final puedeVerTodos = _preventistas.isNotEmpty && _preventista != null;
+      return CatalogoMensaje(
+        icono: Icons.bar_chart,
+        titulo: 'Sin ventas en estas fechas',
+        detalle: 'Cuentan las ventas aprobadas que tienen preventista',
+        accion: puedeVerTodos
+            ? 'Ver todos los preventistas'
+            : 'Elegir otras fechas',
+        onAccion: puedeVerTodos
+            ? () => _filtrar(() => _preventista = null)
+            : _elegirFechas,
+      );
+    }
+
+    final filas = _filas(reporte);
+    return RefreshIndicator(
+      onRefresh: _cargar,
+      color: acento,
+      child: CustomScrollView(
+        physics: const AlwaysScrollableScrollPhysics(),
+        keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
+        slivers: [
+          SliverPadding(
+            padding: const EdgeInsets.fromLTRB(16, 4, 16, 12),
+            sliver: SliverList.list(
+              children: [
+                ReporteResumen(reporte),
+                const SizedBox(height: 12),
+                _buildVistas(context, reporte),
+                const SizedBox(height: 12),
+                if (_vista == _Vista.sinEntregar &&
+                    reporte.sinEntregar.isNotEmpty) ...[
+                  ReporteSinEntregarAviso(reporte),
+                  const SizedBox(height: 12),
+                ],
+                _buildBusqueda(),
+              ],
+            ),
+          ),
+          if (filas.isEmpty)
+            SliverPadding(
+              padding: const EdgeInsets.all(24),
+              sliver: SliverToBoxAdapter(
+                child: Text(
+                  _busqueda.text.trim().isEmpty
+                      ? 'Nada en estas fechas'
+                      : 'Ningún resultado para "${_busqueda.text.trim()}"',
+                  textAlign: TextAlign.center,
+                  style: TextStyle(
+                    fontSize: 15,
+                    color: HomeEstilo.textoSuave(context),
+                  ),
+                ),
+              ),
+            )
+          else
+            SliverPadding(
+              padding: const EdgeInsets.fromLTRB(16, 0, 16, 24),
+              sliver: SliverList.builder(
+                itemCount: filas.length,
+                itemBuilder: (_, i) => Padding(
+                  padding: const EdgeInsets.only(bottom: 10),
+                  child: filas[i](),
+                ),
+              ),
+            ),
         ],
       ),
     );
   }
 
-  Widget _buildProductosTable(
-    BuildContext context,
-    ReporteVentasProvider provider,
-  ) {
-    return SingleChildScrollView(
-      scrollDirection: Axis.horizontal,
-      child: DataTable(
-        columns: const [
-          DataColumn(label: Text('Producto')),
-          DataColumn(label: Text('Código')),
-          DataColumn(label: Text('Cantidad'), numeric: true),
-          DataColumn(label: Text('Precio Promedio'), numeric: true),
-          DataColumn(label: Text('Total'), numeric: true),
-        ],
-        rows: provider.productos
-            .map(
-              (producto) => DataRow(
-                cells: [
-                  DataCell(
-                    Text(
-                      (producto['nombre'] ?? '').toString(),
-                      maxLines: 2,
-                      overflow: TextOverflow.ellipsis,
-                    ),
-                  ),
-                  DataCell(Text((producto['codigo'] ?? '').toString())),
-                  DataCell(
-                    Text((producto['cantidad_total'] ?? 0).toStringAsFixed(2)),
-                  ),
-                  DataCell(
-                    Text(
-                      'Bs. ${(producto['precio_promedio'] ?? 0).toStringAsFixed(2)}',
-                    ),
-                  ),
-                  DataCell(
-                    Text(
-                      'Bs. ${(producto['total_venta'] ?? 0).toStringAsFixed(2)}',
-                    ),
-                  ),
-                ],
-              ),
-            )
-            .toList(),
-      ),
-    );
+  /// Las tarjetas de la vista elegida que cumplen la búsqueda. Cada una se
+  /// construye recién al mostrarse.
+  List<Widget Function()> _filas(ReporteVentas reporte) {
+    final texto = _busqueda.text.trim().toLowerCase();
+    bool cumple(List<String?> campos) =>
+        campos.any((campo) => (campo ?? '').toLowerCase().contains(texto));
+    final conPreventista = _preventistas.isNotEmpty && _preventista == null;
+
+    return switch (_vista) {
+      _Vista.productos => [
+        for (final p in reporte.productos)
+          if (cumple([p.nombre, p.codigo]))
+            () => ReporteProductoCard(p, totalUnidades: reporte.unidades),
+      ],
+      _Vista.ventas => [
+        for (final v in reporte.ventas)
+          if (cumple([v.cliente, v.numero]))
+            () => ReporteVentaCard.vendida(
+              v,
+              conPreventista: conPreventista,
+              onTap: () => _abrirVenta(v.id),
+            ),
+      ],
+      _Vista.sinEntregar => [
+        for (final v in reporte.sinEntregar)
+          if (cumple([v.cliente, v.numero]))
+            () => ReporteVentaCard.sinEntregar(
+              v,
+              conPreventista: conPreventista,
+              onTap: () => _abrirVenta(v.id),
+            ),
+      ],
+    };
   }
 
-  Widget _buildVentasTable(
-    BuildContext context,
-    ReporteVentasProvider provider,
-  ) {
-    return SingleChildScrollView(
-      scrollDirection: Axis.horizontal,
-      child: DataTable(
-        columns: const [
-          DataColumn(label: Text('Folio')),
-          DataColumn(label: Text('Cliente')),
-          DataColumn(label: Text('Fecha')),
-          DataColumn(label: Text('Total'), numeric: true),
-        ],
-        rows: provider.ventas
-            .map(
-              (venta) => DataRow(
-                cells: [
-                  DataCell(Text((venta['id'] ?? '').toString())),
-                  DataCell(
-                    Text(
-                      (venta['cliente'] ?? '').toString(),
-                      maxLines: 2,
-                      overflow: TextOverflow.ellipsis,
-                    ),
-                  ),
-                  DataCell(
-                    Text(
-                      venta['fecha'] != null
-                          ? DateFormat(
-                              'dd/MM/yyyy',
-                            ).format(DateTime.parse(venta['fecha'].toString()))
-                          : '',
-                    ),
-                  ),
-                  DataCell(
-                    Text('Bs. ${(venta['total'] ?? 0).toStringAsFixed(2)}'),
-                  ),
-                ],
+  Widget _buildVistas(BuildContext context, ReporteVentas reporte) =>
+      SingleChildScrollView(
+        scrollDirection: Axis.horizontal,
+        child: Row(
+          children: [
+            for (final (vista, nombre, cantidad) in [
+              (_Vista.productos, 'Productos', reporte.productos.length),
+              (_Vista.ventas, 'Ventas', reporte.ventas.length),
+              (_Vista.sinEntregar, 'Sin entregar', reporte.sinEntregar.length),
+            ])
+              FiltroChip(
+                nombre: nombre,
+                cantidad: '$cantidad',
+                activo: _vista == vista,
+                onTap: () => setState(() {
+                  _vista = vista;
+                  _busqueda.clear();
+                }),
               ),
-            )
-            .toList(),
-      ),
-    );
-  }
+          ],
+        ),
+      );
+
+  Widget _buildBusqueda() => TextField(
+    controller: _busqueda,
+    textInputAction: TextInputAction.search,
+    onChanged: (_) => setState(() {}),
+    decoration: InputDecoration(
+      hintText: _vista == _Vista.productos
+          ? 'Buscar producto o código'
+          : 'Buscar cliente o número',
+      prefixIcon: const Icon(Icons.search),
+      suffixIcon: _busqueda.text.isEmpty
+          ? null
+          : IconButton(
+              onPressed: () => setState(_busqueda.clear),
+              tooltip: 'Borrar',
+              icon: const Icon(Icons.close),
+            ),
+    ),
+  );
 }

@@ -1,13 +1,37 @@
+import 'dart:async';
 import 'package:flutter/material.dart';
-import 'package:flutter/scheduler.dart';
 import 'package:provider/provider.dart';
-import 'package:intl/intl.dart';
 import '../../models/models.dart';
 import '../../providers/providers.dart';
-import '../../extensions/theme_extension.dart';
-import '../../utils/date_picker_utils.dart';
+import '../../widgets/widgets.dart';
+import '../chofer/widgets/prestamo_piezas.dart' show avisarPrestamo;
+import '../cliente/widgets/home/filtro_chip.dart';
+import '../cliente/widgets/home/home_estilo.dart';
+import '../pedidos/widgets/entrega_piezas.dart' show BotonSuave;
+import '../products/widgets/catalogo_grilla.dart';
+import 'widgets/cuenta_piezas.dart';
 
-/// Pantalla de listado de cuentas por cobrar
+enum _Filtro {
+  porCobrar('Por cobrar', estado: 'PENDIENTE'),
+  vencidas('Vencidas'),
+  conPagos('Con pagos', estado: 'PARCIAL'),
+  pagadas('Pagadas', estado: 'PAGADO'),
+  todas('Todas');
+
+  final String nombre;
+  final String? estado;
+  const _Filtro(this.nombre, {this.estado});
+
+  int cuantas(ResumenCuentas resumen) => switch (this) {
+    porCobrar => resumen.porCobrar,
+    vencidas => resumen.vencidas,
+    conPagos => resumen.conPagos,
+    pagadas => resumen.pagadas,
+    todas => resumen.total,
+  };
+}
+
+/// Lo que deben los clientes: la deuda más atrasada primero.
 class CuentasPorCobrarListScreen extends StatefulWidget {
   const CuentasPorCobrarListScreen({super.key});
 
@@ -18,707 +42,337 @@ class CuentasPorCobrarListScreen extends StatefulWidget {
 
 class _CuentasPorCobrarListScreenState
     extends State<CuentasPorCobrarListScreen> {
-  late CuentasPorCobrarProvider _provider;
-  late TextEditingController _searchController;
-  final ScrollController _scrollController = ScrollController();
+  final _busqueda = TextEditingController();
+  Timer? _espera;
+  _Filtro _filtro = _Filtro.porCobrar;
+
+  /// Las del vencimiento; null = cualquiera.
+  DateTimeRange? _fechas;
+
+  /// Lo que se buscó, que puede no ser aún lo escrito.
+  String _buscado = '';
+
+  ResumenCuentas? _resumen;
+
+  /// null = cargando.
+  List<CuentaPorCobrar>? _cuentas;
+  int _pagina = 1;
+  bool _hayMas = false;
+  bool _cargandoMas = false;
+  String? _error;
+  bool _errorMas = false;
+
+  /// Para descartar una respuesta vieja si ya se cambiaron los filtros.
+  int _pedido = 0;
 
   @override
   void initState() {
     super.initState();
-    _searchController = TextEditingController();
-    _scrollController.addListener(_onScroll);
-
-    SchedulerBinding.instance.addPostFrameCallback((_) {
-      _provider = context.read<CuentasPorCobrarProvider>();
-      _provider.loadCuentas();
-    });
+    _cargar();
   }
 
   @override
   void dispose() {
-    _searchController.dispose();
-    _scrollController.dispose();
+    _espera?.cancel();
+    _busqueda.dispose();
     super.dispose();
   }
 
-  void _onScroll() {
-    if (_scrollController.position.pixels >=
-        _scrollController.position.maxScrollExtent - 500) {
-      _provider.loadMoreCuentas();
+  Future<ApiResponse<PaginaCuentas>> _pedir(int pagina) =>
+      context.read<CuentasPorCobrarProvider>().obtenerCuentas(
+        pagina: pagina,
+        estado: _filtro.estado,
+        soloVencidas: _filtro == _Filtro.vencidas,
+        busqueda: _buscado,
+        desde: _fechas?.start,
+        hasta: _fechas?.end,
+        // De las ya pagadas interesan las últimas
+        masAntiguasPrimero:
+            _filtro != _Filtro.pagadas && _filtro != _Filtro.todas,
+      );
+
+  Future<void> _cargar() async {
+    final pedido = ++_pedido;
+    final respuesta = await _pedir(1);
+    if (!mounted || pedido != _pedido) return;
+    final pagina = respuesta.success ? respuesta.data : null;
+    if (pagina == null && _cuentas != null) {
+      // Se conserva lo que ya está en pantalla
+      setState(() => _cargandoMas = false);
+      avisarPrestamo(
+        context,
+        'No se pudo actualizar. ${respuesta.message}',
+        error: true,
+      );
+      return;
     }
+    setState(() {
+      _error = pagina == null ? respuesta.message : null;
+      _cuentas = pagina?.cuentas;
+      _resumen = pagina?.resumen ?? _resumen;
+      _hayMas = pagina?.hayMas ?? false;
+      _pagina = 1;
+      _cargandoMas = false;
+      _errorMas = false;
+    });
   }
 
-  Color _parseHexColor(String? hexColor) {
-    if (hexColor == null) return Colors.transparent;
-    try {
-      final hex = hexColor.replaceFirst('#', '');
-      return Color(int.parse('FF$hex', radix: 16));
-    } catch (e) {
-      return Colors.transparent;
-    }
+  Future<void> _cargarMas() async {
+    if (_cargandoMas || !_hayMas) return;
+    final pedido = _pedido;
+    setState(() {
+      _cargandoMas = true;
+      _errorMas = false;
+    });
+    final respuesta = await _pedir(_pagina + 1);
+    if (!mounted || pedido != _pedido) return;
+    final pagina = respuesta.success ? respuesta.data : null;
+    setState(() {
+      _cargandoMas = false;
+      _errorMas = pagina == null;
+      if (pagina == null) return;
+      _pagina++;
+      _hayMas = pagina.hayMas;
+      final vistas = {for (final cuenta in _cuentas!) cuenta.id};
+      _cuentas = [
+        ..._cuentas!,
+        for (final cuenta in pagina.cuentas)
+          if (!vistas.contains(cuenta.id)) cuenta,
+      ];
+    });
   }
 
-  Color _getColorForCxCEstado(String estado) {
-    switch (estado.toUpperCase()) {
-      case 'PENDIENTE':
-        return Colors.orange;
-      case 'ANULADO':
-        return Colors.red;
-      case 'PARCIAL':
-        return Colors.blue;
-      case 'PAGADO':
-        return Colors.green;
-      default:
-        return Colors.grey;
-    }
+  /// Aplica un filtro y pide las cuentas de nuevo.
+  void _filtrar(VoidCallback cambio) {
+    _espera?.cancel();
+    setState(() {
+      cambio();
+      _buscado = _busqueda.text.trim();
+      _cuentas = null;
+      _cargandoMas = false;
+      _error = null;
+    });
+    _cargar();
   }
 
-  Future<void> _onRefresh() async {
-    await _provider.loadCuentas(
-      estado: _provider.filtroEstado,
-      busqueda: _provider.filtroBusqueda,
-      fechaDesde: _provider.filtroFechaDesde,
-      fechaHasta: _provider.filtroFechaHasta,
-      soloVencidas: _provider.filtroSoloVencidas,
-      refresh: true,
-    );
+  void _alEscribir(String texto) {
+    setState(() {}); // el botón de borrar
+    _espera?.cancel();
+    if (texto.trim() == _buscado) return;
+    _espera = Timer(const Duration(milliseconds: 400), () => _filtrar(() {}));
   }
 
-  void _mostrarFiltrosAvanzados() {
-    showModalBottomSheet(
+  Future<void> _elegirFechas() async {
+    final fechas = await showDateRangePicker(
       context: context,
-      isScrollControlled: true,
-      builder: (context) => _buildFiltrosModal(),
+      initialDateRange: _fechas,
+      firstDate: DateTime(2020),
+      lastDate: DateTime(DateTime.now().year + 2, 12, 31),
+      currentDate: DateTime.now(),
+      helpText: 'Cuentas que vencen entre',
     );
+    if (fechas != null && mounted) _filtrar(() => _fechas = fechas);
   }
+
+  void _abrir(CuentaPorCobrar cuenta) => Navigator.pushNamed(
+    context,
+    '/cuenta-por-cobrar-detalle',
+    arguments: cuenta.id,
+  );
 
   @override
   Widget build(BuildContext context) {
-    final colorScheme = context.colorScheme;
+    final resumen = _resumen;
 
     return Scaffold(
-      appBar: AppBar(
-        title: const Text('Cuentas por Cobrar'),
-        elevation: 0,
-        backgroundColor: colorScheme.primary,
-        foregroundColor: Colors.white,
-        actions: [
-          IconButton(
-            icon: const Icon(Icons.tune),
-            onPressed: _mostrarFiltrosAvanzados,
-            tooltip: 'Filtros avanzados',
-          ),
-        ],
-      ),
-      body: Consumer<CuentasPorCobrarProvider>(
-        builder: (context, provider, _) {
-          if (provider.isLoading && provider.cuentas.isEmpty) {
-            return const Center(child: CircularProgressIndicator());
-          }
-
-          if (provider.errorMessage != null && provider.cuentas.isEmpty) {
-            return _buildErrorState(provider);
-          }
-
-          return RefreshIndicator(
-            onRefresh: _onRefresh,
-            child: CustomScrollView(
-              controller: _scrollController,
-              physics: const AlwaysScrollableScrollPhysics(),
-              slivers: [
-                // Búsqueda
-                SliverToBoxAdapter(child: _buildSearchBar(provider)),
-
-                // Estadísticas rápidas
-                SliverToBoxAdapter(child: _buildStatsBar(provider)),
-
-                // Lista de cuentas o estado vacío
-                if (provider.cuentas.isEmpty)
-                  SliverFillRemaining(child: _buildEmptyState())
-                else
-                  _buildCuentasListSliver(provider),
-
-                // Indicador de carga
-                if (provider.isLoadingMore && provider.cuentas.isNotEmpty)
-                  const SliverToBoxAdapter(
-                    child: Padding(
-                      padding: EdgeInsets.all(16),
-                      child: CircularProgressIndicator(),
-                    ),
-                  ),
-              ],
-            ),
-          );
-        },
-      ),
-    );
-  }
-
-  Widget _buildSearchBar(CuentasPorCobrarProvider provider) {
-    return Container(
-      padding: const EdgeInsets.all(16),
-      child: TextField(
-        controller: _searchController,
-        onChanged: (value) => setState(() {}),
-        onSubmitted: (value) {
-          provider.aplicarBusqueda(value.isEmpty ? null : value);
-        },
-        decoration: InputDecoration(
-          hintText: 'Referencia, cliente o NIT...',
-          prefixIcon: const Icon(Icons.search),
-          suffixIcon: _searchController.text.isNotEmpty
-              ? IconButton(
-                  icon: const Icon(Icons.clear),
-                  onPressed: () {
-                    _searchController.clear();
-                    provider.aplicarBusqueda(null);
-                    setState(() {});
-                  },
-                )
-              : null,
-          border: OutlineInputBorder(borderRadius: BorderRadius.circular(12)),
-          contentPadding: const EdgeInsets.symmetric(
-            horizontal: 16,
-            vertical: 12,
-          ),
-        ),
-      ),
-    );
-  }
-
-  Widget _buildStatsBar(CuentasPorCobrarProvider provider) {
-    return Container(
-      padding: const EdgeInsets.all(12),
-      child: SingleChildScrollView(
-        scrollDirection: Axis.horizontal,
-        child: Row(
-          children: [
-            _buildStatItem(
-              'Total',
-              provider.totalCuentas.toString(),
-              Icons.receipt_outlined,
-              context.colorScheme.primary,
-            ),
-            _buildStatItem(
-              'Pendientes',
-              provider.cuentasPendientes.toString(),
-              Icons.hourglass_empty_outlined,
-              Colors.orange,
-            ),
-            _buildStatItem(
-              'Vencidas',
-              provider.cuentasVencidas.toString(),
-              Icons.error_outline,
-              Colors.red,
-            ),
-          ],
-        ),
-      ),
-    );
-  }
-
-  Widget _buildStatItem(
-    String label,
-    String value,
-    IconData icon,
-    Color color,
-  ) {
-    return Padding(
-      padding: const EdgeInsets.symmetric(horizontal: 8),
-      child: Container(
-        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
-        decoration: BoxDecoration(
-          color: color.withOpacity(0.1),
-          borderRadius: BorderRadius.circular(8),
-          border: Border.all(color: color.withOpacity(0.3)),
-        ),
-        child: Column(
-          children: [
-            Icon(icon, size: 20, color: color),
-            const SizedBox(height: 4),
-            Text(
-              value,
-              style: TextStyle(fontWeight: FontWeight.bold, color: color),
-            ),
-            Text(label, style: TextStyle(color: color)),
-          ],
-        ),
-      ),
-    );
-  }
-
-  Widget _buildCuentasListSliver(CuentasPorCobrarProvider provider) {
-    return SliverList(
-      delegate: SliverChildBuilderDelegate((context, index) {
-        final cuenta = provider.cuentas[index];
-        return _buildCuentaCard(cuenta);
-      }, childCount: provider.cuentas.length),
-    );
-  }
-
-  Widget _buildCuentaCard(CuentaPorCobrar cuenta) {
-    final colorScheme = context.colorScheme;
-    final isDark = context.isDark;
-    final montoOriginal = cuenta.montoOriginal;
-    final montoPagado = cuenta.montoPagado;
-    final saldo = cuenta.saldoPendiente;
-    final porcentaje = cuenta.porcentajePagado;
-
-    return Card(
-      margin: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
-      child: InkWell(
-        onTap: () {
-          Navigator.pushNamed(
-            context,
-            '/cuenta-por-cobrar-detalle',
-            arguments: cuenta.id,
-          );
-        },
-        child: Padding(
-          padding: const EdgeInsets.all(12),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              // Encabezado: Referencia y Monto
-              Row(
-                mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                children: [
-                  Expanded(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Text(
-                          "Folio CxC: ${cuenta.id}",
-                          style: TextStyle(
-                            fontWeight: FontWeight.bold,
-                            fontSize: 16,
-                            color: _getColorForCxCEstado(cuenta.estado),
-                          ),
-                        ),
-                        if (cuenta.referenciaDocumento != null)
-                          Text(
-                            cuenta.referenciaDocumento ?? 'Sin referencia',
-                            style: const TextStyle(
-                              fontWeight: FontWeight.bold,
-                              fontSize: 16,
-                            ),
-                          ),
-                        if (cuenta.venta != null)
-                          Text(
-                            'Venta Folio #${cuenta.venta!.id}',
-                            style: TextStyle(
-                              color: _getColorForCxCEstado(cuenta.estado),
-                            ),
-                          ),
-                      ],
-                    ),
-                  ),
-                  Column(
-                    crossAxisAlignment: CrossAxisAlignment.end,
-                    children: [
-                      Tooltip(
-                        message: 'Monto original',
-                        child: Text(
-                          'Bs. ${montoOriginal.toStringAsFixed(2)}',
-                          style: TextStyle(
-                            fontWeight: FontWeight.bold,
-                            fontSize: 18,
-                            color: _getColorForCxCEstado(cuenta.estado),
-                          ),
-                        ),
-                      ),
-                      // Fecha de Creación
-                      if (cuenta.createdAt != null)
-                        Padding(
-                          padding: const EdgeInsets.only(top: 4),
-                          child: Text(
-                            'Creado: ${DateFormat('dd/MM/yyyy HH:mm').format(cuenta.createdAt!)}',
-                            style: TextStyle(
-                              fontSize: 11,
-                              color: context.colorScheme.onSurfaceVariant,
-                            ),
-                          ),
-                        ),
-
-                      _buildEstadoBadge(cuenta),
-                    ],
-                  ),
-                ],
+      appBar: CustomGradientAppBar(title: 'Cuentas por cobrar'),
+      body: RefreshIndicator(
+        onRefresh: _cargar,
+        color: HomeEstilo.acento(context),
+        child: CustomScrollView(
+          physics: const AlwaysScrollableScrollPhysics(),
+          keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
+          slivers: [
+            if (resumen != null)
+              SliverPadding(
+                padding: const EdgeInsets.fromLTRB(16, 16, 16, 12),
+                sliver: SliverList.list(
+                  children: [
+                    CuentasResumen(resumen),
+                    const SizedBox(height: 12),
+                    _buildBusqueda(),
+                    const SizedBox(height: 12),
+                    _buildFiltros(resumen),
+                  ],
+                ),
               ),
-              const SizedBox(height: 8),
+            _buildCuentas(context),
+          ],
+        ),
+      ),
+    );
+  }
 
-              // Cliente
-              if (cuenta.cliente != null)
-                Text(
-                  cuenta.cliente!.nombre,
-                  style: TextStyle(
-                    fontSize: 18,
-                    fontWeight: FontWeight.w600,
-                    color: _getColorForCxCEstado(cuenta.estado),
-                  ),
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
+  Widget _buildBusqueda() => TextField(
+    controller: _busqueda,
+    textInputAction: TextInputAction.search,
+    onChanged: _alEscribir,
+    onSubmitted: (_) => _filtrar(() {}),
+    decoration: InputDecoration(
+      hintText: 'Cliente, NIT o venta',
+      prefixIcon: const Icon(Icons.search),
+      suffixIcon: _busqueda.text.isEmpty
+          ? null
+          : IconButton(
+              onPressed: () => _filtrar(_busqueda.clear),
+              tooltip: 'Borrar',
+              icon: const Icon(Icons.close),
+            ),
+    ),
+  );
+
+  Widget _buildFiltros(ResumenCuentas resumen) {
+    final fechas = _fechas;
+
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        SingleChildScrollView(
+          scrollDirection: Axis.horizontal,
+          clipBehavior: Clip.none,
+          child: Row(
+            children: [
+              for (final filtro in _Filtro.values)
+                FiltroChip(
+                  nombre: filtro.nombre,
+                  cantidad: '${filtro.cuantas(resumen)}',
+                  activo: filtro == _filtro,
+                  onTap: () => _filtrar(() => _filtro = filtro),
                 ),
-
-              const SizedBox(height: 8),
-
-              if (cuenta.estado.toUpperCase() != 'ANULADO') ...[
-                // Montos y Estado
-                Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(
-                      'Pagado: Bs. ${montoPagado.toStringAsFixed(2)}',
-                      style: TextStyle(
-                        color: Colors.green,
-                        fontWeight: FontWeight.w500,
-                      ),
-                    ),
-                    Text(
-                      'Saldo: Bs. ${saldo.toStringAsFixed(2)}',
-                      style: TextStyle(
-                        color: saldo > 0 ? Colors.orange : Colors.green,
-                        fontWeight: FontWeight.w500,
-                      ),
-                    ),
-                  ],
-                ),
-
-                const SizedBox(height: 8),
-
-                // Barra de progreso
-                ClipRRect(
-                  borderRadius: BorderRadius.circular(4),
-                  child: LinearProgressIndicator(
-                    value: porcentaje / 100,
-                    minHeight: 6,
-                    backgroundColor: Colors.grey.withOpacity(0.2),
-                    valueColor: AlwaysStoppedAnimation(
-                      porcentaje >= 100 ? Colors.green : Colors.orange,
-                    ),
-                  ),
-                ),
-                const SizedBox(height: 8),
-
-                // Vencimiento
-                Row(
-                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                  children: [
-                    if (cuenta.fechaVencimiento != null)
-                      Text(
-                        'Vence: ${DateFormat('dd/MMM').format(cuenta.fechaVencimiento!)}',
-                        style: TextStyle(
-                          fontSize: 12,
-                          color: cuenta.estaVencida
-                              ? Colors.red
-                              : colorScheme.onSurfaceVariant,
-                        ),
-                      ),
-                    if (cuenta.diasVencido != null && cuenta.diasVencido! > 0)
-                      Text(
-                        'Vencida hace ${cuenta.diasVencido} días',
-                        style: const TextStyle(
-                          fontSize: 12,
-                          color: Colors.red,
-                          fontWeight: FontWeight.w500,
-                        ),
-                      ),
-                  ],
-                ),
-              ],
             ],
           ),
         ),
-      ),
+        const SizedBox(height: 8),
+        FittedBox(
+          fit: BoxFit.scaleDown,
+          child: Row(
+            children: [
+              FiltroChip(
+                nombre: fechas == null
+                    ? 'Fecha de vencimiento'
+                    : '${fechaCuenta(fechas.start)} al '
+                          '${fechaCuenta(fechas.end)}',
+                activo: fechas != null,
+                icono: Icons.expand_more,
+                onTap: _elegirFechas,
+              ),
+              if (fechas != null)
+                IconButton(
+                  onPressed: () => _filtrar(() => _fechas = null),
+                  tooltip: 'Quitar fechas',
+                  icon: const Icon(Icons.close),
+                ),
+            ],
+          ),
+        ),
+      ],
     );
   }
 
-  Widget _buildEstadoBadge(CuentaPorCobrar cuenta) {
-    Color badgeColor;
-    IconData badgeIcon;
-    String badgeText;
-
-    switch (cuenta.estado.toUpperCase()) {
-      case 'PAGADO':
-        badgeColor = Colors.green;
-        badgeIcon = Icons.check_circle;
-        badgeText = 'Pagado';
-        break;
-      case 'ANULADO':
-        badgeColor = Colors.red;
-        badgeIcon = Icons.cancel;
-        badgeText = 'Anulado';
-        break;
-      case 'PARCIAL':
-        badgeColor = Colors.orange;
-        badgeIcon = Icons.schedule;
-        badgeText = 'Parcial';
-        break;
-      case 'PENDIENTE':
-      default:
-        badgeColor = Colors.amber;
-        badgeIcon = Icons.pending_actions;
-        badgeText = 'Pendiente';
+  Widget _buildCuentas(BuildContext context) {
+    if (_error != null) {
+      return SliverFillRemaining(
+        hasScrollBody: false,
+        child: CatalogoMensaje(
+          icono: Icons.cloud_off_outlined,
+          titulo: 'No se pudieron cargar las cuentas',
+          detalle: _error,
+          accion: 'Reintentar',
+          onAccion: () => _filtrar(() {}),
+        ),
+      );
     }
-
-    return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
-      decoration: BoxDecoration(
-        color: badgeColor.withOpacity(0.15),
-        borderRadius: BorderRadius.circular(6),
-        border: Border.all(color: badgeColor.withOpacity(0.3)),
-      ),
-      child: Row(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          Icon(badgeIcon, size: 14, color: badgeColor),
-          const SizedBox(width: 4),
-          Text(
-            badgeText,
-            style: TextStyle(color: badgeColor, fontWeight: FontWeight.w500),
+    final cuentas = _cuentas;
+    if (cuentas == null) {
+      return SliverFillRemaining(
+        hasScrollBody: false,
+        child: Center(
+          child: Padding(
+            padding: const EdgeInsets.all(24),
+            child: CircularProgressIndicator(color: HomeEstilo.acento(context)),
           ),
-        ],
+        ),
+      );
+    }
+    if (cuentas.isEmpty) return _buildVacio();
+
+    return SliverPadding(
+      padding: EdgeInsets.fromLTRB(
+        16,
+        0,
+        16,
+        16 + MediaQuery.paddingOf(context).bottom,
+      ),
+      sliver: SliverList.builder(
+        itemCount: cuentas.length + (_hayMas ? 1 : 0),
+        itemBuilder: (context, i) {
+          if (i == cuentas.length) return _buildMas(context);
+          return Padding(
+            padding: const EdgeInsets.only(bottom: 10),
+            child: CuentaCard(cuentas[i], onTap: () => _abrir(cuentas[i])),
+          );
+        },
       ),
     );
   }
 
-  Widget _buildErrorState(CuentasPorCobrarProvider provider) {
+  /// El final de la lista: al llegar se pide la página que sigue.
+  Widget _buildMas(BuildContext context) {
+    if (_errorMas) {
+      return BotonSuave(
+        Icons.refresh,
+        'No se pudo cargar más. Reintentar',
+        onTap: _cargarMas,
+      );
+    }
+    if (!_cargandoMas) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) _cargarMas();
+      });
+    }
     return Center(
-      child: Column(
-        mainAxisAlignment: MainAxisAlignment.center,
-        children: [
-          const Icon(Icons.error_outline, size: 48, color: Colors.red),
-          const SizedBox(height: 16),
-          Text('Error al cargar', style: Theme.of(context).textTheme.bodyLarge),
-          const SizedBox(height: 8),
-          Text(
-            provider.errorMessage ?? 'Ocurrió un error inesperado',
-            textAlign: TextAlign.center,
-            style: Theme.of(context).textTheme.bodySmall,
-          ),
-          const SizedBox(height: 24),
-          ElevatedButton.icon(
-            onPressed: () {
-              provider.loadCuentas();
-            },
-            icon: const Icon(Icons.refresh),
-            label: const Text('Reintentar'),
-          ),
-        ],
+      child: Padding(
+        padding: const EdgeInsets.all(16),
+        child: CircularProgressIndicator(color: HomeEstilo.acento(context)),
       ),
     );
   }
 
-  Widget _buildEmptyState() {
-    return Consumer<CuentasPorCobrarProvider>(
-      builder: (context, provider, _) {
-        final hasFilters =
-            _searchController.text.isNotEmpty ||
-            provider.filtroEstado != null ||
-            provider.filtroFechaDesde != null ||
-            provider.filtroFechaHasta != null ||
-            provider.filtroSoloVencidas;
-
-        return Center(
-          child: Column(
-            mainAxisAlignment: MainAxisAlignment.center,
-            children: [
-              Icon(
-                Icons.inbox_outlined,
-                size: 48,
-                color: context.colorScheme.onSurfaceVariant,
-              ),
-              const SizedBox(height: 16),
-              Text(
-                'Sin cuentas por cobrar',
-                style: Theme.of(context).textTheme.bodyLarge,
-              ),
-              const SizedBox(height: 8),
-              Text(
-                hasFilters
-                    ? 'No hay registros que coincidan con los filtros aplicados'
-                    : 'No hay cuentas por cobrar registradas',
-                textAlign: TextAlign.center,
-                style: Theme.of(context).textTheme.bodySmall,
-              ),
-              if (hasFilters) ...[
-                const SizedBox(height: 24),
-                ElevatedButton.icon(
-                  onPressed: () {
-                    _searchController.clear();
-                    provider.limpiarFiltros();
-                    setState(() {});
-                  },
-                  icon: const Icon(Icons.refresh),
-                  label: const Text('Limpiar filtros'),
-                ),
-              ],
-            ],
-          ),
-        );
-      },
-    );
-  }
-
-  Widget _buildFiltrosModal() {
-    return StatefulBuilder(
-      builder: (context, setState) {
-        return DraggableScrollableSheet(
-          expand: false,
-          builder: (context, scrollController) {
-            return SingleChildScrollView(
-              controller: scrollController,
-              child: Container(
-                padding: const EdgeInsets.all(16),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    // Título
-                    Text(
-                      'Filtros Avanzados',
-                      style: Theme.of(context).textTheme.titleLarge,
-                    ),
-                    const SizedBox(height: 16),
-
-                    // Filtro por Estado
-                    Text(
-                      'Estado',
-                      style: Theme.of(context).textTheme.bodyMedium,
-                    ),
-                    const SizedBox(height: 8),
-                    SegmentedButton<String?>(
-                      segments: const [
-                        ButtonSegment(label: Text('Todos'), value: null),
-                        ButtonSegment(
-                          label: Text('Pendiente'),
-                          value: 'PENDIENTE',
-                        ),
-                        ButtonSegment(label: Text('Parcial'), value: 'PARCIAL'),
-                        ButtonSegment(label: Text('Pagado'), value: 'PAGADO'),
-                      ],
-                      selected: {_provider.filtroEstado},
-                      onSelectionChanged: (Set<String?> newSelection) {
-                        setState(() {
-                          _provider.aplicarFiltroEstado(newSelection.first);
-                        });
-                      },
-                    ),
-                    const SizedBox(height: 16),
-
-                    // Filtro por Vencidas
-                    CheckboxListTile(
-                      title: const Text('Solo cuentas vencidas'),
-                      value: _provider.filtroSoloVencidas,
-                      onChanged: (value) {
-                        setState(() {
-                          _provider.aplicarFiltroVencidas(value ?? false);
-                        });
-                      },
-                    ),
-                    const SizedBox(height: 16),
-
-                    // Filtro por Fechas
-                    Text(
-                      'Rango de Vencimiento',
-                      style: Theme.of(context).textTheme.bodyMedium,
-                    ),
-                    const SizedBox(height: 8),
-                    Row(
-                      children: [
-                        Expanded(
-                          child: OutlinedButton.icon(
-                            onPressed: () async {
-                              final date =
-                                  await DatePickerUtils.showThemedDatePicker(
-                                    context: context,
-                                    initialDate:
-                                        _provider.filtroFechaDesde ??
-                                        DateTime.now(),
-                                    firstDate: DateTime(2020),
-                                    lastDate: DateTime.now(),
-                                  );
-                              if (date != null) {
-                                setState(() {
-                                  _provider.aplicarFiltroFechas(
-                                    date,
-                                    _provider.filtroFechaHasta,
-                                  );
-                                });
-                              }
-                            },
-                            icon: const Icon(Icons.calendar_today),
-                            label: Text(
-                              _provider.filtroFechaDesde != null
-                                  ? DateFormat(
-                                      'dd/MM',
-                                    ).format(_provider.filtroFechaDesde!)
-                                  : 'Desde',
-                            ),
-                          ),
-                        ),
-                        const SizedBox(width: 8),
-                        Expanded(
-                          child: OutlinedButton.icon(
-                            onPressed: () async {
-                              final date = await showDatePicker(
-                                context: context,
-                                initialDate:
-                                    _provider.filtroFechaHasta ??
-                                    DateTime.now(),
-                                firstDate: DateTime(2020),
-                                lastDate: DateTime.now().add(
-                                  const Duration(days: 365),
-                                ),
-                                builder: (context, child) {
-                                  return Theme(
-                                    data: Theme.of(context),
-                                    child: child!,
-                                  );
-                                },
-                              );
-                              if (date != null) {
-                                setState(() {
-                                  _provider.aplicarFiltroFechas(
-                                    _provider.filtroFechaDesde,
-                                    date,
-                                  );
-                                });
-                              }
-                            },
-                            icon: const Icon(Icons.calendar_today),
-                            label: Text(
-                              _provider.filtroFechaHasta != null
-                                  ? DateFormat(
-                                      'dd/MM',
-                                    ).format(_provider.filtroFechaHasta!)
-                                  : 'Hasta',
-                            ),
-                          ),
-                        ),
-                      ],
-                    ),
-                    const SizedBox(height: 16),
-
-                    // Botón Limpiar
-                    SizedBox(
-                      width: double.infinity,
-                      child: OutlinedButton.icon(
-                        onPressed: () {
-                          _provider.limpiarFiltros();
-                          Navigator.pop(context);
-                        },
-                        icon: const Icon(Icons.clear_all),
-                        label: const Text('Limpiar Filtros'),
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-            );
-          },
-        );
-      },
+  Widget _buildVacio() {
+    final filtrado = _buscado.isNotEmpty || _fechas != null;
+    return SliverFillRemaining(
+      hasScrollBody: false,
+      child: CatalogoMensaje(
+        icono: filtrado
+            ? Icons.search_off
+            : Icons.account_balance_wallet_outlined,
+        titulo: filtrado ? 'Sin resultados' : 'No hay cuentas aquí',
+        detalle: filtrado
+            ? 'Ninguna cuenta cumple lo que buscas'
+            : _filtro == _Filtro.porCobrar
+            ? 'Ningún cliente debe nada'
+            : null,
+        accion: filtrado
+            ? 'Quitar filtros'
+            : _filtro == _Filtro.todas
+            ? 'Actualizar'
+            : 'Ver todas',
+        onAccion: () => _filtrar(() {
+          _busqueda.clear();
+          _fechas = null;
+          _filtro = filtrado ? _Filtro.porCobrar : _Filtro.todas;
+        }),
+      ),
     );
   }
 }

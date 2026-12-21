@@ -1,18 +1,29 @@
+import 'dart:io';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:provider/provider.dart';
-import '../../extensions/theme_extension.dart';
+import '../../config/app_colors.dart';
 import '../../models/models.dart';
 import '../../providers/providers.dart';
-import '../../widgets/profile_photo_selector.dart';
-import '../../widgets/select_search.dart';
 import '../../widgets/location_selector.dart';
-import '../../widgets/custom_time_picker_dialog.dart';
+import '../../widgets/notificaciones/notificacion_tile.dart';
+import '../../widgets/select_search.dart';
 import '../../widgets/widgets.dart';
-import '../../config/config.dart';
-import '../../services/image_compression_service.dart';
-import 'dart:io';
+import '../cliente/widgets/home/filtro_chip.dart';
+import '../cliente/widgets/home/home_estilo.dart';
+import '../pedidos/widgets/direccion_widget.dart';
+import '../pedidos/widgets/entrega_piezas.dart';
+import '../pedidos/widgets/pedido_estado_etiqueta.dart';
+import '../pedidos/widgets/pedido_piezas.dart';
+import '../pedidos/widgets/resumen_piezas.dart';
+import '../products/widgets/catalogo_grilla.dart';
+import 'direccion_form_screen_for_client.dart';
+import 'widgets/change_password_modal.dart';
+import 'widgets/cliente_foto_selector.dart';
+import 'widgets/dia_visita_hoja.dart';
+import 'widgets/visitas_tab_widget.dart';
 
+/// Agrega un cliente o, con [client], lo edita. Devuelve true si cambió algo.
 class ClientFormScreen extends StatefulWidget {
   final Client? client;
 
@@ -24,1438 +35,876 @@ class ClientFormScreen extends StatefulWidget {
 
 class _ClientFormScreenState extends State<ClientFormScreen> {
   final _formKey = GlobalKey<FormState>();
-  final _nameController = TextEditingController();
-  final _businessNameController = TextEditingController();
-  final _nitController = TextEditingController();
-  final _emailController = TextEditingController();
-  final _phoneController = TextEditingController();
-  final _addressController = TextEditingController();
-  final _observationsController = TextEditingController();
+  final _nombre = TextEditingController();
+  final _razonSocial = TextEditingController();
+  final _nit = TextEditingController();
+  final _email = TextEditingController();
+  final _telefono = TextEditingController();
+  final _limite = TextEditingController();
 
-  int? _selectedLocationId;
-  bool _isActive = true;
-  bool _createUser = true;
+  // Solo al crear: después, cada dirección se corrige en su pantalla
+  final _direccion = TextEditingController();
+  final _referencias = TextEditingController();
+  double? _latitud;
+  double? _longitud;
+
+  /// Lo último que se completó solo, para actualizarlo si cambia el punto.
+  String? _direccionDelMapa;
+
+  int? _localidadId;
+  bool _activo = true;
   bool _puedeTenerCredito = false;
-  double _limiteCredito = 0.0;
-  List<ClientAddress> _addresses = [];
-  List<Localidad> _localidades = [];
-  File? _selectedProfilePhoto;
-  File? _ciAnversoFile;
-  File? _ciReversoFile;
+  bool _crearUsuario = true;
+  List<VentanaEntregaCliente> _ventanas = [];
+  final Set<int> _categorias = {};
+  List<ClientAddress> _direcciones = [];
+  File? _foto;
 
-  // Preferencias de entrega y categorías
-  List<VentanaEntregaCliente> _ventanasEntrega = [];
-  List<CategoriaCliente> _categoriasCatalogo = [];
-  final Set<int> _selectedCategoriasIds = {};
+  /// Al editar, los datos completos; los de la lista pueden venir recortados.
+  Client? _cliente;
+  String? _errorCarga;
 
-  // Campos de ubicación GPS
-  double? _latitude;
-  double? _longitude;
-  final _locationObservationsController = TextEditingController();
-  late ClientProvider _clientProvider;
+  List<Localidad>? _localidades;
+  bool _fallaronLocalidades = false;
+  List<CategoriaCliente> _catalogo = [];
 
-  // Estados de carga
-  bool _isLoadingLocalidades = false;
-  bool _isSavingClient = false;
-  bool _isInitialized = false;
-  String? _updatedPhotoUrl; // ✅ Almacenar la URL actualizada después de guardar
+  bool _guardando = false;
+  String? _error;
 
-  bool get _isEditing => widget.client != null;
+  /// Las direcciones y el usuario se guardan aparte, aunque después se
+  /// descarte el resto: al salir hay que avisar que algo cambió.
+  bool _cambiaronDirecciones = false;
+
+  /// Cómo estaba el formulario al abrirlo, para avisar si se pierden cambios.
+  late String _inicial = _huella;
+
+  bool get _editando => widget.client != null;
+
+  /// El crédito tiene su propio permiso, aparte del de editar al cliente.
+  bool get _cambiaCredito =>
+      context.read<AuthProvider>().hasPermission('clientes.credito');
+
+  String get _huella => [
+    for (final c in [
+      _nombre,
+      _razonSocial,
+      _nit,
+      _email,
+      _telefono,
+      _referencias,
+    ])
+      c.text.trim(),
+    _puedeTenerCredito ? _limiteIngresado : 0,
+    _puedeTenerCredito,
+    _activo,
+    _localidadId,
+    _foto?.path,
+    if (_editando) ([..._categorias]..sort()),
+    for (final v in _ventanas) '${v.diaSemana} ${horarioDe(v)} ${v.activo}',
+  ].join('|');
+
+  double get _limiteIngresado => double.tryParse(_limite.text) ?? 0;
 
   @override
   void initState() {
     super.initState();
-    _clientProvider = context.read<ClientProvider>();
-    WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (mounted) {
-        _loadLocalidades();
-        _loadCategorias();
-        if (_isEditing) {
-          _loadClientData(); // Ya carga todas las relaciones desde el backend
-        }
-      }
-    });
-  }
-
-  void _loadClientData() {
-    try {
-      // Obtener cliente del widget que fue pasado
-      final clientArgument = widget.client!;
-      debugPrint('📝 Cargando datos del cliente ID: ${clientArgument.id}');
-
-      // Hacer una llamada al API para obtener el cliente COMPLETO con todas las relaciones
-      // esto es importante porque el cliente pasado como argumento podría no tener todas las relaciones
-      _clientProvider.getClient(clientArgument.id).then((clientCompleto) {
-        if (clientCompleto == null) {
-          debugPrint('❌ Error: No se pudo cargar el cliente desde el API');
-          ScaffoldMessenger.of(context).showSnackBar(
-            SnackBar(
-              content: const Text('Error al cargar los datos del cliente'),
-              backgroundColor: Theme.of(context).colorScheme.error,
-              duration: const Duration(seconds: 5),
-            ),
-          );
-          return;
-        }
-
-        debugPrint('✅ Cliente completo cargado desde API');
-
-        // Usar el cliente completo que viene del API con TODAS las relaciones
-        _nameController.text = clientCompleto.nombre;
-        _businessNameController.text = clientCompleto.razonSocial ?? '';
-        _nitController.text = clientCompleto.nit ?? '';
-        _emailController.text = clientCompleto.email ?? '';
-        _phoneController.text = clientCompleto.telefono ?? '';
-        _selectedLocationId = clientCompleto.localidadId;
-        _isActive = clientCompleto.activo;
-        // ✅ SEGURIDAD: En modo edición, NUNCA crear usuario (cambiar contraseña requiere admin)
-        _createUser = false;
-        _puedeTenerCredito = clientCompleto.puedeTenerCredito;
-        _limiteCredito = clientCompleto.limiteCredito ?? 0.0;
-        _observationsController.text = clientCompleto.observaciones ?? '';
-
-        // Cargar direcciones
-        if (clientCompleto.direcciones != null) {
-          _addresses = List<ClientAddress>.from(clientCompleto.direcciones!);
-          debugPrint('📍 Direcciones cargadas: ${_addresses.length}');
-        } else {
-          _addresses = [];
-          debugPrint('📍 No hay direcciones para este cliente');
-        }
-
-        // Cargar categorías seleccionadas del cliente
-        if (clientCompleto.categorias != null &&
-            clientCompleto.categorias!.isNotEmpty) {
-          _selectedCategoriasIds
-            ..clear()
-            ..addAll(clientCompleto.categorias!.map((c) => c.id));
-          debugPrint(
-            '🏷️ Categorías del cliente cargadas: ${_selectedCategoriasIds.length}',
-          );
-        } else {
-          debugPrint('📝 El cliente no tiene categorías asignadas');
-        }
-
-        // Cargar ventanas de entrega del cliente
-        if (clientCompleto.ventanasEntrega != null &&
-            clientCompleto.ventanasEntrega!.isNotEmpty) {
-          _ventanasEntrega = List.from(clientCompleto.ventanasEntrega!);
-          debugPrint(
-            '⏰ Ventanas de entrega cargadas: ${_ventanasEntrega.length}',
-          );
-        } else {
-          debugPrint('📝 El cliente no tiene ventanas de entrega configuradas');
-        }
-
-        // Cargar primera dirección si existe
-        if (_addresses.isNotEmpty) {
-          final firstAddress = _addresses.first;
-          _addressController.text = firstAddress.direccion ?? '';
-
-          // ✅ Necesario para que LocationSelector se reconstruya con nuevas coordenadas
-          setState(() {
-            _latitude = firstAddress.latitud;
-            _longitude = firstAddress.longitud;
-          });
-
-          final dirObs = firstAddress.observaciones;
-          if (dirObs != null && dirObs.isNotEmpty) {
-            _locationObservationsController.text = dirObs;
-          }
-
-          debugPrint('📍 Primera dirección cargada: ${firstAddress.direccion}');
-        }
-
-        if (mounted) {
-          setState(() {
-            // ✅ Actualizar la URL de foto si el cliente fue actualizado
-            if (clientCompleto.fotoPerfil != null) {
-              _updatedPhotoUrl = clientCompleto.fotoPerfil;
-            }
-            // Disparar rebuild para mostrar los datos cargados
-          });
-        }
-
-        debugPrint(
-          '✅ Datos del cliente cargados exitosamente con TODAS las relaciones',
-        );
-      });
-    } catch (e, stackTrace) {
-      debugPrint('❌ Error al cargar datos del cliente: $e');
-      debugPrint('Stack trace: $stackTrace');
-
-      if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(
-            content: Text('Error al cargar datos del cliente: $e'),
-            backgroundColor: Theme.of(context).colorScheme.error,
-            duration: const Duration(seconds: 5),
-          ),
-        );
-      }
-    }
-  }
-
-  Future<void> _loadLocalidades() async {
-    if (!mounted) return;
-
-    setState(() {
-      _isLoadingLocalidades = true;
-    });
-
-    try {
-      debugPrint('🌍 Cargando localidades...');
-      await _clientProvider.loadLocalidades();
-
-      if (mounted) {
-        setState(() {
-          _localidades = _clientProvider.localidades;
-          _isLoadingLocalidades = false;
-          _isInitialized = true;
-        });
-        debugPrint('✅ Localidades cargadas: ${_localidades.length}');
-      }
-    } catch (e, stackTrace) {
-      debugPrint('❌ Error al cargar localidades: $e');
-      debugPrint('Stack trace: $stackTrace');
-
-      if (mounted) {
-        setState(() {
-          _isLoadingLocalidades = false;
-          _isInitialized = true;
-        });
-
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(
-            content: Text('Error al cargar localidades: ${e.toString()}'),
-            backgroundColor: Theme.of(context).colorScheme.error,
-            duration: const Duration(seconds: 4),
-          ),
-        );
-      }
-    }
-  }
-
-  Future<void> _loadCategorias() async {
-    try {
-      debugPrint('🏷️ Cargando categorías...');
-      await _clientProvider.loadCategoriasCliente();
-
-      if (!mounted) return;
-
-      setState(() {
-        _categoriasCatalogo = _clientProvider.categoriasCliente;
-        debugPrint('✅ Categorías cargadas: ${_categoriasCatalogo.length}');
-
-        // Seleccionar por defecto la categoría APP al crear (no editar)
-        if (!_isEditing && _selectedCategoriasIds.isEmpty) {
-          try {
-            final appCat = _categoriasCatalogo
-                .cast<CategoriaCliente?>()
-                .firstWhere(
-                  (c) =>
-                      (c?.clave?.toUpperCase() == 'APP') ||
-                      (c?.nombre?.toUpperCase() == 'APP'),
-                  orElse: () => null,
-                );
-            if (appCat != null) {
-              _selectedCategoriasIds.add(appCat.id);
-              debugPrint('✅ Categoría APP seleccionada por defecto');
-            } else {
-              debugPrint('⚠️ No se encontró categoría APP');
-            }
-          } catch (e) {
-            debugPrint('⚠️ Error al seleccionar categoría APP: $e');
-          }
-        }
-      });
-    } catch (e, stackTrace) {
-      debugPrint('❌ Error al cargar categorías: $e');
-      debugPrint('Stack trace: $stackTrace');
-
-      if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(
-            content: Text('Error al cargar categorías: ${e.toString()}'),
-            backgroundColor: Theme.of(context).colorScheme.error,
-            duration: const Duration(seconds: 4),
-          ),
-        );
-      }
-    }
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    return WillPopScope(
-      onWillPop: () async {
-        if (_isSavingClient) {
-          debugPrint(
-            'Intento de navegación hacia atrás durante guardado, bloqueado',
-          );
-          return false;
-        }
-        // Permitir la navegación hacia atrás normalmente
-        return true;
-      },
-      child: Scaffold(
-        appBar: CustomGradientAppBar(
-          title: _isEditing ? 'Editar Cliente' : 'Nuevo Cliente',
-          actions: [
-            Container(
-              margin: const EdgeInsets.symmetric(horizontal: 8, vertical: 8),
-              decoration: BoxDecoration(
-                borderRadius: BorderRadius.circular(12),
-                color: _isSavingClient ? Colors.grey.shade400 : Colors.white,
-              ),
-              child: ElevatedButton.icon(
-                onPressed: _isSavingClient ? null : _saveClient,
-                icon: _isSavingClient
-                    ? const SizedBox(
-                        width: 20,
-                        height: 20,
-                        child: CircularProgressIndicator(
-                          strokeWidth: 2,
-                          valueColor: AlwaysStoppedAnimation<Color>(
-                            Colors.white,
-                          ),
-                        ),
-                      )
-                    : Icon(
-                        Icons.save,
-                        color: _isEditing
-                            ? Colors.orange.shade700
-                            : Colors.green.shade700,
-                      ),
-                label: Text(
-                  _isSavingClient ? 'Guardando...' : 'Guardar',
-                  style: TextStyle(
-                    fontWeight: FontWeight.w600,
-                    color: _isSavingClient
-                        ? Colors.white
-                        : (_isEditing
-                              ? Colors.orange.shade700
-                              : Colors.green.shade700),
-                  ),
-                ),
-                style: ElevatedButton.styleFrom(
-                  backgroundColor: Colors.transparent,
-                  elevation: 0,
-                  shadowColor: Colors.transparent,
-                  shape: RoundedRectangleBorder(
-                    borderRadius: BorderRadius.circular(12),
-                  ),
-                ),
-              ),
-            ),
-          ],
-        ),
-        body: _isInitialized
-            ? Form(
-                key: _formKey,
-                child: SingleChildScrollView(
-                  padding: const EdgeInsets.all(20),
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      // Foto de perfil
-                      Center(
-                        child: Container(
-                          margin: const EdgeInsets.only(bottom: 32),
-                          child: ProfilePhotoSelector(
-                            currentPhotoUrl:
-                                _updatedPhotoUrl ?? widget.client?.fotoPerfil,
-                            onPhotoSelected: (file) async {
-                              if (file == null) return;
-
-                              try {
-                                debugPrint('📸 Comprimiendo foto de perfil...');
-                                final comprimida =
-                                    await ImageCompressionService.comprimirYValidarImagen(
-                                      file,
-                                    );
-                                setState(() {
-                                  _selectedProfilePhoto = comprimida;
-                                });
-                                debugPrint('✅ Foto de perfil comprimida');
-                              } catch (e) {
-                                if (mounted) {
-                                  ScaffoldMessenger.of(context).showSnackBar(
-                                    SnackBar(
-                                      content: Text(
-                                        'Error al procesar imagen: ${e.toString()}',
-                                      ),
-                                      backgroundColor: Theme.of(
-                                        context,
-                                      ).colorScheme.error,
-                                      duration: const Duration(seconds: 5),
-                                    ),
-                                  );
-                                }
-                              }
-                            },
-                          ),
-                        ),
-                      ),
-
-                      // Información básica
-                      _buildSection(
-                        title: 'Información Básica',
-                        icon: Icons.person,
-                        children: [
-                          TextFormField(
-                            controller: _nameController,
-                            decoration: _buildInputDecoration(
-                              labelText: 'Nombre *',
-                              hintText: 'Ingrese el nombre completo',
-                              prefixIcon: Icons.person_outline,
-                            ),
-                            validator: (value) {
-                              if (value == null || value.isEmpty) {
-                                return 'El nombre es obligatorio';
-                              }
-                              return null;
-                            },
-                          ),
-                          const SizedBox(height: 16),
-                          TextFormField(
-                            controller: _businessNameController,
-                            decoration: _buildInputDecoration(
-                              labelText: 'Razón Social',
-                              hintText: 'Ingrese la razón social (opcional)',
-                              prefixIcon: Icons.business,
-                            ),
-                          ),
-                          const SizedBox(height: 16),
-                          TextFormField(
-                            controller: _nitController,
-                            decoration: _buildInputDecoration(
-                              labelText: 'NIT / CI',
-                              hintText: 'Ingrese el NIT o Cédula de Identidad',
-                              prefixIcon: Icons.badge,
-                            ),
-                            keyboardType: TextInputType.number,
-                            inputFormatters: [
-                              FilteringTextInputFormatter.digitsOnly,
-                            ],
-                          ),
-                        ],
-                      ),
-
-                      const SizedBox(height: 12),
-
-                      // Información de contacto
-                      _buildSection(
-                        title: 'Información de Contacto',
-                        icon: Icons.contact_phone,
-                        children: [
-                          TextFormField(
-                            controller: _emailController,
-                            decoration: _buildInputDecoration(
-                              labelText: 'Correo Electrónico',
-                              hintText: 'correo@ejemplo.com',
-                              prefixIcon: Icons.email,
-                            ),
-                            keyboardType: TextInputType.emailAddress,
-                          ),
-                          const SizedBox(height: 16),
-                          TextFormField(
-                            controller: _phoneController,
-                            decoration: _buildInputDecoration(
-                              labelText: 'Teléfono',
-                              hintText: '+1234567890',
-                              prefixIcon: Icons.phone,
-                            ),
-                            keyboardType: TextInputType.phone,
-                            inputFormatters: [
-                              FilteringTextInputFormatter.digitsOnly,
-                            ],
-                          ),
-                        ],
-                      ),
-
-                      const SizedBox(height: 12),
-
-                      // Ubicación
-                      _buildSection(
-                        title: 'Ubicación',
-                        icon: Icons.location_on,
-                        children: [
-                          // Location Selector con GPS
-                          LocationSelector(
-                            initialLatitude: _latitude,
-                            initialLongitude: _longitude,
-                            onLocationSelected: (lat, lng, address) {
-                              setState(() {
-                                _latitude = lat;
-                                _longitude = lng;
-                                // Cargar la dirección obtenida del GPS en el campo de dirección
-                                if (address != null &&
-                                    address.isNotEmpty &&
-                                    address != 'Dirección no disponible' &&
-                                    _addressController.text.isEmpty) {
-                                  _addressController.text = address;
-                                }
-                              });
-                            },
-                            // ✅ Solo obtener ubicación actual si está creando (no editando)
-                            autoGetLocation: !_isEditing,
-                          ),
-                          const SizedBox(height: 16),
-                          // Localidad selector (mejorado)
-                          Container(
-                            decoration: BoxDecoration(
-                              color: Theme.of(context).colorScheme.surface,
-                              borderRadius: BorderRadius.circular(12),
-                              border: Border.all(
-                                color: Theme.of(
-                                  context,
-                                ).colorScheme.outline.withOpacity(0.3),
-                              ),
-                            ),
-                            child: _isLoadingLocalidades
-                                ? Padding(
-                                    padding: const EdgeInsets.symmetric(
-                                      horizontal: 16,
-                                      vertical: 12,
-                                    ),
-                                    child: Row(
-                                      children: [
-                                        const SizedBox(
-                                          width: 20,
-                                          height: 20,
-                                          child: CircularProgressIndicator(
-                                            strokeWidth: 2,
-                                          ),
-                                        ),
-                                        const SizedBox(width: 12),
-                                        Text(
-                                          'Cargando localidades...',
-                                          style: TextStyle(
-                                            color: Theme.of(
-                                              context,
-                                            ).colorScheme.onSurfaceVariant,
-                                          ),
-                                        ),
-                                      ],
-                                    ),
-                                  )
-                                : SelectSearch<Localidad>(
-                                    label: 'Localidad',
-                                    items: _localidades
-                                        .where(
-                                          (l) => l.nombre.trim().isNotEmpty,
-                                        )
-                                        .toList(),
-                                    value: _selectedLocationId != null
-                                        ? _localidades
-                                              .where(
-                                                (l) =>
-                                                    l.nombre.trim().isNotEmpty,
-                                              )
-                                              .cast<Localidad?>()
-                                              .firstWhere(
-                                                (localidad) =>
-                                                    localidad?.id ==
-                                                    _selectedLocationId,
-                                                orElse: () => null,
-                                              )
-                                        : null,
-                                    displayString: (localidad) =>
-                                        localidad.nombre,
-                                    onChanged: (localidad) {
-                                      setState(() {
-                                        _selectedLocationId = localidad?.id;
-                                      });
-                                    },
-                                    hintText: 'Buscar localidad...',
-                                    prefixIcon: const Icon(Icons.location_city),
-                                  ),
-                          ),
-                          // const SizedBox(height: 16),
-                          /*TextFormField(
-                            controller: _addressController,
-                            decoration: _buildInputDecoration(
-                              labelText: 'Dirección',
-                              hintText: 'Ingrese la dirección completa',
-                              prefixIcon: Icons.home,
-                            ),
-                            maxLines: 3,
-                            enabled: false,
-                          ),*/
-                          const SizedBox(height: 16),
-                          // Campo para observaciones del lugar
-                          TextFormField(
-                            controller: _locationObservationsController,
-                            decoration: _buildInputDecoration(
-                              labelText: 'Observaciones del lugar',
-                              hintText:
-                                  'Ingrese observaciones sobre la ubicación del cliente',
-                              prefixIcon: Icons.note,
-                            ),
-                            maxLines: 3,
-                          ),
-                        ],
-                      ),
-
-                      const SizedBox(height: 12),
-
-                      // Preferencias de entrega
-                      _buildSection(
-                        title: 'Dias de Visitas',
-                        icon: Icons.access_time,
-                        children: [
-                          if (_ventanasEntrega.isNotEmpty)
-                            Column(
-                              children: _ventanasEntrega.asMap().entries.map((
-                                entry,
-                              ) {
-                                final i = entry.key;
-                                final v = entry.value;
-                                final days = [
-                                  'Dom',
-                                  'Lun',
-                                  'Mar',
-                                  'Mié',
-                                  'Jue',
-                                  'Vie',
-                                  'Sáb',
-                                ];
-                                final day =
-                                    (v.diaSemana >= 0 && v.diaSemana <= 6)
-                                    ? days[v.diaSemana]
-                                    : 'Día ${v.diaSemana}';
-                                return Card(
-                                  margin: const EdgeInsets.only(bottom: 8),
-                                  child: ListTile(
-                                    leading: Icon(
-                                      Icons.calendar_today,
-                                      color: v.activo
-                                          ? Colors.green
-                                          : Colors.grey,
-                                    ),
-                                    title: Text(
-                                      '$day: ${v.horaInicio} - ${v.horaFin}',
-                                    ),
-                                    subtitle: v.activo
-                                        ? null
-                                        : const Text(
-                                            'Inactivo',
-                                            style: TextStyle(
-                                              color: Colors.grey,
-                                            ),
-                                          ),
-                                    trailing: IconButton(
-                                      icon: const Icon(
-                                        Icons.delete,
-                                        color: Colors.red,
-                                      ),
-                                      onPressed: () {
-                                        setState(() {
-                                          _ventanasEntrega.removeAt(i);
-                                        });
-                                      },
-                                    ),
-                                    onTap: () => _showVentanaDialog(
-                                      initial: v,
-                                      index: i,
-                                    ),
-                                  ),
-                                );
-                              }).toList(),
-                            )
-                          else
-                            const Text(
-                              'Agrega los días y horarios preferidos para visitas.',
-                            ),
-                          const SizedBox(height: 8),
-                          Align(
-                            alignment: Alignment.centerRight,
-                            child: OutlinedButton.icon(
-                              onPressed: () => _showVentanaDialog(),
-                              icon: const Icon(Icons.add),
-                              label: const Text('Agregar dia de visita'),
-                            ),
-                          ),
-                        ],
-                      ),
-
-                      // ✅ Solo mostrar Categorías y Configuración cuando se está EDITANDO
-                      if (_isEditing) ...[
-                        const SizedBox(height: 24),
-
-                        // Categorías del cliente (solo en modo edición)
-                        _buildSection(
-                          title: 'Categorías',
-                          icon: Icons.category,
-                          children: [
-                            if (_categoriasCatalogo.isEmpty)
-                              const Text(
-                                'No hay categorías disponibles',
-                                style: TextStyle(color: Colors.grey),
-                              )
-                            else
-                              Wrap(
-                                spacing: 8,
-                                runSpacing: 8,
-                                children: _categoriasCatalogo.map((cat) {
-                                  final selected = _selectedCategoriasIds
-                                      .contains(cat.id);
-                                  return FilterChip(
-                                    label: Text(
-                                      cat.nombre ??
-                                          cat.clave ??
-                                          'Cat ${cat.id}',
-                                    ),
-                                    selected: selected,
-                                    selectedColor:
-                                        context.colorScheme.secondary,
-                                    onSelected: (val) {
-                                      setState(() {
-                                        if (val) {
-                                          _selectedCategoriasIds.add(cat.id);
-                                        } else {
-                                          _selectedCategoriasIds.remove(cat.id);
-                                        }
-                                      });
-                                    },
-                                  );
-                                }).toList(),
-                              ),
-                          ],
-                        ),
-
-                        const SizedBox(height: 24),
-                        // Configuración (solo en modo edición)
-                        _buildSection(
-                          title: 'Configuración',
-                          icon: Icons.settings,
-                          children: [
-                            Container(
-                              padding: const EdgeInsets.all(16),
-                              decoration: BoxDecoration(
-                                color: _isActive
-                                    ? Colors.green.shade50
-                                    : Colors.red.shade50,
-                                borderRadius: BorderRadius.circular(12),
-                                border: Border.all(
-                                  color: _isActive
-                                      ? Colors.green.shade200
-                                      : Colors.red.shade200,
-                                  width: 1.5,
-                                ),
-                              ),
-                              child: Row(
-                                children: [
-                                  Container(
-                                    padding: const EdgeInsets.all(8),
-                                    decoration: BoxDecoration(
-                                      color: _isActive ? Colors.green.shade400 : Colors.red.shade400,
-                                      borderRadius: BorderRadius.circular(8),
-                                    ),
-                                    child: Icon(
-                                      _isActive
-                                          ? Icons.check_circle
-                                          : Icons.cancel,
-                                      color: Colors.white,
-                                      size: 20,
-                                    ),
-                                  ),
-                                  const SizedBox(width: 12),
-                                  Expanded(
-                                    child: Column(
-                                      crossAxisAlignment:
-                                          CrossAxisAlignment.start,
-                                      children: [
-                                        Text(
-                                          'Estado del Cliente',
-                                          style: TextStyle(
-                                            color: Colors.grey.shade700,
-                                            fontWeight: FontWeight.w500,
-                                          ),
-                                        ),
-                                        const SizedBox(height: 4),
-                                        Text(
-                                          _isActive ? 'Activo' : 'Inactivo',
-                                          style: TextStyle(
-                                            fontWeight: FontWeight.bold,
-                                            color: _isActive
-                                                ? Colors.green.shade700
-                                                : Colors.red.shade700,
-                                          ),
-                                        ),
-                                      ],
-                                    ),
-                                  ),
-                                  Switch(
-                                    value: _isActive,
-                                    onChanged: (value) =>
-                                        setState(() => _isActive = value),
-                                    activeColor: Colors.green.shade600,
-                                    inactiveThumbColor: Colors.red.shade400,
-                                  ),
-                                ],
-                              ),
-                            ),
-                            const SizedBox(height: 16),
-                            // ✅ NUEVO: Campo "Puede tener crédito" solo en edición
-                            if (_isEditing) ...[
-                              Container(
-                                padding: const EdgeInsets.symmetric(
-                                  horizontal: 12,
-                                  vertical: 8,
-                                ),
-                                decoration: BoxDecoration(
-                                  color: Theme.of(context)
-                                      .colorScheme
-                                      .secondary
-                                      .withOpacity(0.1),
-                                  borderRadius: BorderRadius.circular(12),
-                                  border: Border.all(
-                                    color: Theme.of(context)
-                                        .colorScheme
-                                        .secondary
-                                        .withOpacity(0.3),
-                                  ),
-                                ),
-                                child: Row(
-                                  mainAxisAlignment:
-                                      MainAxisAlignment.spaceBetween,
-                                  children: [
-                                    Expanded(
-                                      child: Column(
-                                        crossAxisAlignment:
-                                            CrossAxisAlignment.start,
-                                        children: [
-                                          Text(
-                                            'Puede tener crédito',
-                                            style: TextStyle(
-                                              fontWeight: FontWeight.w600,
-                                              color: Theme.of(context)
-                                                  .colorScheme
-                                                  .onSurface,
-                                              fontSize: 14,
-                                            ),
-                                          ),
-                                          const SizedBox(height: 4),
-                                          Text(
-                                            'Permitir que este cliente use crédito en compras',
-                                            style: TextStyle(
-                                              color: Theme.of(context)
-                                                  .colorScheme
-                                                  .onSurface
-                                                  .withOpacity(0.6),
-                                              fontSize: 12,
-                                            ),
-                                          ),
-                                        ],
-                                      ),
-                                    ),
-                                    Switch(
-                                      value: _puedeTenerCredito,
-                                      onChanged: (value) {
-                                        setState(() {
-                                          _puedeTenerCredito = value;
-                                          // Si se desactiva, limpiar límite de crédito
-                                          if (!value) {
-                                            _limiteCredito = 0.0;
-                                          }
-                                        });
-                                      },
-                                      activeColor:
-                                          Colors.green.shade600,
-                                      inactiveThumbColor:
-                                          Colors.red.shade400,
-                                    ),
-                                  ],
-                                ),
-                              ),
-                              const SizedBox(height: 16),
-                            ],
-                            if (_puedeTenerCredito) ...[
-                              const SizedBox(height: 16),
-                              TextFormField(
-                                initialValue: _limiteCredito > 0
-                                    ? _limiteCredito.toString()
-                                    : '',
-                                decoration: _buildInputDecoration(
-                                  labelText: 'Límite de Crédito (BOB)',
-                                  hintText: '0.00',
-                                  prefixIcon: Icons.attach_money,
-                                ),
-                                keyboardType:
-                                    const TextInputType.numberWithOptions(
-                                      decimal: true,
-                                    ),
-                                inputFormatters: [
-                                  FilteringTextInputFormatter.allow(
-                                    RegExp(r'^\d+\.?\d{0,2}'),
-                                  ),
-                                ],
-                                onChanged: (value) {
-                                  setState(() {
-                                    _limiteCredito =
-                                        double.tryParse(value) ?? 0.0;
-                                  });
-                                },
-                              ),
-                            ],
-                          ],
-                        ),
-                      ],
-
-                      const SizedBox(height: 32),
-                    ],
-                  ),
-                ),
-              )
-            : Center(
-                child: Column(
-                  mainAxisAlignment: MainAxisAlignment.center,
-                  children: [
-                    const CircularProgressIndicator(),
-                    const SizedBox(height: 16),
-                    Text('Cargando datos del formulario...'),
-                    if (_isLoadingLocalidades)
-                      Padding(
-                        padding: EdgeInsets.only(top: 8),
-                        child: Text(
-                          'Cargando localidades...',
-                          style: TextStyle(color: Colors.grey),
-                        ),
-                      ),
-                  ],
-                ),
-              ),
-      ),
-    );
-  }
-
-  InputDecoration _buildInputDecoration({
-    required String labelText,
-    String? hintText,
-    IconData? prefixIcon,
-    Widget? suffixIcon,
-  }) {
-    final colorScheme = Theme.of(context).colorScheme;
-    final accentColor = _isEditing
-        ? colorScheme.tertiary
-        : colorScheme.secondary;
-
-    return InputDecoration(
-      labelText: labelText,
-      hintText: hintText,
-      prefixIcon: prefixIcon != null
-          ? Icon(prefixIcon, color: accentColor)
-          : null,
-      suffixIcon: suffixIcon,
-      filled: true,
-      border: OutlineInputBorder(
-        borderRadius: BorderRadius.circular(12),
-        borderSide: BorderSide(color: colorScheme.outline.withOpacity(0.3)),
-      ),
-      enabledBorder: OutlineInputBorder(
-        borderRadius: BorderRadius.circular(12),
-        borderSide: BorderSide(color: colorScheme.outline.withOpacity(0.3)),
-      ),
-      focusedBorder: OutlineInputBorder(
-        borderRadius: BorderRadius.circular(12),
-        borderSide: BorderSide(color: accentColor, width: 2),
-      ),
-      errorBorder: OutlineInputBorder(
-        borderRadius: BorderRadius.circular(12),
-        borderSide: BorderSide(color: colorScheme.error.withOpacity(0.5)),
-      ),
-      focusedErrorBorder: OutlineInputBorder(
-        borderRadius: BorderRadius.circular(12),
-        borderSide: BorderSide(color: colorScheme.error, width: 2),
-      ),
-      contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 16),
-      labelStyle: TextStyle(color: accentColor, fontWeight: FontWeight.w500),
-    );
-  }
-
-  Widget _buildSection({
-    required String title,
-    required IconData icon,
-    required List<Widget> children,
-  }) {
-    final colorScheme = Theme.of(context).colorScheme;
-    final accentColor = _isEditing
-        ? colorScheme.tertiary
-        : colorScheme.secondary;
-
-    return Container(
-      margin: const EdgeInsets.only(bottom: 20),
-      decoration: BoxDecoration(
-        borderRadius: BorderRadius.circular(20),
-        color: colorScheme.surface,
-      ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Container(
-            padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
-            decoration: BoxDecoration(
-              borderRadius: const BorderRadius.only(
-                topLeft: Radius.circular(20),
-                topRight: Radius.circular(20),
-              ),
-            ),
-            child: Row(
-              children: [
-                Container(
-                  padding: const EdgeInsets.all(10),
-                  decoration: BoxDecoration(
-                    color: accentColor,
-                    borderRadius: BorderRadius.circular(12),
-                  ),
-                  child: Icon(icon, color: colorScheme.onPrimary, size: 24),
-                ),
-                const SizedBox(width: 16),
-                Expanded(
-                  child: Text(
-                    title,
-                    style: TextStyle(fontWeight: FontWeight.bold, fontSize: 18),
-                    overflow: TextOverflow.ellipsis,
-                  ),
-                ),
-              ],
-            ),
-          ),
-          Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: children,
-            ),
-          ),
-        ],
-      ),
-    );
-  }
-
-  Future<void> _saveClient() async {
-    debugPrint('Iniciando _saveClient - isEditing: $_isEditing');
-    if (!_formKey.currentState!.validate()) {
-      debugPrint('Validación del formulario fallida');
-      return;
-    }
-
-    setState(() {
-      _isSavingClient = true;
-    });
-
-    _showLoadingDialog('Guardando cliente...');
-
-    bool success = false;
-    String? errorMessage;
-    try {
-      if (_isEditing) {
-        success = await _clientProvider.updateClient(
-          widget.client!.id,
-          nombre: _nameController.text,
-          razonSocial: _businessNameController.text.isEmpty
-              ? null
-              : _businessNameController.text,
-          nit: _nitController.text.isEmpty ? null : _nitController.text,
-          email: _emailController.text.isEmpty ? null : _emailController.text,
-          telefono: _phoneController.text.isEmpty
-              ? null
-              : _phoneController.text,
-          activo: _isActive,
-          observaciones: _observationsController.text.isEmpty
-              ? null
-              : _observationsController.text,
-          fotoPerfil: _selectedProfilePhoto,
-          limiteCredito: _puedeTenerCredito ? _limiteCredito : 0.0,
-          puedeTenerCredito: _puedeTenerCredito,
-          latitud: _latitude,
-          longitud: _longitude,
-          localidadId: _selectedLocationId,
-          ventanasEntrega: _ventanasEntrega,
-          categoriasIds: _selectedCategoriasIds.isNotEmpty
-              ? _selectedCategoriasIds.toList()
-              : null,
-          // ✅ SEGURIDAD: En modo edición, NUNCA crear usuario (cambiar contraseña requiere admin)
-          crearUsuario: false,
-          // ✅ MEJORADO: Enviar dirección si hay dirección O coordenadas válidas
-          direcciones:
-              (_addressController.text.isNotEmpty ||
-                  (_latitude != null && _longitude != null))
-              ? [
-                  ClientAddress(
-                    id: null,
-                    direccion: _addressController.text.isNotEmpty
-                        ? _addressController.text
-                        : '',
-                    observaciones:
-                        _locationObservationsController.text.isNotEmpty
-                        ? _locationObservationsController.text
-                        : null,
-                    ciudad: null,
-                    departamento: null,
-                    codigoPostal: null,
-                    esPrincipal: true,
-                    activa: true,
-                    latitud: _latitude,
-                    longitud: _longitude,
-                  ),
-                ]
-              : null,
-        );
-        // Obtener mensaje de error si falló
-
-        if (!success) {
-          errorMessage = _clientProvider.errorMessage;
-        }
-      } else {
-        success = await _clientProvider.createClient(
-          nombre: _nameController.text,
-          razonSocial: _businessNameController.text.isEmpty
-              ? null
-              : _businessNameController.text,
-          nit: _nitController.text.isEmpty ? null : _nitController.text,
-          email: _emailController.text.isEmpty ? null : _emailController.text,
-          telefono: _phoneController.text.isEmpty
-              ? null
-              : _phoneController.text,
-          activo: _isActive,
-          observaciones: _observationsController.text.isEmpty
-              ? null
-              : _observationsController.text,
-          puedeTenerCredito: false,
-          limiteCredito: 0.0,
-          latitud: _latitude,
-          longitud: _longitude,
-          localidadId: _selectedLocationId,
-          //crear usuario solo si se seleccionó y no está editando
-          crearUsuario: _createUser,
-          // Si se va a crear usuario, usar el teléfono como password
-          password: _createUser && _phoneController.text.isNotEmpty
-              ? _phoneController.text
-              : null,
-          direcciones: _addressController.text.isNotEmpty
-              ? [
-                  ClientAddress(
-                    id: null,
-                    direccion: _addressController.text,
-                    observaciones:
-                        _locationObservationsController.text.isNotEmpty
-                        ? _locationObservationsController.text
-                        : null,
-                    ciudad: null, // Se puede agregar después si es necesario
-                    departamento:
-                        null, // Se puede agregar después si es necesario
-                    codigoPostal:
-                        null, // Se puede agregar después si es necesario
-                    esPrincipal: true,
-                    activa: true,
-                    latitud: _latitude, // ✅ Coordenadas GPS en la dirección
-                    longitud: _longitude, // ✅ Coordenadas GPS en la dirección
-                  ),
-                ]
-              : [],
-          ventanasEntrega: _ventanasEntrega,
-          categoriasIds: _selectedCategoriasIds.isNotEmpty
-              ? _selectedCategoriasIds.toList()
-              : null,
-          fotoPerfil: _selectedProfilePhoto,
-        );
-        // Obtener mensaje de error si falló
-        if (!success) {
-          errorMessage = _clientProvider.errorMessage;
-        }
-      }
-    } catch (e) {
-      debugPrint('Error en _saveClient: $e');
-      success = false;
-      errorMessage = 'Error inesperado: ${e.toString()}';
-    } finally {
-      // Asegurarse de cerrar el diálogo y actualizar el estado
-      if (mounted) {
-        _hideLoadingDialog();
-        setState(() {
-          _isSavingClient = false;
-        });
-
-        if (success) {
-          // Mostrar mensaje de éxito
-          ScaffoldMessenger.of(context).showSnackBar(
-            SnackBar(
-              content: Text(
-                _isEditing
-                    ? 'Cliente actualizado exitosamente'
-                    : 'Cliente creado exitosamente',
-                style: const TextStyle(fontWeight: FontWeight.w500),
-              ),
-              backgroundColor: Theme.of(context).colorScheme.secondary,
-              duration: const Duration(seconds: 3),
-              behavior: SnackBarBehavior.floating,
-              shape: RoundedRectangleBorder(
-                borderRadius: BorderRadius.circular(8),
-              ),
-              margin: const EdgeInsets.all(16),
-            ),
-          );
-
-          // Navegar de regreso después de un breve retraso
-          Future.delayed(const Duration(milliseconds: 500), () {
-            if (mounted) {
-              // ✅ IMPORTANTE: Limpiar cache de imágenes para que se recargue la foto actualizada
-              imageCache.clearLiveImages();
-              imageCache.clear();
-
-              // ✅ Si estamos editando, recargar el cliente para asegurar que los datos estén frescos
-              if (_isEditing) {
-                debugPrint(
-                  '🔄 Recargando cliente desde API después de actualizar...',
-                );
-                _clientProvider.getClient(widget.client!.id).then((
-                  updatedClient,
-                ) {
-                  if (mounted && updatedClient != null) {
-                    setState(() {
-                      // Actualizar la URL de foto con la nueva
-                      if (updatedClient.fotoPerfil != null) {
-                        _updatedPhotoUrl = updatedClient.fotoPerfil;
-                        debugPrint(
-                          '✅ Foto de perfil actualizada: $_updatedPhotoUrl',
-                        );
-                      }
-                    });
-                  }
-                });
-              }
-
-              Navigator.of(
-                context,
-              ).pop(true); // Retornar true para indicar éxito
-            }
-          });
-        } else {
-          // Mostrar mensaje de error específico del backend o genérico
-          ScaffoldMessenger.of(context).showSnackBar(
-            SnackBar(
-              content: Text(
-                errorMessage ?? 'Error al guardar cliente',
-                style: const TextStyle(fontWeight: FontWeight.w500),
-              ),
-              backgroundColor: Theme.of(context).colorScheme.error,
-              duration: const Duration(seconds: 5),
-              action: SnackBarAction(
-                label: 'Reintentar',
-                onPressed: _saveClient,
-              ),
-              behavior: SnackBarBehavior.floating,
-              shape: RoundedRectangleBorder(
-                borderRadius: BorderRadius.circular(8),
-              ),
-              margin: const EdgeInsets.all(16),
-            ),
-          );
-        }
-      }
-    }
-  }
-
-  void _showLoadingDialog(String message) {
-    if (mounted) {
-      showDialog(
-        context: context,
-        barrierDismissible: false,
-        builder: (BuildContext context) {
-          return AlertDialog(
-            content: Row(
-              children: [
-                const CircularProgressIndicator(),
-                const SizedBox(width: 16),
-                Expanded(child: Text(message)),
-              ],
-            ),
-          );
-        },
-      );
-    }
-  }
-
-  void _hideLoadingDialog() {
-    if (mounted) {
-      try {
-        Navigator.of(context, rootNavigator: true).pop();
-      } catch (e) {
-        debugPrint('Error al cerrar diálogo: $e');
-      }
-    }
-  }
-
-  // Dialog para agregar/editar ventanas de entrega
-  Future<void> _showVentanaDialog({
-    VentanaEntregaCliente? initial,
-    int? index,
-  }) async {
-    int day = initial?.diaSemana ?? 1;
-    TimeOfDay start =
-        _parseTime(initial?.horaInicio) ?? const TimeOfDay(hour: 8, minute: 0);
-    TimeOfDay end =
-        _parseTime(initial?.horaFin) ?? const TimeOfDay(hour: 12, minute: 0);
-    bool active = initial?.activo ?? true;
-
-    await showDialog(
-      context: context,
-      builder: (ctx) {
-        return StatefulBuilder(
-          builder: (context, setLocalState) {
-            return AlertDialog(
-              title: Text(
-                '${index == null ? 'Agregar' : 'Editar'} dia de visita',
-              ),
-              content: Column(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  DropdownButtonFormField<int>(
-                    initialValue: day,
-                    decoration: const InputDecoration(
-                      labelText: 'Día de la semana',
-                    ),
-                    items: [
-                      const DropdownMenuItem(value: 0, child: Text('Domingo')),
-                      const DropdownMenuItem(value: 1, child: Text('Lunes')),
-                      const DropdownMenuItem(value: 2, child: Text('Martes')),
-                      const DropdownMenuItem(
-                        value: 3,
-                        child: Text('Miércoles'),
-                      ),
-                      const DropdownMenuItem(value: 4, child: Text('Jueves')),
-                      const DropdownMenuItem(value: 5, child: Text('Viernes')),
-                      const DropdownMenuItem(value: 6, child: Text('Sábado')),
-                    ],
-                    onChanged: (val) => setLocalState(() => day = val ?? day),
-                  ),
-                  const SizedBox(height: 8),
-                  Row(
-                    children: [
-                      Expanded(
-                        child: OutlinedButton(
-                          onPressed: () async {
-                            final picked = await showCustomTimePicker(
-                              context: context,
-                              initialTime: start,
-                              helpText: 'Hora de inicio',
-                              cancelText: 'Cancelar',
-                              confirmText: 'Aceptar',
-                            );
-                            if (picked != null)
-                              setLocalState(() => start = picked);
-                          },
-                          child: Text('Inicio: ${_formatTimeOfDay(start)}'),
-                        ),
-                      ),
-                      const SizedBox(width: 8),
-                      Expanded(
-                        child: OutlinedButton(
-                          onPressed: () async {
-                            final picked = await showCustomTimePicker(
-                              context: context,
-                              initialTime: end,
-                              helpText: 'Hora de fin',
-                              cancelText: 'Cancelar',
-                              confirmText: 'Aceptar',
-                            );
-                            if (picked != null)
-                              setLocalState(() => end = picked);
-                          },
-                          child: Text('Fin: ${_formatTimeOfDay(end)}'),
-                        ),
-                      ),
-                    ],
-                  ),
-                  const SizedBox(height: 8),
-                  SwitchListTile(
-                    value: active,
-                    onChanged: (val) => setLocalState(() => active = val),
-                    title: const Text('Activo'),
-                  ),
-                ],
-              ),
-              actions: [
-                TextButton(
-                  onPressed: () => Navigator.of(context).pop(),
-                  child: const Text('Cancelar'),
-                ),
-                ElevatedButton(
-                  onPressed: () {
-                    // Validación simple hora inicio < fin
-                    final startMinutes = start.hour * 60 + start.minute;
-                    final endMinutes = end.hour * 60 + end.minute;
-                    if (endMinutes <= startMinutes) {
-                      ScaffoldMessenger.of(context).showSnackBar(
-                        const SnackBar(
-                          content: Text(
-                            'La hora de fin debe ser mayor que la de inicio',
-                          ),
-                        ),
-                      );
-                      return;
-                    }
-
-                    final nueva = VentanaEntregaCliente(
-                      diaSemana: day,
-                      horaInicio: _formatTimeOfDay(start),
-                      horaFin: _formatTimeOfDay(end),
-                      activo: active,
-                    );
-                    setState(() {
-                      if (index == null) {
-                        _ventanasEntrega.add(nueva);
-                      } else {
-                        _ventanasEntrega[index] = nueva;
-                      }
-                    });
-                    Navigator.of(context).pop();
-                  },
-                  child: const Text('Guardar'),
-                ),
-              ],
-            );
-          },
-        );
-      },
-    );
-  }
-
-  TimeOfDay? _parseTime(String? hhmm) {
-    if (hhmm == null || hhmm.isEmpty) return null;
-    final parts = hhmm.split(':');
-    if (parts.isEmpty) return null;
-
-    // Permitir "HH:MM" o "HH:MM:SS"
-    final h = int.tryParse(parts[0]);
-    final m = int.tryParse(parts.length > 1 ? parts[1] : '0');
-
-    if (h == null || m == null || h < 0 || h > 23 || m < 0 || m > 59) {
-      debugPrint('❌ Error parseando hora: $hhmm (h=$h, m=$m)');
-      return null;
-    }
-
-    return TimeOfDay(hour: h, minute: m);
-  }
-
-  String _formatTimeOfDay(TimeOfDay t) {
-    final h = t.hour.toString().padLeft(2, '0');
-    final m = t.minute.toString().padLeft(2, '0');
-    return '$h:$m';
+    _inicial = _huella;
+    // Los datos del cliente primero: las cargas comparten el error del provider
+    _cargar();
   }
 
   @override
   void dispose() {
-    _nameController.dispose();
-    _businessNameController.dispose();
-    _nitController.dispose();
-    _emailController.dispose();
-    _phoneController.dispose();
-    _addressController.dispose();
-    _observationsController.dispose();
+    for (final c in [
+      _nombre,
+      _razonSocial,
+      _nit,
+      _email,
+      _telefono,
+      _limite,
+      _direccion,
+      _referencias,
+    ]) {
+      c.dispose();
+    }
     super.dispose();
   }
+
+  Future<void> _cargar() async {
+    final clientes = context.read<ClientProvider>();
+    final original = widget.client;
+    if (original != null) {
+      final cliente = await clientes.getClient(original.id);
+      if (!mounted) return;
+      if (cliente == null) {
+        setState(
+          () => _errorCarga = clientes.errorMessage ?? 'Error de conexión',
+        );
+        return;
+      }
+      setState(() => _mostrar(cliente));
+    }
+    await _cargarLocalidades();
+    await clientes.loadCategoriasCliente();
+    if (!mounted) return;
+    setState(() {
+      _catalogo = clientes.categoriasCliente;
+      // Los que se crean desde la app quedan en la categoría APP
+      if (!_editando && _categorias.isEmpty) {
+        final app = _catalogo.where(
+          (c) =>
+              c.clave?.toUpperCase() == 'APP' ||
+              c.nombre?.toUpperCase() == 'APP',
+        );
+        if (app.isNotEmpty) _categorias.add(app.first.id);
+      }
+    });
+  }
+
+  Future<void> _cargarLocalidades() async {
+    final clientes = context.read<ClientProvider>();
+    setState(() => _fallaronLocalidades = false);
+    final bien = await clientes.loadLocalidades();
+    if (!mounted) return;
+    setState(() {
+      _fallaronLocalidades = !bien;
+      if (bien) {
+        _localidades = clientes.localidades
+            .where((l) => l.nombre.trim().isNotEmpty)
+            .toList();
+      }
+    });
+  }
+
+  void _mostrar(Client cliente) {
+    _cliente = cliente;
+    _nombre.text = cliente.nombre;
+    _razonSocial.text = cliente.razonSocial ?? '';
+    _nit.text = cliente.nit ?? '';
+    _email.text = cliente.email ?? '';
+    _telefono.text = cliente.telefono ?? '';
+    _localidadId = cliente.localidadId;
+    _activo = cliente.activo;
+    _puedeTenerCredito = cliente.puedeTenerCredito;
+    final limite = cliente.limiteCredito ?? 0;
+    _limite.text = limite <= 0
+        ? ''
+        : limite.toStringAsFixed(limite == limite.roundToDouble() ? 0 : 2);
+    _categorias
+      ..clear()
+      ..addAll([for (final c in cliente.categorias ?? const []) c.id]);
+    _ventanas = [...?cliente.ventanasEntrega];
+    _ordenarVentanas();
+    _direcciones = [...?cliente.direcciones];
+    _inicial = _huella;
+  }
+
+  void _ordenarVentanas() => _ventanas.sort((a, b) {
+    final dia = a.diaSemana.compareTo(b.diaSemana);
+    return dia != 0 ? dia : a.horaInicio.compareTo(b.horaInicio);
+  });
+
+  Future<void> _salir() async {
+    if (_guardando) return;
+    if (_huella != _inicial) {
+      final descartar = await confirmarEliminacion(
+        context,
+        titulo: '¿Salir sin guardar?',
+        texto: 'Se perderán los cambios que hiciste.',
+        accion: 'Salir',
+      );
+      if (!descartar || !mounted) return;
+    }
+    Navigator.pop(context, _cambiaronDirecciones);
+  }
+
+  /// Cambia el día [indice] o, sin él, agrega uno o varios.
+  Future<void> _editarDia([int? indice]) async {
+    FocusScope.of(context).unfocus();
+    final elegidas = await DiaVisitaHoja.abrir(
+      context,
+      indice == null ? null : _ventanas[indice],
+    );
+    if (elegidas == null || !mounted) return;
+    setState(() {
+      if (indice != null) _ventanas.removeAt(indice);
+      for (final nueva in elegidas) {
+        final repetida = _ventanas.any(
+          (v) =>
+              v.diaSemana == nueva.diaSemana &&
+              horarioDe(v) == horarioDe(nueva),
+        );
+        if (!repetida) _ventanas.add(nueva);
+      }
+      _ordenarVentanas();
+    });
+  }
+
+  Future<void> _abrirDireccion([ClientAddress? direccion]) async {
+    final clientes = context.read<ClientProvider>();
+    final id = widget.client!.id;
+    final guardada = await Navigator.push(
+      context,
+      MaterialPageRoute(
+        builder: (_) =>
+            DireccionFormScreenForClient(clientId: id, direccion: direccion),
+      ),
+    );
+    if (guardada != true || !mounted) return;
+    _cambiaronDirecciones = true;
+    final direcciones = await clientes.getClientAddresses(id);
+    if (!mounted || direcciones == null) return;
+    setState(() => _direcciones = direcciones);
+  }
+
+  /// Usuario y contraseña con que entra el cliente. Se guarda en el momento,
+  /// sin esperar a "Guardar cambios", y no toca lo que se esté editando.
+  Future<void> _actualizarUsuario() async {
+    final cliente = _cliente;
+    if (cliente == null) return;
+    FocusScope.of(context).unfocus();
+    final clientes = context.read<ClientProvider>();
+    final avisos = ScaffoldMessenger.of(context);
+    final actualizado = await ChangePasswordModal.show(context, cliente);
+    if (!actualizado || !mounted) return;
+    _cambiaronDirecciones = true;
+    avisos.showSnackBar(const SnackBar(content: Text('Usuario actualizado')));
+    // Solo para mostrar el usuario nuevo: el formulario queda como está
+    final recargado = await clientes.getClient(cliente.id);
+    if (!mounted || recargado == null) return;
+    setState(() => _cliente = recargado);
+  }
+
+  void _alMarcarPunto(double? latitud, double? longitud, String? calle) {
+    setState(() {
+      _latitud = latitud;
+      _longitud = longitud;
+    });
+    // La calle que da el mapa no reemplaza a la que escribió alguien
+    if (calle != null &&
+        calle.isNotEmpty &&
+        calle != 'Dirección no disponible' &&
+        (_direccion.text.isEmpty || _direccion.text == _direccionDelMapa)) {
+      _direccionDelMapa = calle;
+      _direccion.text = calle;
+    }
+  }
+
+  Future<void> _guardar() async {
+    FocusScope.of(context).unfocus();
+    if (!_formKey.currentState!.validate()) {
+      setState(() => _error = 'Revisa los datos marcados en rojo.');
+      return;
+    }
+    final conPunto = _latitud != null && _longitud != null;
+    if (!_editando &&
+        !conPunto &&
+        (_direccion.text.trim().isNotEmpty ||
+            _referencias.text.trim().isNotEmpty)) {
+      setState(() => _error = 'Falta marcar la dirección en el mapa.');
+      return;
+    }
+    setState(() {
+      _guardando = true;
+      _error = null;
+    });
+
+    final clientes = context.read<ClientProvider>();
+    final bien = _editando
+        ? await _actualizar(clientes)
+        : await _crear(clientes, conPunto: conPunto);
+    if (!mounted) return;
+
+    if (!bien) {
+      setState(() {
+        _guardando = false;
+        _error = clientes.errorMessage ?? 'Inténtalo de nuevo.';
+      });
+      return;
+    }
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(
+        content: Text(_editando ? 'Cliente actualizado' : 'Cliente creado'),
+      ),
+    );
+    Navigator.pop(context, true);
+  }
+
+  /// Los datos vacíos también se mandan: si no, no se podrían borrar. Las
+  /// direcciones no, porque el servidor borra las que no se le mandan.
+  Future<bool> _actualizar(ClientProvider clientes) => clientes.updateClient(
+    widget.client!.id,
+    nombre: _nombre.text.trim(),
+    razonSocial: _razonSocial.text.trim(),
+    nit: _nit.text.trim(),
+    email: _email.text.trim(),
+    telefono: _telefono.text.trim(),
+    localidadId: _localidadId,
+    activo: _activo,
+    puedeTenerCredito: _cambiaCredito ? _puedeTenerCredito : null,
+    limiteCredito: !_cambiaCredito
+        ? null
+        : _puedeTenerCredito
+        ? _limiteIngresado
+        : 0,
+    ventanasEntrega: _ventanas,
+    categoriasIds: _categorias.toList(),
+    fotoPerfil: _foto,
+  );
+
+  Future<bool> _crear(ClientProvider clientes, {required bool conPunto}) {
+    String? texto(TextEditingController c) =>
+        c.text.trim().isEmpty ? null : c.text.trim();
+    final telefono = texto(_telefono);
+
+    return clientes.createClient(
+      nombre: _nombre.text.trim(),
+      razonSocial: texto(_razonSocial),
+      nit: texto(_nit),
+      email: texto(_email),
+      telefono: telefono,
+      localidadId: _localidadId,
+      latitud: _latitud,
+      longitud: _longitud,
+      crearUsuario: _crearUsuario,
+      password: _crearUsuario ? telefono : null,
+      direcciones: [
+        if (conPunto)
+          ClientAddress(
+            direccion: texto(_direccion),
+            observaciones: texto(_referencias),
+            esPrincipal: true,
+            latitud: _latitud,
+            longitud: _longitud,
+          ),
+      ],
+      ventanasEntrega: _ventanas,
+      categoriasIds: _categorias.isEmpty ? null : _categorias.toList(),
+      fotoPerfil: _foto,
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final errorCarga = _errorCarga;
+    final listo = !_editando || _cliente != null;
+    final error = _error;
+
+    return PopScope(
+      canPop: false,
+      onPopInvokedWithResult: (salio, _) {
+        if (!salio) _salir();
+      },
+      child: Scaffold(
+        appBar: CustomGradientAppBar(
+          title: _editando ? 'Editar cliente' : 'Nuevo cliente',
+        ),
+        body: listo
+            ? _buildFormulario()
+            : errorCarga != null
+            ? CatalogoMensaje(
+                icono: Icons.cloud_off_outlined,
+                titulo: 'No se pudieron cargar los datos',
+                detalle: errorCarga,
+                accion: 'Reintentar',
+                onAccion: () {
+                  setState(() => _errorCarga = null);
+                  _cargar();
+                },
+              )
+            : Center(
+                child: CircularProgressIndicator(
+                  color: HomeEstilo.acento(context),
+                ),
+              ),
+        bottomNavigationBar: !listo
+            ? null
+            : Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  if (error != null)
+                    Padding(
+                      padding: const EdgeInsets.all(16),
+                      child: PedidoAviso(
+                        icono: Icons.error_outline,
+                        titulo: 'No se pudo guardar',
+                        texto: error,
+                        color: PedidoAviso.rojo(context),
+                      ),
+                    ),
+                  BarraAccion(
+                    texto: _editando ? 'Guardar cambios' : 'Crear cliente',
+                    ocupado: _guardando,
+                    onTap: _guardar,
+                  ),
+                ],
+              ),
+      ),
+    );
+  }
+
+  Widget _buildFormulario() {
+    return Form(
+      key: _formKey,
+      child: AbsorbPointer(
+        absorbing: _guardando,
+        child: SingleChildScrollView(
+          child: Column(
+            children: [
+              ClienteFotoSelector(
+                cliente: _cliente,
+                nueva: _foto,
+                onCambio: (foto) => setState(() => _foto = foto),
+              ),
+              Padding(
+                padding: const EdgeInsets.all(16),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    ..._buildDatos(),
+                    ..._buildContacto(),
+                    ...(_editando
+                        ? _buildDirecciones()
+                        : _buildDireccionNueva()),
+                    ..._buildDias(),
+                    if (_editando) ...[
+                      if (_catalogo.isNotEmpty) ..._buildCategorias(),
+                      ..._buildConfiguracion(),
+                    ],
+                  ],
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
+  List<Widget> _buildDatos() => [
+    const ResumenTitulo('Datos', arriba: 0),
+    _campo(
+      _nombre,
+      'Nombre',
+      mayusculas: TextCapitalization.words,
+      validar: (texto) => texto.isEmpty ? 'Escribe el nombre' : null,
+    ),
+    const SizedBox(height: 14),
+    _campo(
+      _razonSocial,
+      'Razón social (opcional)',
+      mayusculas: TextCapitalization.words,
+    ),
+    const SizedBox(height: 14),
+    _campo(
+      _nit,
+      'NIT o CI (opcional)',
+      teclado: TextInputType.number,
+      soloNumeros: true,
+      largo: 50,
+    ),
+  ];
+
+  List<Widget> _buildContacto() => [
+    const ResumenTitulo('Contacto'),
+    _campo(
+      _telefono,
+      !_editando && _crearUsuario ? 'Teléfono' : 'Teléfono (opcional)',
+      teclado: TextInputType.phone,
+      soloNumeros: true,
+      largo: 20,
+      // El servidor usa el teléfono como contraseña, y pide 8
+      validar: (texto) => !_editando && _crearUsuario && texto.length < 8
+          ? 'Para crear su usuario debe tener al menos 8 números'
+          : null,
+    ),
+    const SizedBox(height: 14),
+    _campo(
+      _email,
+      'Correo (opcional)',
+      teclado: TextInputType.emailAddress,
+      validar: (texto) =>
+          texto.isEmpty || RegExp(r'^\S+@\S+\.\S+$').hasMatch(texto)
+          ? null
+          : 'El correo no es válido',
+    ),
+    const SizedBox(height: 14),
+    _buildLocalidad(),
+    if (_editando) ..._buildAcceso(),
+    if (!_editando) ...[
+      const SizedBox(height: 14),
+      _Opciones([
+        _Interruptor(
+          titulo: 'Crear usuario para la app',
+          detalle: 'Entra con su teléfono como usuario y contraseña',
+          valor: _crearUsuario,
+          onCambio: (valor) => setState(() => _crearUsuario = valor),
+        ),
+      ]),
+    ],
+  ];
+
+  /// Solo si ya tiene usuario: sin él, el servidor no tiene qué cambiar.
+  List<Widget> _buildAcceso() {
+    final cliente = _cliente;
+    if (cliente == null || (cliente.userId == null && cliente.user == null)) {
+      return const [];
+    }
+    final usuario = cliente.user?.usernick;
+    return [
+      const SizedBox(height: 14),
+      _Opciones([
+        _Fila(
+          icono: Icons.lock_outline,
+          onTap: _actualizarUsuario,
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              const Text(
+                'Usuario y contraseña',
+                style: TextStyle(fontSize: 15, fontWeight: FontWeight.w600),
+              ),
+              Text(
+                usuario == null || usuario.isEmpty
+                    ? 'Con los que entra a la app'
+                    : 'Entra a la app como $usuario',
+                style: TextStyle(
+                  fontSize: 13,
+                  color: HomeEstilo.textoSuave(context),
+                ),
+              ),
+            ],
+          ),
+        ),
+      ]),
+    ];
+  }
+
+  Widget _buildLocalidad() {
+    final localidades = _localidades;
+    if (localidades == null) {
+      return _fallaronLocalidades
+          ? HomeAviso(
+              icono: Icons.cloud_off_outlined,
+              mensaje: 'No se cargaron las localidades',
+              accion: 'Reintentar',
+              onAccion: _cargarLocalidades,
+            )
+          : const LinearProgressIndicator();
+    }
+    return SelectSearch<Localidad>(
+      label: 'Localidad',
+      hintText: 'Buscar localidad…',
+      items: localidades,
+      value: localidades.where((l) => l.id == _localidadId).firstOrNull,
+      displayString: (l) => l.nombre,
+      onChanged: (l) => setState(() => _localidadId = l?.id),
+    );
+  }
+
+  List<Widget> _buildDireccionNueva() => [
+    const ResumenTitulo('Dirección de entrega'),
+    LocationSelector(
+      initialLatitude: _latitud,
+      initialLongitude: _longitud,
+      onLocationSelected: _alMarcarPunto,
+    ),
+    const SizedBox(height: 14),
+    _campo(
+      _direccion,
+      'Dirección (opcional)',
+      ejemplo: 'Calle, número y barrio',
+      lineas: 2,
+      mayusculas: TextCapitalization.sentences,
+    ),
+    const SizedBox(height: 14),
+    _campo(
+      _referencias,
+      'Referencias (opcional)',
+      ejemplo: 'Casa azul, portón negro, junto al mercado',
+      lineas: 2,
+      mayusculas: TextCapitalization.sentences,
+    ),
+  ];
+
+  List<Widget> _buildDirecciones() {
+    final direcciones = [
+      ..._direcciones.where((d) => d.esPrincipal),
+      ..._direcciones.where((d) => !d.esPrincipal),
+    ];
+    return [
+      const ResumenTitulo('Direcciones'),
+      if (direcciones.isNotEmpty) ...[
+        _Opciones([
+          for (final d in direcciones)
+            _Fila(
+              icono: d.esPrincipal
+                  ? Icons.home_outlined
+                  : Icons.location_on_outlined,
+              onTap: () => _abrirDireccion(d),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  if (d.esPrincipal && direcciones.length > 1) ...[
+                    const EstadoEtiqueta('Principal', '#16A34A'),
+                    const SizedBox(height: 4),
+                  ],
+                  DireccionTexto(d),
+                  if (!d.tienePunto)
+                    Text(
+                      'Falta marcarla en el mapa',
+                      style: TextStyle(
+                        fontSize: 13,
+                        fontWeight: FontWeight.w600,
+                        color: PedidoAviso.rojo(context),
+                      ),
+                    ),
+                ],
+              ),
+            ),
+        ]),
+        const SizedBox(height: 10),
+      ],
+      BotonSuave(
+        Icons.add_location_alt_outlined,
+        'Agregar dirección',
+        onTap: _abrirDireccion,
+      ),
+    ];
+  }
+
+  List<Widget> _buildDias() => [
+    const ResumenTitulo('Días de visita'),
+    if (_ventanas.isNotEmpty) ...[
+      _Opciones([
+        for (final (i, v) in _ventanas.indexed)
+          _Fila(
+            icono: Icons.event_outlined,
+            onTap: () => _editarDia(i),
+            accion: IconButton(
+              onPressed: () => setState(() => _ventanas.removeAt(i)),
+              tooltip: 'Quitar',
+              icon: Icon(
+                Icons.delete_outline,
+                size: 22,
+                color: PedidoAviso.rojo(context),
+              ),
+            ),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  nombreDia(v.diaSemana),
+                  style: const TextStyle(
+                    fontSize: 15,
+                    fontWeight: FontWeight.w600,
+                  ),
+                ),
+                Text(
+                  '${horarioDe(v)}${v.activo ? '' : ' · Inactivo'}',
+                  style: TextStyle(
+                    fontSize: 13,
+                    color: HomeEstilo.textoSuave(context),
+                  ),
+                ),
+              ],
+            ),
+          ),
+      ]),
+      const SizedBox(height: 10),
+    ],
+    BotonSuave(Icons.add, 'Agregar días', onTap: _editarDia),
+  ];
+
+  List<Widget> _buildCategorias() => [
+    const ResumenTitulo('Categorías'),
+    Wrap(
+      runSpacing: 8,
+      children: [
+        for (final c in _catalogo)
+          FiltroChip(
+            nombre: c.nombre ?? c.clave ?? 'Categoría ${c.id}',
+            activo: _categorias.contains(c.id),
+            onTap: () => setState(
+              () => _categorias.contains(c.id)
+                  ? _categorias.remove(c.id)
+                  : _categorias.add(c.id),
+            ),
+          ),
+      ],
+    ),
+  ];
+
+  List<Widget> _buildConfiguracion() => [
+    const ResumenTitulo('Configuración'),
+    _Opciones([
+      _Interruptor(
+        titulo: 'Estado del cliente',
+        detalle: _activo ? 'Activo' : 'Inactivo',
+        valor: _activo,
+        onCambio: (valor) => setState(() => _activo = valor),
+      ),
+      _Interruptor(
+        titulo: 'Puede tener crédito',
+        detalle: _cambiaCredito
+            ? 'Permite que compre a crédito'
+            : 'No tienes permiso para cambiarlo',
+        valor: _puedeTenerCredito,
+        onCambio: _cambiaCredito
+            ? (valor) => setState(() => _puedeTenerCredito = valor)
+            : null,
+      ),
+    ]),
+    if (_puedeTenerCredito) ...[
+      const SizedBox(height: 14),
+      TextFormField(
+        controller: _limite,
+        enabled: _cambiaCredito,
+        keyboardType: const TextInputType.numberWithOptions(decimal: true),
+        inputFormatters: [
+          FilteringTextInputFormatter.allow(RegExp(r'^\d+\.?\d{0,2}')),
+        ],
+        decoration: const InputDecoration(
+          labelText: 'Límite de crédito',
+          prefixText: 'Bs ',
+        ),
+      ),
+      ValueListenableBuilder(
+        valueListenable: _limite,
+        builder: (context, _, _) => _limiteIngresado > 0
+            ? const SizedBox.shrink()
+            : const Padding(
+                padding: EdgeInsets.only(top: 10),
+                child: PedidoAviso(
+                  icono: Icons.warning_amber_rounded,
+                  titulo: 'Sin límite',
+                  texto:
+                      'El cliente puede comprar a crédito por cualquier '
+                      'monto.',
+                ),
+              ),
+      ),
+    ],
+  ];
+
+  Widget _campo(
+    TextEditingController controller,
+    String nombre, {
+    String? ejemplo,
+    TextInputType? teclado,
+    TextCapitalization mayusculas = TextCapitalization.none,
+    bool soloNumeros = false,
+    int largo = 255,
+    int lineas = 1,
+    String? Function(String texto)? validar,
+  }) => TextFormField(
+    controller: controller,
+    keyboardType: teclado,
+    textCapitalization: mayusculas,
+    textInputAction: lineas == 1 ? TextInputAction.next : null,
+    inputFormatters: [if (soloNumeros) FilteringTextInputFormatter.digitsOnly],
+    maxLength: largo,
+    minLines: lineas == 1 ? null : lineas,
+    maxLines: lineas == 1 ? 1 : lineas + 2,
+    decoration: InputDecoration(
+      labelText: nombre,
+      hintText: ejemplo,
+      errorMaxLines: 2,
+      alignLabelWithHint: true,
+      counterText: '',
+    ),
+    validator: (texto) => validar?.call((texto ?? '').trim()),
+  );
+}
+
+/// Tarjeta con filas separadas por una línea.
+class _Opciones extends StatelessWidget {
+  final List<Widget> filas;
+
+  const _Opciones(this.filas);
+
+  @override
+  Widget build(BuildContext context) => Material(
+    color: Theme.of(context).cardColor,
+    shape: RoundedRectangleBorder(
+      borderRadius: BorderRadius.circular(HomeEstilo.radio),
+      side: BorderSide(color: HomeEstilo.borde(context)),
+    ),
+    clipBehavior: Clip.antiAlias,
+    child: Column(
+      children: [
+        for (final (i, fila) in filas.indexed) ...[
+          if (i > 0) Divider(height: 1, color: HomeEstilo.borde(context)),
+          fila,
+        ],
+      ],
+    ),
+  );
+}
+
+class _Fila extends StatelessWidget {
+  final IconData icono;
+  final Widget child;
+  final VoidCallback onTap;
+
+  /// Por defecto, la flecha de que se puede abrir.
+  final Widget? accion;
+
+  const _Fila({
+    required this.icono,
+    required this.child,
+    required this.onTap,
+    this.accion,
+  });
+
+  @override
+  Widget build(BuildContext context) => InkWell(
+    onTap: onTap,
+    child: Padding(
+      padding: EdgeInsets.fromLTRB(14, 12, accion == null ? 12 : 4, 12),
+      child: Row(
+        children: [
+          Icon(icono, color: HomeEstilo.acento(context)),
+          const SizedBox(width: 12),
+          Expanded(child: child),
+          const SizedBox(width: 8),
+          accion ??
+              Icon(Icons.chevron_right, color: HomeEstilo.textoSuave(context)),
+        ],
+      ),
+    ),
+  );
+}
+
+class _Interruptor extends StatelessWidget {
+  final String titulo;
+  final String detalle;
+  final bool valor;
+
+  /// Sin esto se ve, pero no se puede cambiar.
+  final ValueChanged<bool>? onCambio;
+
+  const _Interruptor({
+    required this.titulo,
+    required this.detalle,
+    required this.valor,
+    required this.onCambio,
+  });
+
+  @override
+  Widget build(BuildContext context) => SwitchListTile(
+    value: valor,
+    onChanged: onCambio,
+    contentPadding: const EdgeInsets.symmetric(horizontal: 14),
+    activeTrackColor: AppColors.secondaryLight,
+    activeThumbColor: AppColors.primaryDark,
+    title: Text(
+      titulo,
+      style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w600),
+    ),
+    subtitle: Text(
+      detalle,
+      style: TextStyle(fontSize: 13, color: HomeEstilo.textoSuave(context)),
+    ),
+  );
 }

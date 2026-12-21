@@ -5,6 +5,64 @@ import 'chofer.dart';
 import 'vehiculo.dart';
 import 'estado_logistico.dart';
 
+/// Una página de entregas y cuántas hay en total.
+typedef PaginaEntregas = ({List<Entrega> entregas, int total, bool hayMas});
+
+/// Las ventas de una entrega, con sus productos y lo cobrado en cada visita.
+typedef VentasEntrega = ({List<Venta> ventas, CobrosEntrega cobros});
+
+/// Lo cobrado en una entrega, según la última visita a cada venta.
+typedef CobrosEntrega = ({
+  double efectivo,
+  double qr,
+  double pendiente,
+  double rechazado,
+});
+
+/// Qué entregas pedir.
+class FiltroEntregas {
+  /// Las que no se entregaron ni se cancelaron, en cualquier paso.
+  static const enCurso = 'EN_CURSO';
+
+  final int pagina;
+  final int porPagina;
+
+  /// Código del estado o [enCurso]; null = todas.
+  final String? estado;
+  final String busqueda;
+  final DateTime? desde;
+  final DateTime? hasta;
+  final int? localidadId;
+
+  /// Las que llevan alguna venta de este preventista.
+  final int? preventistaId;
+  final int? creadorId;
+
+  const FiltroEntregas({
+    this.pagina = 1,
+    this.porPagina = 10,
+    this.estado,
+    this.busqueda = '',
+    this.desde,
+    this.hasta,
+    this.localidadId,
+    this.preventistaId,
+    this.creadorId,
+  });
+
+  Map<String, dynamic> get parametros => {
+    'page': pagina,
+    'per_page': porPagina,
+    if (estado == enCurso) 'pendientes': 1 else 'estado': ?estado,
+    if (busqueda.isNotEmpty) 'search': busqueda,
+    'created_desde': ?desde?.toIso8601String().split('T').first,
+    'created_hasta': ?hasta?.toIso8601String().split('T').first,
+    'localidad_id': ?localidadId,
+    'preventista_id': ?preventistaId,
+    'creado_por_id': ?creadorId,
+  };
+}
+
 class Entrega {
   final int id;
   final int?
@@ -63,6 +121,7 @@ class Entrega {
 
   // ✅ NUEVO: Entregador (quien realiza la entrega)
   final String? entregador;
+  final int? entregadorId;
 
   // Historial de estados (viene en la respuesta principal)
   final List<EntregaEstadoHistorial> historialEstados;
@@ -75,6 +134,8 @@ class Entrega {
 
   // ✅ NUEVO: Localidades de los clientes en las ventas de esta entrega
   final Map<String, dynamic>? localidades;
+
+  final double? pesoKg;
 
   // Relaciones con objetos completos del backend
   final Chofer? chofer;
@@ -123,6 +184,7 @@ class Entrega {
     this.ventanaEntregaFin,
     // Entregador
     this.entregador,
+    this.entregadorId,
     // Historial de estados
     this.historialEstados = const [],
     // Ventas
@@ -131,10 +193,29 @@ class Entrega {
     this.productosGenerico = const [],
     // ✅ NUEVO: Localidades
     this.localidades,
+    this.pesoKg,
     // Relaciones
     this.chofer,
     this.vehiculo,
   });
+
+  /// Las que de verdad se llevan: sin las anuladas.
+  List<Venta> get ventasVigentes => [
+    for (final venta in ventas)
+      if (!venta.anulada && venta.estadoLogisticoCodigo != 'ANULADA') venta,
+  ];
+
+  /// Las que ya tienen resultado, se hayan entregado o no.
+  int get ventasAtendidas =>
+      ventasVigentes.where((venta) => venta.atendida).length;
+
+  bool get enCamino =>
+      const {'EN_TRANSITO', 'EN_CAMINO', 'LLEGO'}.contains(estado);
+
+  List<String> get nombresLocalidades => [
+    for (final localidad in localidades?['localidades'] as List? ?? const [])
+      if (localidad case {'nombre': final String nombre}) nombre,
+  ];
 
   factory Entrega.fromJson(Map<String, dynamic> json) {
     // Intentar obtener coordenadas del destino de diferentes fuentes
@@ -274,6 +355,12 @@ class Entrega {
     Map<String, dynamic>? localidadesMap;
     if (json['localidades'] is Map<String, dynamic>) {
       localidadesMap = json['localidades'] as Map<String, dynamic>;
+    } else if (json['localidades'] case final List lista) {
+      // La lista de entregas las manda sueltas
+      localidadesMap = {
+        'cantidad_localidades': lista.length,
+        'localidades': lista,
+      };
     }
 
     return Entrega(
@@ -335,6 +422,7 @@ class Entrega {
       ventanaEntregaFin: ventanaFin,
       // ✅ NUEVO: Entregador
       entregador: json['entregador'] as String?,
+      entregadorId: json['entregador_id'] as int?,
       // Historial de estados
       historialEstados: historial,
       // Ventas
@@ -343,6 +431,7 @@ class Entrega {
       productosGenerico: productosGenericoList,
       // ✅ NUEVO: Localidades
       localidades: localidadesMap,
+      pesoKg: double.tryParse('${json['peso_kg']}'),
       // Relaciones
       chofer: choferObj,
       vehiculo: vehiculoObj,

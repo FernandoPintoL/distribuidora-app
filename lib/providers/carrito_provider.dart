@@ -1473,6 +1473,12 @@ class CarritoProvider with ChangeNotifier {
   /// Ejecutar el cálculo real (sin debounce)
   /// Llamado después del debounce delay
   Future<bool> _ejecutarCalculoRangos() async {
+    // Carrito vacío: no hay qué calcular y el servidor respondería con error
+    if (_carrito.isEmpty) {
+      _detallesConRango.clear();
+      return false;
+    }
+
     try {
       _calculandoRangos = true;
       notifyListeners();

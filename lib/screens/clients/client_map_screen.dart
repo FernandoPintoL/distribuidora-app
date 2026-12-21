@@ -14,7 +14,7 @@ class ClientMapScreen extends StatefulWidget {
 }
 
 class _ClientMapScreenState extends State<ClientMapScreen> {
-  late GoogleMapController _mapController;
+  GoogleMapController? _mapController;
   final Set<Marker> _markers = {};
   late LatLngBounds _bounds;
   bool _mapsLoaded = false;
@@ -27,20 +27,20 @@ class _ClientMapScreenState extends State<ClientMapScreen> {
   }
 
   void _initializeMarkers() {
-    if (widget.client.direcciones == null ||
-        widget.client.direcciones!.isEmpty) {
-      return;
-    }
+    final primera = widget.client.direcciones
+        ?.where((d) => d.tienePunto)
+        .firstOrNull;
+    if (primera == null) return;
 
-    double minLat = widget.client.direcciones!.first.latitud ?? 0;
+    double minLat = primera.latitud!;
     double maxLat = minLat;
-    double minLng = widget.client.direcciones!.first.longitud ?? 0;
+    double minLng = primera.longitud!;
     double maxLng = minLng;
 
     for (int i = 0; i < widget.client.direcciones!.length; i++) {
       final direccion = widget.client.direcciones![i];
 
-      if (direccion.latitud == null || direccion.longitud == null) continue;
+      if (!direccion.tienePunto) continue;
 
       final lat = direccion.latitud!;
       final lng = direccion.longitud!;
@@ -86,7 +86,7 @@ class _ClientMapScreenState extends State<ClientMapScreen> {
     // Esperar un frame para que el mapa se dibuje
     Future.delayed(const Duration(milliseconds: 500), () {
       if (mounted && _mapsLoaded && _markers.isNotEmpty) {
-        _mapController.animateCamera(
+        controller.animateCamera(
           CameraUpdate.newLatLngBounds(_bounds, 100),
         );
       }
@@ -95,7 +95,7 @@ class _ClientMapScreenState extends State<ClientMapScreen> {
 
   @override
   void dispose() {
-    _mapController.dispose();
+    _mapController?.dispose();
     super.dispose();
   }
 
@@ -166,10 +166,7 @@ class _ClientMapScreenState extends State<ClientMapScreen> {
                 GoogleMap(
                   onMapCreated: _onMapCreated,
                   initialCameraPosition: CameraPosition(
-                    target: LatLng(
-                      widget.client.direcciones?.first.latitud ?? 0,
-                      widget.client.direcciones?.first.longitud ?? 0,
-                    ),
+                    target: _markers.first.position,
                     zoom: 15,
                   ),
                   markers: _markers,

@@ -2,8 +2,13 @@ import 'package:flutter/material.dart';
 import 'package:geolocator/geolocator.dart';
 import 'package:geocoding/geocoding.dart';
 import 'package:permission_handler/permission_handler.dart';
+import '../screens/cliente/widgets/home/home_estilo.dart';
+import '../screens/pedidos/widgets/entrega_piezas.dart';
+import '../screens/pedidos/widgets/pedido_piezas.dart';
+import '../screens/products/widgets/rangos_precio.dart';
 import '../services/location_service.dart';
 import 'map_location_selector.dart';
+import 'mapa_estatico.dart';
 
 class LocationSelector extends StatefulWidget {
   final double? initialLatitude;
@@ -30,6 +35,10 @@ class _LocationSelectorState extends State<LocationSelector> {
   bool _isLoading = false;
   String? _errorMessage;
   final _locationService = LocationService();
+
+  /// Sube cada vez que se marca el punto a mano: así una búsqueda de GPS que
+  /// termina después no pisa lo que se eligió en el mapa.
+  int _version = 0;
 
   @override
   void initState() {
@@ -61,6 +70,12 @@ class _LocationSelectorState extends State<LocationSelector> {
         _getAddressFromCoordinates(_latitude!, _longitude!);
       }
     }
+  }
+
+  /// Buscar la ubicación tarda: puede terminar con la pantalla ya cerrada.
+  @override
+  void setState(VoidCallback fn) {
+    if (mounted) super.setState(fn);
   }
 
   Future<bool> _checkLocationServiceEnabled() async {
@@ -140,6 +155,7 @@ class _LocationSelectorState extends State<LocationSelector> {
   }
 
   Future<void> _getCurrentLocation() async {
+    final version = ++_version;
     setState(() {
       _isLoading = true;
       _errorMessage = null;
@@ -162,9 +178,11 @@ class _LocationSelectorState extends State<LocationSelector> {
 
       // Intentar obtener ubicación con reintentos
       final position = await _locationService.getCurrentLocationWithRetry(
-        maxRetries: 3,
+        maxRetries: 2,
         retryDelay: const Duration(seconds: 1),
       );
+      // Mientras tanto se eligió en el mapa: eso manda
+      if (version != _version) return;
 
       if (position == null) {
         setState(() {
@@ -189,20 +207,16 @@ class _LocationSelectorState extends State<LocationSelector> {
       });
 
       await _getAddressFromCoordinates(_latitude!, _longitude!);
-
-      // Esperar un poco para asegurar que la dirección se haya obtenido
-      await Future.delayed(const Duration(milliseconds: 500));
-
+      if (!mounted || version != _version) return;
       widget.onLocationSelected(_latitude, _longitude, _address);
     } catch (e) {
       setState(() {
-        _errorMessage = 'Error al obtener ubicación: $e';
+        _errorMessage =
+            'No se pudo obtener tu ubicación. Puedes elegirla en el mapa.';
       });
       debugPrint('❌ Error en _getCurrentLocation: $e');
     } finally {
-      setState(() {
-        _isLoading = false;
-      });
+      if (version == _version) setState(() => _isLoading = false);
     }
   }
 
@@ -243,7 +257,10 @@ class _LocationSelectorState extends State<LocationSelector> {
           initialLatitude: _latitude,
           initialLongitude: _longitude,
           onLocationSelected: (lat, lng, address) {
+            _version++;
             setState(() {
+              _isLoading = false;
+              _errorMessage = null;
               _latitude = lat;
               _longitude = lng;
               _address = address;
@@ -255,116 +272,96 @@ class _LocationSelectorState extends State<LocationSelector> {
     );
   }
 
-  /// Obtener color basado en el estado de ubicación
-  Color _getStatusColor(ColorScheme colorScheme) {
-    if (_isLoading) {
-      return colorScheme
-          .tertiary; // Cargando: color terciario (naranja/warning)
-    } else if (_latitude != null && _longitude != null) {
-      return Colors.green; // Con coordenadas: verde (éxito)
-    } else {
-      return colorScheme.outline; // Sin coordenadas: gris (neutral)
-    }
-  }
-
-  /// Obtener ícono basado en el estado de ubicación
-  IconData _getStatusIcon() {
-    if (_isLoading) {
-      return Icons.sync; // Cargando
-    } else if (_latitude != null && _longitude != null) {
-      return Icons.check_circle; // Ubicación confirmada
-    } else {
-      return Icons.location_off; // Sin ubicación
-    }
-  }
-
   @override
   Widget build(BuildContext context) {
-    final colorScheme = Theme.of(context).colorScheme;
-    final statusColor = _getStatusColor(colorScheme);
+    final marcada = _latitude != null && _longitude != null;
+    final acento = HomeEstilo.acento(context);
 
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        Row(
-          children: [
-            Expanded(
-              child: ElevatedButton.icon(
-                onPressed: _isLoading ? null : _getCurrentLocation,
-                style: ElevatedButton.styleFrom(
-                  backgroundColor: statusColor,
-                  foregroundColor: statusColor,
-                  side: BorderSide(color: statusColor, width: 1.5),
+    return Container(
+      padding: const EdgeInsets.all(14),
+      decoration: HomeEstilo.tarjeta(context),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Row(
+            children: [
+              if (_isLoading)
+                SizedBox.square(
+                  dimension: 24,
+                  child: CircularProgressIndicator(
+                    strokeWidth: 2.5,
+                    color: acento,
+                  ),
+                )
+              else
+                Icon(
+                  marcada ? Icons.check_circle : Icons.location_off_outlined,
+                  color: marcada
+                      ? RangoEnCarrito.verde(context)
+                      : HomeEstilo.textoSuave(context),
                 ),
-                icon: _isLoading
-                    ? SizedBox(
-                        width: 20,
-                        height: 20,
-                        child: CircularProgressIndicator(
-                          strokeWidth: 2,
-                          valueColor: AlwaysStoppedAnimation<Color>(
-                            statusColor,
-                          ),
-                        ),
-                      )
-                    : Icon(_getStatusIcon(), color: Colors.white),
-                label: Text(
+              const SizedBox(width: 12),
+              Expanded(
+                child: Text(
                   _isLoading
-                      ? 'Obteniendo ubicación...'
-                      : (_latitude != null && _longitude != null
-                            ? 'Ubicación confirmada ✓'
-                            : 'Obtener ubicación actual'),
-                  style: TextStyle(
-                    fontWeight: FontWeight.bold,
-                    color: Colors.white,
+                      ? 'Buscando tu ubicación...'
+                      : marcada
+                      ? 'Ubicación marcada en el mapa'
+                      : 'Falta marcar la ubicación',
+                  style: const TextStyle(
+                    fontSize: 15,
+                    fontWeight: FontWeight.w600,
                   ),
                 ),
               ),
-            ),
-            const SizedBox(width: 8),
-            IconButton(
-              onPressed: _openMapSelector,
-              icon: Icon(Icons.map, color: statusColor),
-              tooltip: 'Seleccionar en mapa',
-              style: IconButton.styleFrom(
-                backgroundColor: statusColor.withOpacity(0.1),
-                foregroundColor: statusColor,
+            ],
+          ),
+          if (_address != null && _address != 'Dirección no disponible') ...[
+            const SizedBox(height: 6),
+            Text(
+              _address!,
+              maxLines: 2,
+              overflow: TextOverflow.ellipsis,
+              style: TextStyle(
+                fontSize: 13,
+                color: HomeEstilo.textoSuave(context),
               ),
             ),
           ],
-        ),
-        // Mostrar dirección o estado
-        if (_address != null)
-          Padding(
-            padding: const EdgeInsets.only(top: 8),
-            child: Row(
-              children: [
-                Icon(Icons.location_on, size: 16, color: statusColor),
-                const SizedBox(width: 6),
-                Expanded(
-                  child: Text(
-                    _address!,
-                    style: TextStyle(
-                      color: statusColor,
-                      fontSize: 12,
-                      fontWeight: FontWeight.w500,
-                    ),
-                    maxLines: 2,
-                    overflow: TextOverflow.ellipsis,
-                  ),
-                ),
-              ],
-            ),
-          ),
-        if (_errorMessage != null)
-          Padding(
-            padding: const EdgeInsets.only(top: 8),
-            child: Text(
+          if (_errorMessage != null) ...[
+            const SizedBox(height: 6),
+            Text(
               _errorMessage!,
-              style: TextStyle(color: Theme.of(context).colorScheme.error),
+              style: TextStyle(fontSize: 13, color: PedidoAviso.rojo(context)),
             ),
+          ],
+          // Con punto: la imagen fija lo muestra y, al tocarla, se corrige
+          if (marcada && !_isLoading) ...[
+            const SizedBox(height: 12),
+            MapaEstatico(
+              latitud: _latitude!,
+              longitud: _longitude!,
+              alto: 140,
+              accion: 'Cambiar en el mapa',
+              onTap: _openMapSelector,
+            ),
+          ],
+          const SizedBox(height: 12),
+          BotonSuave(
+            Icons.my_location,
+            'Usar mi ubicación actual',
+            onTap: _isLoading ? null : _getCurrentLocation,
           ),
-      ],
+          if (!marcada || _isLoading) ...[
+            const SizedBox(height: 8),
+            BotonSuave(
+              Icons.map_outlined,
+              'Elegir en el mapa',
+              onTap: _openMapSelector,
+            ),
+          ],
+        ],
+      ),
     );
   }
 }

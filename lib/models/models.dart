@@ -56,3 +56,4 @@ export 'pedido_venta.dart';
 export 'pedido_timeline_event.dart';
 export 'update_password_response.dart';
 export 'recurring_notification.dart';
+export 'reporte_ventas.dart';

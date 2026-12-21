@@ -12,14 +12,14 @@ import 'providers/providers.dart';
 import 'screens/screens.dart';
 import 'screens/carrito/carrito_abandonado_list_screen.dart';
 import 'screens/cliente/mis_direcciones_screen.dart';
-import 'screens/cliente/direccion_form_screen.dart';
 import 'widgets/realtime_notifications_listener.dart';
 import 'widgets/auth_wrapper.dart';
 import 'config/app_themes.dart';
 import 'config/app_urls.dart';
 import 'services/local_notification_service.dart';
-import 'services/background_notification_service.dart';
 import 'services/firebase_messaging_service.dart';
+import 'services/promocion_navegacion.dart';
+import 'providers/promociones_provider.dart';
 
 void main() async {
   WidgetsFlutterBinding.ensureInitialized();
@@ -125,13 +125,6 @@ void main() async {
     // Continuar aunque falle - Firebase seguirá funcionando
   }
 
-  // Inicializar background notification service
-  try {
-    await BackgroundNotificationService.initialize();
-    // debugPrint('✅ BackgroundNotificationService inicializado');
-  } catch (e) {
-    debugPrint('⚠️ Error inicializando BackgroundNotificationService: $e');
-  }
 
   // ✅ NUEVO: Inicializar Firebase Cloud Messaging
   try {
@@ -161,9 +154,6 @@ void main() async {
             create: (_) => CuentasPorCobrarProvider(),
           ), // ✅ NUEVO: Provider de cuentas por cobrar
           ChangeNotifierProvider(
-            create: (_) => CuentaPorCobrarDetalleProvider(),
-          ), // ✅ NUEVO: Provider de detalle de cuenta
-          ChangeNotifierProvider(
             create: (_) => StockNotificationProvider(),
           ), // ✅ NUEVO: Provider de notificaciones de stock
           ChangeNotifierProvider(create: (_) => TrackingProvider()),
@@ -176,11 +166,11 @@ void main() async {
           ChangeNotifierProvider(create: (_) => ClienteCreditoProvider()),
           ChangeNotifierProvider(create: (_) => CajaProvider()),
           ChangeNotifierProvider(create: (_) => GastoProvider()),
-          ChangeNotifierProvider(create: (_) => ProductosAgrupadsProvider()),
           ChangeNotifierProvider(
             create: (_) => ReporteProductoDanadoProvider(),
           ),
           ChangeNotifierProvider(create: (_) => BannerPublicitarioProvider()),
+          ChangeNotifierProvider(create: (_) => PromocionesProvider()),
           ChangeNotifierProvider(create: (_) => ReporteVentasProvider()),
           ChangeNotifierProvider(create: (_) => PrestamosProvider()),
           ChangeNotifierProvider(create: (_) => EstadoLogisticoProvider()),
@@ -215,6 +205,7 @@ class MyApp extends StatelessWidget {
             Locale('es', ''), // Spanish - Default
             Locale('en', ''), // English - Default
           ],
+          navigatorKey: appNavigatorKey,
           home: const AuthWrapper(),
           debugShowCheckedModeBanner: false,
           routes: {
@@ -233,7 +224,7 @@ class MyApp extends StatelessWidget {
                 const DireccionEntregaSeleccionScreen(),
             '/mis-pedidos': (context) => const PedidosHistorialScreen(),
             '/orden-del-dia': (context) => const OrdenDelDiaScreen(),
-            '/mis-ventas': (context) => const MisVentasScreen(),
+            '/mis-ventas': (context) => const VentasListScreen(),
             '/ventas-list': (context) =>
                 const VentasListScreen(), // ✅ NUEVO: Listado de ventas para preventistas/admins
             '/cuentas-por-cobrar-list': (context) =>
@@ -254,13 +245,6 @@ class MyApp extends StatelessWidget {
                 final client = settings.arguments as Client?;
                 return MaterialPageRoute(
                   builder: (context) => ClientFormScreen(client: client),
-                );
-
-              case '/direccion-form':
-                final direccion = settings.arguments as ClientAddress?;
-                return MaterialPageRoute(
-                  builder: (context) =>
-                      DireccionFormScreen(direccion: direccion),
                 );
 
               case '/fecha-hora-entrega':

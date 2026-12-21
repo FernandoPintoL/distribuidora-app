@@ -7,6 +7,10 @@ class ProductoAgrupado {
   final String nombreProducto;
   final String codigoProducto;
   final double cantidadTotal;
+
+  /// Lo que ya recibieron los clientes y lo que no quisieron.
+  final double cantidadEntregada;
+  final double cantidadNoEntregada;
   final double precioUnitario;
   final String subtotal;
   final String unidadMedida;
@@ -17,6 +21,8 @@ class ProductoAgrupado {
     required this.nombreProducto,
     required this.codigoProducto,
     required this.cantidadTotal,
+    this.cantidadEntregada = 0,
+    this.cantidadNoEntregada = 0,
     required this.precioUnitario,
     required this.subtotal,
     required this.unidadMedida,
@@ -30,6 +36,9 @@ class ProductoAgrupado {
       nombreProducto: json['producto_nombre'] as String? ?? 'Desconocido',
       codigoProducto: json['codigo_producto'] as String? ?? '',
       cantidadTotal: (json['cantidad_total'] as num?)?.toDouble() ?? 0.0,
+      cantidadEntregada: (json['cantidad_entregada'] as num?)?.toDouble() ?? 0,
+      cantidadNoEntregada:
+          (json['cantidad_no_entregada'] as num?)?.toDouble() ?? 0,
       precioUnitario: (json['precio_unitario'] as num?)?.toDouble() ?? 0.0,
       subtotal: json['subtotal']?.toString() ?? '0.00',
       unidadMedida: json['unidad_medida'] as String? ?? 'Unidad',

@@ -62,6 +62,9 @@ class ClientProvider with ChangeNotifier {
     String? search,
     bool? active,
     int? localidadId,
+    int? preventistaId,
+    int? creadorId,
+    bool incluirInactivos = false,
     bool append = false,
   }) async {
     // Prevenir llamadas simultáneas
@@ -83,6 +86,9 @@ class ClientProvider with ChangeNotifier {
         search: search,
         active: active,
         localidadId: localidadId,
+        preventistaId: preventistaId,
+        creadorId: creadorId,
+        incluirInactivos: incluirInactivos,
       );
 
       // debugPrint('🔄 loadClients ${response.data}');
@@ -120,6 +126,9 @@ class ClientProvider with ChangeNotifier {
       _safeNotifyListeners();
     }
   }
+
+  Future<PersonasParaFiltrar?> personasParaFiltrar() =>
+      _clientService.getPersonasFiltro();
 
   Future<bool> loadMoreClients({String? search, bool? active}) async {
     if (!_hasMorePages || _isLoading) return false;

@@ -1,6 +1,8 @@
 import 'package:flutter/material.dart';
 import 'package:google_maps_flutter/google_maps_flutter.dart';
+import 'package:http/http.dart' as http;
 import 'package:geocoding/geocoding.dart';
+import 'package:geolocator/geolocator.dart' show LocationAccuracy;
 import '../services/location_service.dart';
 
 // ✅ NUEVO 2026-03-12: Helper para convertir color hex a hue de BitmapDescriptor
@@ -104,7 +106,8 @@ class MapLocationSelector extends StatefulWidget {
 }
 
 class _MapLocationSelectorState extends State<MapLocationSelector> {
-  late GoogleMapController _mapController;
+  /// null hasta que el mapa termina de crearse.
+  GoogleMapController? _mapController;
   LatLng? _selectedLocation;
   String? _selectedAddress;
   final Set<Marker> _markers = {};
@@ -115,6 +118,9 @@ class _MapLocationSelectorState extends State<MapLocationSelector> {
   final _locationService = LocationService();
   // ✅ NUEVO 2026-02-17: Almacenar markerId para mostrar infoWindow automáticamente
   String? _markerIdToShowInfoWindow;
+
+  /// null mientras no se sabe o si la conexión anda bien.
+  _Conexion? _conexion;
 
   @override
   void initState() {
@@ -151,14 +157,55 @@ class _MapLocationSelectorState extends State<MapLocationSelector> {
 
   Future<void> _checkLocationPermission() async {
     final hasPermission = await _locationService.requestLocationPermission();
+    if (!mounted) return;
     setState(() {
       _hasLocationPermission = hasPermission;
     });
     debugPrint('📍 Permisos de ubicación en mapa: $_hasLocationPermission');
   }
 
+  /// Sin punto marcado, el mapa abre donde está el usuario y no en un lugar
+  /// fijo. Primero la última posición conocida (inmediata) y después la
+  /// actual, salvo que ya se haya tocado el mapa.
+  Future<void> _centrarEnUsuario() async {
+    void mover(double lat, double lng) {
+      if (!mounted || _selectedLocation != null) return;
+      _mapController?.animateCamera(
+        CameraUpdate.newLatLngZoom(LatLng(lat, lng), 17),
+      );
+    }
+
+    final ultima = await _locationService.getLastKnownLocation();
+    if (ultima != null) mover(ultima.latitude, ultima.longitude);
+    final actual = await _locationService.getCurrentLocation(
+      accuracy: LocationAccuracy.high,
+      timeout: const Duration(seconds: 8),
+    );
+    if (actual != null) mover(actual.latitude, actual.longitude);
+  }
+
+  /// Con mala señal las calles tardan y el mapa parece roto: se avisa.
+  /// Una respuesta vacía de Google (pocos bytes) mide si la red responde.
+  Future<void> _medirConexion() async {
+    final reloj = Stopwatch()..start();
+    var respondio = false;
+    try {
+      final respuesta = await http
+          .get(Uri.parse('https://www.google.com/generate_204'))
+          .timeout(const Duration(seconds: 5));
+      respondio = respuesta.statusCode < 400;
+    } catch (_) {}
+    if (!mounted) return;
+    if (!respondio) {
+      setState(() => _conexion = _Conexion.sinRed);
+    } else if (reloj.elapsedMilliseconds > 1500) {
+      setState(() => _conexion = _Conexion.lenta);
+    }
+  }
+
   void _onMapCreated(GoogleMapController controller) {
     _mapController = controller;
+    _medirConexion();
 
     // Verificar si el mapa se cargó correctamente
     Future.delayed(const Duration(seconds: 3), () {
@@ -203,7 +250,7 @@ class _MapLocationSelectorState extends State<MapLocationSelector> {
           // ✅ NUEVO 2026-02-17: Mostrar infoWindow automáticamente para todos los markers
           Future.delayed(const Duration(milliseconds: 1000), () {
             if (mounted && _markerIdToShowInfoWindow != null) {
-              _mapController.showMarkerInfoWindow(
+              _mapController?.showMarkerInfoWindow(
                 MarkerId(_markerIdToShowInfoWindow!),
               );
               debugPrint(
@@ -213,14 +260,11 @@ class _MapLocationSelectorState extends State<MapLocationSelector> {
           });
         } else if (_selectedLocation != null) {
           // Animar a ubicación seleccionada
-          _mapController.animateCamera(
+          _mapController?.animateCamera(
             CameraUpdate.newLatLngZoom(_selectedLocation!, 16),
           );
         } else {
-          // Comportamiento default: animar a Puerto Suárez, Bolivia si no hay ubicación
-          _mapController.animateCamera(
-            CameraUpdate.newLatLngZoom(const LatLng(-17.8039, -60.7647), 12),
-          );
+          _centrarEnUsuario();
         }
       }
     });
@@ -250,7 +294,7 @@ class _MapLocationSelectorState extends State<MapLocationSelector> {
     _getAddressFromCoordinates(position);
 
     // Animar la cámara hacia la ubicación seleccionada
-    _mapController.animateCamera(CameraUpdate.newLatLngZoom(position, 18));
+    _mapController?.animateCamera(CameraUpdate.newLatLngZoom(position, 18));
   }
 
   void _addMarker(LatLng position) {
@@ -494,7 +538,7 @@ class _MapLocationSelectorState extends State<MapLocationSelector> {
 
   /// ✅ NUEVO 2026-02-17: Animar cámara a los bounds de todos los markers
   void _animateCameraToBounds(LatLngBounds bounds) {
-    _mapController.animateCamera(
+    _mapController?.animateCamera(
       CameraUpdate.newLatLngBounds(bounds, 100), // 100 = padding
     );
   }
@@ -709,6 +753,18 @@ class _MapLocationSelectorState extends State<MapLocationSelector> {
                       ),
                     ),
                   ),
+                if (_conexion != null && !_isMapLoading && !_hasMapError)
+                  Positioned(
+                    left: 12,
+                    right: 12,
+                    // Debajo del aviso de permisos, si está
+                    top: _hasLocationPermission ? 12 : 76,
+                    child: _AvisoConexion(
+                      conexion: _conexion!,
+                      soloMirar: widget.additionalLocations != null,
+                      onCerrar: () => setState(() => _conexion = null),
+                    ),
+                  ),
                 if (!_hasLocationPermission && !_isMapLoading && !_hasMapError)
                   Positioned(
                     top: 16,
@@ -745,6 +801,28 @@ class _MapLocationSelectorState extends State<MapLocationSelector> {
               ],
             ),
           ),
+          if (_selectedLocation == null && widget.additionalLocations == null)
+            Container(
+              width: double.infinity,
+              padding: const EdgeInsets.all(16),
+              color: Theme.of(context).colorScheme.surface,
+              child: Row(
+                children: [
+                  Icon(
+                    Icons.touch_app_outlined,
+                    color: Theme.of(context).colorScheme.onSurfaceVariant,
+                  ),
+                  const SizedBox(width: 12),
+                  const Expanded(
+                    child: Text(
+                      'Toca el mapa en el lugar exacto de la dirección y '
+                      'después toca Confirmar',
+                      style: TextStyle(fontSize: 14),
+                    ),
+                  ),
+                ],
+              ),
+            ),
           if (_selectedAddress != null)
             Container(
               padding: const EdgeInsets.all(16),
@@ -792,7 +870,64 @@ class _MapLocationSelectorState extends State<MapLocationSelector> {
 
   @override
   void dispose() {
-    _mapController.dispose();
+    _mapController?.dispose();
     super.dispose();
+  }
+}
+
+enum _Conexion { lenta, sinRed }
+
+/// Aviso sobre el mapa cuando la red no da para cargar las calles a tiempo.
+class _AvisoConexion extends StatelessWidget {
+  final _Conexion conexion;
+
+  /// Mapa para mirar puntos, no para elegir uno.
+  final bool soloMirar;
+  final VoidCallback onCerrar;
+
+  const _AvisoConexion({
+    required this.conexion,
+    required this.soloMirar,
+    required this.onCerrar,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final sinRed = conexion == _Conexion.sinRed;
+    final texto = sinRed
+        ? 'Sin conexión: el mapa no puede mostrar las calles.'
+        : 'Conexión lenta: las calles pueden tardar en aparecer.';
+    final ayuda = soloMirar
+        ? 'Los puntos ya están en su lugar.'
+        : 'Igual puedes tocar el mapa para marcar el punto.';
+
+    return Material(
+      color: Theme.of(context).cardColor,
+      elevation: 3,
+      borderRadius: BorderRadius.circular(12),
+      child: Padding(
+        padding: const EdgeInsets.fromLTRB(12, 8, 4, 8),
+        child: Row(
+          children: [
+            Icon(
+              sinRed ? Icons.cloud_off_outlined : Icons.signal_cellular_alt_1_bar,
+              color: Colors.orange.shade700,
+            ),
+            const SizedBox(width: 10),
+            Expanded(
+              child: Text(
+                '$texto $ayuda',
+                style: const TextStyle(fontSize: 13),
+              ),
+            ),
+            IconButton(
+              onPressed: onCerrar,
+              tooltip: 'Cerrar',
+              icon: const Icon(Icons.close, size: 20),
+            ),
+          ],
+        ),
+      ),
+    );
   }
 }

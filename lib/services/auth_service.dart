@@ -103,7 +103,7 @@ class AuthService {
         await _apiService.clearToken();
         return ApiResponse<User>(
           success: false,
-          message: 'Sesión expirada. Por favor inicia sesión nuevamente.',
+          message: _mensajeSinSesion(response.data),
           data: null,
         );
       }
@@ -140,7 +140,7 @@ class AuthService {
         await _apiService.clearToken();
         return ApiResponse<User>(
           success: false,
-          message: 'Sesión expirada. Por favor inicia sesión nuevamente.',
+          message: _mensajeSinSesion(e.response?.data),
           data: null,
         );
       }
@@ -194,9 +194,8 @@ class AuthService {
 
       final apiResponse = ApiResponse<Null>.fromJson(response.data);
 
-      if (apiResponse.success) {
-        await _apiService.clearToken();
-      }
+      // Aunque el servidor lo rechace, en el teléfono la sesión se cierra
+      await _apiService.clearToken();
 
       return apiResponse;
     } on DioException catch (e) {
@@ -247,6 +246,12 @@ class AuthService {
       rethrow;
     }
   }
+
+  /// El motivo si el acceso está desactivado; si no, que la sesión venció.
+  String _mensajeSinSesion(dynamic datos) =>
+      datos is Map && datos['status'] == 'unauthorized'
+      ? '${datos['message'] ?? datos['error']}'
+      : 'Sesión expirada. Por favor inicia sesión nuevamente.';
 
   String _getErrorMessage(DioException e) {
     if (e.response?.data != null) {

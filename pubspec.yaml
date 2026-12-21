@@ -16,7 +16,7 @@ publish_to: "none" # Remove this line if you wish to publish to pub.dev
 # https://developer.apple.com/library/archive/documentation/General/Reference/InfoPlistKeyReference/Articles/CoreFoundationKeys.html
 # In Windows, build-name is used as the major, minor, and patch parts
 # of the product and file versions while build-number is used as the build suffix.
-version: 1.1.23+30
+version: 1.1.25+32
 
 environment:
   sdk: ^3.9.0
@@ -101,7 +101,6 @@ dependencies:
 
   # Notificaciones
   flutter_local_notifications: ^19.4.0
-  flutter_background_service: ^5.0.1
   firebase_core: ^3.5.0
   firebase_messaging: ^15.1.0
 
@@ -127,7 +126,6 @@ dependencies:
   dart_mcp: ^0.5.1
   flutter_launcher_icons: ^0.14.4
   timeago: ^3.7.1
-
 dev_dependencies:
   flutter_test:
     sdk: flutter
@@ -140,6 +138,7 @@ dev_dependencies:
   flutter_lints: ^6.0.0
   hive_generator: ^2.0.1
   build_runner: ^2.4.7
+  flutter_native_splash: ^2.4.8
 
 # Executables del proyecto
 executables:
@@ -172,6 +171,19 @@ flutter_launcher_icons:
   macos:
     generate: true
 
+# Pantalla de arranque nativa: azul de marca con el logo al centro.
+# Tras cambiarla: dart run flutter_native_splash:create
+# El logo en Flutter (SplashCarga) usa el mismo tamaño para que el paso no se note.
+flutter_native_splash:
+  color: "#1E3A5F"
+  image: assets/splash/logo.png
+  android_12:
+    color: "#1E3A5F"
+    image: assets/splash/logo_android12.png
+  android: true
+  ios: true
+  web: false
+
 # For information on the generic Dart part of this file, see the
 # following page: https://dart.dev/tools/pub/pubspec
 
@@ -187,6 +199,7 @@ flutter:
     - assets/images/
     - assets/icons/
     - assets/fonts/
+    - assets/splash/logo.png
 
   fonts:
     - family: Poppins

@@ -1,3 +1,4 @@
+import 'package:flutter/foundation.dart';
 import 'package:geolocator/geolocator.dart';
 
 class LocationService {
@@ -26,7 +27,7 @@ class LocationService {
         return true;
       }
     } catch (e) {
-      print('Error solicitando permisos: $e');
+      debugPrint('Error solicitando permisos: $e');
       return false;
     }
   }
@@ -46,26 +47,39 @@ class LocationService {
       // Verificar que el servicio esté habilitado
       final serviceEnabled = await isLocationServiceEnabled();
       if (!serviceEnabled) {
-        print('Servicio de ubicación deshabilitado');
+        debugPrint('Servicio de ubicación deshabilitado');
         return null;
       }
 
       // Solicitar permisos si es necesario
       final hasPermission = await requestLocationPermission();
       if (!hasPermission) {
-        print('Permiso de ubicación denegado');
+        debugPrint('Permiso de ubicación denegado');
         return null;
       }
 
-      // Obtener ubicación actual
-      final position = await Geolocator.getCurrentPosition(
-        desiredAccuracy: accuracy,
-        forceAndroidLocationManager: true,
+      // Con límite de tiempo: sin él, bajo techo el GPS puede no responder
+      // nunca. Sin forceAndroidLocationManager, Android usa el proveedor
+      // combinado (GPS + wifi + red), que responde mucho más rápido.
+      return await Geolocator.getCurrentPosition(
+        locationSettings: LocationSettings(
+          accuracy: accuracy,
+          timeLimit: timeout,
+        ),
       );
-
-      return position;
     } catch (e) {
-      print('Error obteniendo ubicación: $e');
+      debugPrint('Error obteniendo ubicación: $e');
+      // Si no llega a tiempo, la última conocida sirve para ubicarse
+      return getLastKnownLocation();
+    }
+  }
+
+  /// La última posición que guardó el teléfono: es inmediata, pero puede ser
+  /// vieja o no existir. Sirve para centrar el mapa sin esperar al GPS.
+  Future<Position?> getLastKnownLocation() async {
+    try {
+      return await Geolocator.getLastKnownPosition();
+    } catch (_) {
       return null;
     }
   }
@@ -113,17 +127,11 @@ class LocationService {
     Duration retryDelay = const Duration(seconds: 2),
   }) async {
     for (int i = 0; i < maxRetries; i++) {
-      try {
-        final position = await getCurrentLocation();
-        if (position != null) {
-          return position;
-        }
-      } catch (e) {
-        print('Intento $i falló: $e');
-        if (i < maxRetries - 1) {
-          await Future.delayed(retryDelay);
-        }
-      }
+      final position = await getCurrentLocation();
+      if (position != null) return position;
+      // getCurrentLocation no lanza errores: devuelve null al fallar
+      debugPrint('Intento ${i + 1} de ubicación falló');
+      if (i < maxRetries - 1) await Future.delayed(retryDelay);
     }
     return null;
   }

@@ -14,6 +14,9 @@ class PedidoItem {
   final double? descuento; // Added field for backend compatibility
   final List<ComboItemSeleccionado>? comboItemsSeleccionados;
 
+  /// Rango de precio con el que se pidió ("P. Descuento").
+  final String? tipoPrecioNombre;
+
   PedidoItem({
     required this.id,
     required this.pedidoId,
@@ -25,6 +28,7 @@ class PedidoItem {
     this.observaciones,
     this.descuento,
     this.comboItemsSeleccionados,
+    this.tipoPrecioNombre,
   });
 
   factory PedidoItem.fromJson(Map<String, dynamic> json) {
@@ -41,6 +45,7 @@ class PedidoItem {
         subtotal: _parseDouble(json['subtotal']),
         observaciones: json['observaciones'] as String?,
         descuento: _parseDouble(json['descuento']),
+        tipoPrecioNombre: json['tipo_precio_nombre'] as String?,
         comboItemsSeleccionados: json['combo_items_seleccionados'] != null
             ? (json['combo_items_seleccionados'] as List)
                   .map(
@@ -103,6 +108,7 @@ class PedidoItem {
       'subtotal': subtotal,
       'observaciones': observaciones,
       'descuento': descuento,
+      'tipo_precio_nombre': tipoPrecioNombre,
       if (comboItemsSeleccionados != null)
         'combo_items_seleccionados': comboItemsSeleccionados,
     };
@@ -119,6 +125,7 @@ class PedidoItem {
     String? observaciones,
     double? descuento,
     List<ComboItemSeleccionado>? comboItemsSeleccionados,
+    String? tipoPrecioNombre,
   }) {
     return PedidoItem(
       id: id ?? this.id,
@@ -132,6 +139,7 @@ class PedidoItem {
       descuento: descuento ?? this.descuento,
       comboItemsSeleccionados:
           comboItemsSeleccionados ?? this.comboItemsSeleccionados,
+      tipoPrecioNombre: tipoPrecioNombre ?? this.tipoPrecioNombre,
     );
   }
 }

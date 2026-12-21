@@ -5,6 +5,11 @@ import 'api_service.dart';
 class FiltrosProductoService {
   final ApiService _apiService = ApiService();
 
+  static Map<String, dynamic> _sinFiltros() => {
+    'categorias': <Map<String, dynamic>>[],
+    'marcas': <Map<String, dynamic>>[],
+  };
+
   /// Obtiene los filtros disponibles (categorías y marcas) para la app
   ///
   /// Retorna un mapa con:
@@ -34,13 +39,13 @@ class FiltrosProductoService {
       }
 
       debugPrint('❌ [FiltrosProductoService] Error: respuesta inesperada');
-      return {'categorias': [], 'marcas': []};
+      return _sinFiltros();
     } on DioException catch (e) {
       debugPrint('❌ [FiltrosProductoService] DioException: ${e.message}');
-      return {'categorias': [], 'marcas': []};
+      return _sinFiltros();
     } catch (e) {
       debugPrint('❌ [FiltrosProductoService] Error inesperado: $e');
-      return {'categorias': [], 'marcas': []};
+      return _sinFiltros();
     }
   }
 }

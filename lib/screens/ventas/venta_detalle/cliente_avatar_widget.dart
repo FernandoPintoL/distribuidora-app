@@ -19,19 +19,20 @@ class ClienteAvatarWidget extends StatelessWidget {
   Widget build(BuildContext context) {
     final tieneImagen =
         clienteFotoPerfil != null && clienteFotoPerfil!.isNotEmpty;
-    final colorScheme = Theme.of(context).colorScheme;
 
     return Row(
       children: [
         // Avatar
         CircleAvatar(
           radius: 28,
-          backgroundImage: tieneImagen
+          // Encima del ícono: si la foto no carga, queda el ícono
+          foregroundImage: tieneImagen
               ? NetworkImage('${AppUrls.baseUrlImg}$clienteFotoPerfil')
               : null,
-          child: !tieneImagen
-              ? Icon(Icons.person, size: 28, color: colorScheme.onSurface)
+          onForegroundImageError: tieneImagen
+              ? (error, _) => debugPrint('⚠️ Foto de cliente: $error')
               : null,
+          child: const Icon(Icons.person, size: 28),
         ),
         const SizedBox(width: 6),
         // Nombre

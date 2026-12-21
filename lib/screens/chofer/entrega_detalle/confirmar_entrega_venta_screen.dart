@@ -1,40 +1,31 @@
+import 'dart:convert';
+import 'dart:io';
 import 'package:flutter/material.dart';
 import 'package:image_picker/image_picker.dart';
-import 'dart:io';
-import 'dart:convert' show base64Encode, base64Decode;
-import 'dart:typed_data';
-import 'package:flutter/services.dart'; // ✅ Necesario para FilteringTextInputFormatter
-import '../../../config/app_text_styles.dart';
-import '../../../models/entrega.dart';
-import '../../../models/venta.dart';
-import '../../../models/entrega_venta_confirmacion.dart';
-import '../../../providers/entrega_provider.dart';
-import '../../../services/image_compression_service.dart'; // ✅ NUEVO: Para comprimir imágenes
-import '../../../services/entrega_service.dart'; // ✅ NUEVO: Para obtener tipos de pago
+import 'package:provider/provider.dart';
+import '../../../models/models.dart';
+import '../../../providers/providers.dart';
+import '../../../services/image_compression_service.dart';
+import '../../../widgets/widgets.dart';
+import '../../pedidos/widgets/entrega_piezas.dart';
+import '../../pedidos/widgets/pedido_piezas.dart';
+import '../../pedidos/widgets/resumen_piezas.dart';
+import '../../reportes/widgets/reporte_ventas_piezas.dart' show montoTexto;
+import '../widgets/prestamo_piezas.dart';
+import 'widgets/visita_piezas.dart';
 
-// ✅ Importar widgets separados para mayor mantenibilidad
-import 'confirmar_entrega_widgets/formulario_novedad_widget.dart';
-import 'confirmar_entrega_widgets/models.dart';
-
-// ✅ NUEVO 2026-03-12: Importar widgets de registro de pagos
-import 'widgets/tabla_productos_rechazados_widget.dart' as tabla_widget;
-import 'widgets/venta_detalles_card.dart';
-import 'widgets/registro_pagos_completo_widget.dart';
-
+/// Registra cómo fue la entrega de una venta o, con [visita], corrige una ya
+/// registrada. Devuelve true si se guardó.
 class ConfirmarEntregaVentaScreen extends StatefulWidget {
-  final Entrega entrega;
+  final int entregaId;
   final Venta venta;
-  final EntregaProvider provider;
-
-  // ✅ REFACTORIZADO 2026-06-14: Usar objeto completo en lugar de parámetros individuales
-  final EntregaVentaConfirmacion? confirmacionExistente;
+  final EntregaVentaConfirmacion? visita;
 
   const ConfirmarEntregaVentaScreen({
     super.key,
-    required this.entrega,
+    required this.entregaId,
     required this.venta,
-    required this.provider,
-    this.confirmacionExistente,
+    this.visita,
   });
 
   @override
@@ -42,1230 +33,464 @@ class ConfirmarEntregaVentaScreen extends StatefulWidget {
       _ConfirmarEntregaVentaScreenState();
 }
 
+/// Cómo terminó la visita.
+enum _Resultado {
+  completa(
+    'COMPLETA',
+    'Entrega completa',
+    Icons.check_circle_outline,
+    Color(0xFF15803D),
+  ),
+  parcial(
+    'DEVOLUCION_PARCIAL',
+    'Devolución parcial',
+    Icons.undo,
+    Color(0xFFB45309),
+  ),
+  cerrado(
+    'CLIENTE_CERRADO',
+    'Cliente cerrado',
+    Icons.lock_outline,
+    Color(0xFF2563EB),
+  ),
+  rechazo(
+    'RECHAZADO',
+    'Rechazo total',
+    Icons.cancel_outlined,
+    Color(0xFFDC2626),
+  );
+
+  final String codigo;
+  final String nombre;
+  final IconData icono;
+  final Color color;
+
+  const _Resultado(this.codigo, this.nombre, this.icono, this.color);
+}
+
 class _ConfirmarEntregaVentaScreenState
     extends State<ConfirmarEntregaVentaScreen> {
-  // ✅ 2026-07-02: Usar modelo EntregaVentaConfirmacion como fuente única de verdad
-  late EntregaVentaConfirmacion _confirmacion;
+  final _efectivo = TextEditingController();
+  final _qr = TextEditingController();
+  final _observaciones = TextEditingController();
 
-  // Estados de la pantalla
-  int _paso = 1; // 1: Seleccionar tipo + detalles, 2: Confirmación
+  _Resultado? _resultado = _Resultado.completa;
 
-  // ✅ Variables locales que no pertenecen al modelo
-  final TextEditingController _observacionesController =
-      TextEditingController();
-  final TextEditingController _montoController = TextEditingController();
-  final TextEditingController _referenciaController = TextEditingController();
-  final TextEditingController _montoEfectivoController =
-      TextEditingController();
-  final TextEditingController _montoTransferenciaController =
-      TextEditingController();
-  List<dynamic> _fotosCapturadas = [];
+  /// Unidades devueltas por id de detalle.
+  final _devueltas = <int, int>{};
 
-  final ImagePicker _imagePicker = ImagePicker();
-  final EntregaService _entregaService = EntregaService();
+  /// Enlaces de las ya guardadas y [File] de las nuevas.
+  final _fotos = <Object>[];
 
-  // ✅ Datos de UI que no se persisten en el modelo
-  List<Map<String, dynamic>> _tiposPago = [];
-  bool _cargandoTiposPago = false;
-  List<PagoEntrega> _pagos = [];
-  int? _tipoPagoSeleccionado;
+  /// Los ids de los dos medios de pago; null hasta que el servidor los dé.
+  ({int efectivo, int qr})? _medios;
+  bool _falloMedios = false;
+  bool _guardando = false;
 
-  List<tabla_widget.ProductoRechazado> _productosRechazados = [];
+  List<VentaDetalle> get _detalles => widget.venta.detalles;
 
-  final Map<int, TextEditingController> _cantidadRechazadaControllers = {};
-  final Map<String, TextEditingController> _pagoMontoControllers = {};
+  List<DesglosePago> get _pagosGuardados =>
+      widget.visita?.desglosePageos ?? const [];
 
-  final List<Map<String, String>> _tiposNovedad = [
-    {
-      'value': 'CLIENTE_CERRADO',
-      'label': '🔒 Cliente Cerrado/No Disponible',
-      'description': 'El cliente no estaba disponible para recibir',
-    },
-    {
-      'value': 'DEVOLUCION_PARCIAL',
-      'label': '↩️ Devolución Parcial',
-      'description': 'El cliente rechazó parte de la mercancía',
-    },
-    {
-      'value': 'RECHAZADO',
-      'label': '❌ Rechazo Total',
-      'description': 'El cliente rechazó toda la mercancía',
-    },
-  ];
+  /// Cobros guardados con otro medio (tarjeta): no se editan, pero cuentan.
+  Iterable<DesglosePago> get _otrosPagos => _pagosGuardados.where(
+    (pago) =>
+        pago.tipoPagoId != _medios?.efectivo && pago.tipoPagoId != _medios?.qr,
+  );
+
+  /// A crédito no se cobra al entregar, salvo que ya se haya cobrado algo.
+  bool get _credito =>
+      widget.venta.tipoPago?.codigo == 'CREDITO' &&
+      (widget.visita?.totalDineroRecibido ?? 0) == 0;
+
+  bool get _recibioProductos =>
+      _resultado == _Resultado.completa || _resultado == _Resultado.parcial;
+
+  bool get _cobra => _recibioProductos && !_credito;
+
+  double get _montoDevuelto => _resultado != _Resultado.parcial
+      ? 0
+      : _detalles.fold(
+          0,
+          (suma, d) => suma + (_devueltas[d.id] ?? 0) * d.precioUnitario,
+        );
+
+  double get _aCobrar =>
+      (widget.venta.total - _montoDevuelto).clamp(0, double.infinity);
+
+  double get _otros => _otrosPagos.fold(0, (suma, pago) => suma + pago.monto);
+
+  double get _cobrado =>
+      MontoCampo.valor(_efectivo) + MontoCampo.valor(_qr) + _otros;
+
+  /// Positivo: falta cobrar. Negativo: se cobró de más.
+  double get _falta => _aCobrar - _cobrado;
 
   @override
   void initState() {
     super.initState();
-    _cargarTiposPago();
-
-    // ✅ Listeners para actualizar resumen mientras escribes
-    _montoEfectivoController.addListener(() => setState(() {}));
-    _montoTransferenciaController.addListener(() => setState(() {}));
-
-    // ✅ 2026-07-02: Inicializar confirmación desde modelo existente o crear nueva
-    if (widget.confirmacionExistente != null) {
-      _confirmacion = widget.confirmacionExistente!;
-
-      // ✅ Cargar fotos existentes
-      if (_confirmacion.fotos != null && _confirmacion.fotos!.isNotEmpty) {
-        _fotosCapturadas = List<dynamic>.from(_confirmacion.fotos!);
-        debugPrint(
-          '📸 [FOTOS CARGADAS] ${_fotosCapturadas.length} fotos existentes',
-        );
-      }
-
-      // ✅ Cargar observaciones existentes
-      if (_confirmacion.observacionesLogistica != null &&
-          _confirmacion.observacionesLogistica!.isNotEmpty) {
-        _observacionesController.text = _confirmacion.observacionesLogistica!;
-      }
-
-      // ✅ Cargar pagos existentes en los controllers
-      if (_confirmacion.desglosePageos.isNotEmpty) {
-        for (final desglose in _confirmacion.desglosePageos) {
-          _pagos.add(
-            PagoEntrega(
-              tipoPagoId: desglose.tipoPagoId,
-              monto: desglose.monto,
-              referencia: desglose.referencia,
-            ),
-          );
-
-          if (desglose.tipoPagoNombre.toUpperCase().contains('EFECTIVO')) {
-            _montoEfectivoController.text = desglose.monto.toString();
-          } else if (desglose.tipoPagoNombre.toUpperCase().contains(
-                'Tranferencia / QR',
-              ) ||
-              desglose.tipoPagoNombre.toUpperCase().contains('QR')) {
-            _montoTransferenciaController.text = desglose.monto.toString();
-          }
-        }
-        debugPrint(
-          '💳 [PAGOS CARGADOS] ${_confirmacion.desglosePageos.length} desgloses de pago cargados',
-        );
-      }
-
-      debugPrint(
-        '📝 [EDITAR CONFIRMACIÓN] ID: ${_confirmacion.id} | tipo=${_confirmacion.tipoEntrega} | novedad=${_confirmacion.tipoNovedad} | confirmacion=${_confirmacion.tipoConfirmacion}',
-      );
-    } else {
-      // ✅ Crear nueva confirmación inicial
-      _confirmacion = EntregaVentaConfirmacion.inicial(
-        entregaId: widget.entrega.id,
-        ventaId: widget.venta.id,
-      );
-
-      // ✅ Detectar si es crédito desde venta.estadoPago
-      if (widget.venta.estadoPago == 'CREDITO') {
-        debugPrint(
-          '💳 [VENTA CRÉDITO] Venta #${widget.venta.numero} es a crédito',
-        );
-      }
-    }
+    if (widget.visita case final visita?) _leer(visita);
+    _cargarMedios();
   }
 
   @override
   void dispose() {
-    _observacionesController.dispose();
-    _montoController.dispose();
-    _referenciaController.dispose();
-    // ✅ Disposer todos los controllers de cantidad rechazada
-    for (final controller in _cantidadRechazadaControllers.values) {
-      controller.dispose();
-    }
-    // ✅ FIX 2026-02-15: Disposer todos los controllers de monto de pagos
-    for (final controller in _pagoMontoControllers.values) {
-      controller.dispose();
-    }
+    _efectivo.dispose();
+    _qr.dispose();
+    _observaciones.dispose();
     super.dispose();
   }
 
-  /// ✅ FIX 2026-03-05: Decodificar base64 a bytes para mostrar imagen
-  Uint8List _decodificarBase64(String base64String) {
-    // Remover prefijo de data URI si existe
-    String cleanBase64 = base64String.replaceAll(
-      RegExp(r'^data:image/[^;]+;base64,'),
-      '',
-    );
+  void _leer(EntregaVentaConfirmacion visita) {
+    // Las antiguas guardaban el motivo en tipoNovedad
+    final tipo = visita.tipoConfirmacion == 'CON_NOVEDAD'
+        ? visita.tipoNovedad
+        : visita.tipoConfirmacion;
+    _resultado = _Resultado.values
+        .where((resultado) => resultado.codigo == tipo)
+        .firstOrNull;
 
-    try {
-      return base64Decode(cleanBase64);
-    } catch (_) {
-      // Si falla, intentar sin limpiar
-      try {
-        return base64Decode(base64String);
-      } catch (_) {
-        // Retornar bytes vacíos si falla todo
-        return Uint8List(0);
+    for (final devuelto
+        in (visita.productosDevueltos ?? const []).whereType<Map>()) {
+      final cantidad = num.tryParse('${devuelto['cantidad']}')?.round() ?? 0;
+      for (final detalle in _detalles) {
+        if ('${detalle.productoId}' == '${devuelto['producto_id']}') {
+          _devueltas[detalle.id] = cantidad;
+        }
       }
     }
+    _fotos.addAll(visita.fotos ?? const []);
+    _observaciones.text = _sinResultado(visita.observacionesLogistica ?? '');
   }
 
-  /// ✅ FIX 2026-03-05: Constructor inteligente de imagen que maneja File, URL y base64
-  Widget _construirImagenFoto(
-    dynamic foto, {
-    double? width,
-    double? height,
-    BoxFit fit = BoxFit.cover,
-  }) {
-    if (foto is File) {
-      // Foto local capturada
-      return Image.file(
-        foto,
-        width: width,
-        height: height,
-        fit: fit,
-        errorBuilder: (context, error, stackTrace) => Container(
-          width: width ?? double.infinity,
-          height: height,
-          color: Colors.grey[300],
-          child: const Icon(Icons.error),
+  /// Antes se guardaba el resultado delante de lo que escribió el chofer, y
+  /// otra vez en cada corrección.
+  static String _sinResultado(String texto) => texto
+      .replaceFirst(
+        RegExp(
+          r'^(?:(?:↩️ |❌ |🔒 )?(?:Devolución parcial|Rechazo total|'
+          r'Cliente cerrado(?:/No Disponible)?|Entrega completa)(?:\s*-\s*|$))+',
+          caseSensitive: false,
+          unicode: true,
         ),
-      );
-    } else if (foto is String) {
-      // URL o base64 de API
-      final esBase64 =
-          foto.startsWith('data:') ||
-          foto.startsWith('/9j/') ||
-          foto.startsWith('iVBORw0KGgo');
+        '',
+      )
+      .trim();
 
-      if (esBase64) {
-        // Base64
-        return Image.memory(
-          _decodificarBase64(foto),
-          width: width,
-          height: height,
-          fit: fit,
-          errorBuilder: (context, error, stackTrace) => Container(
-            width: width ?? double.infinity,
-            height: height,
-            color: Colors.grey[300],
-            child: const Icon(Icons.image_not_supported),
-          ),
-        );
-      } else {
-        // URL
-        return Image.network(
-          foto,
-          width: width,
-          height: height,
-          fit: fit,
-          errorBuilder: (context, error, stackTrace) => Container(
-            width: width ?? double.infinity,
-            height: height,
-            color: Colors.grey[300],
-            child: const Icon(Icons.image_not_supported),
-          ),
-        );
-      }
-    } else {
-      // Tipo desconocido
-      return Container(
-        width: width ?? double.infinity,
-        height: height,
-        color: Colors.grey[300],
-        child: const Icon(Icons.error),
-      );
-    }
-  }
+  Future<void> _cargarMedios() async {
+    final respuesta = await context.read<EntregaProvider>().obtenerTiposPago();
+    if (!mounted) return;
+    int? idDe(String codigo) => (respuesta.data ?? const [])
+        .whereType<Map>()
+        .where((tipo) => '${tipo['codigo']}'.toUpperCase() == codigo)
+        .firstOrNull?['id'];
+    final efectivo = idDe('EFECTIVO');
+    final qr = idDe('TRANSFERENCIA/QR');
 
-  /// Cargar tipos de pago disponibles
-  Future<void> _cargarTiposPago() async {
-    setState(() => _cargandoTiposPago = true);
-
-    try {
-      final response = await _entregaService.obtenerTiposPago();
-
-      if (response.success && response.data != null) {
-        setState(() {
-          // Filtrar: excluir tipo de pago CREDITO en pantalla de confirmación
-          _tiposPago = (response.data as List)
-              .cast<Map<String, dynamic>>()
-              .where((tipo) {
-                final codigo = (tipo['codigo'] as String?)?.toUpperCase();
-                return codigo == null || !codigo.contains('CREDITO');
-              })
-              .toList();
-          _cargandoTiposPago = false;
-        });
-      } else {
-        setState(() => _cargandoTiposPago = false);
-        if (mounted) {
-          ScaffoldMessenger.of(context).showSnackBar(
-            SnackBar(
-              content: Text(
-                'Error al cargar tipos de pago: ${response.message}',
-              ),
-              backgroundColor: Colors.red,
-            ),
-          );
-        }
-      }
-    } catch (e) {
-      setState(() => _cargandoTiposPago = false);
-      debugPrint('Error cargando tipos de pago: $e');
-    }
-  }
-
-  /// Capturar foto con cámara y comprimir
-  Future<void> _capturarFoto() async {
-    try {
-      final photo = await _imagePicker.pickImage(
-        source: ImageSource.camera,
-        imageQuality: 70,
-      );
-
-      if (photo != null && mounted) {
-        // ✅ NUEVO: Mostrar loading mientras se comprime
-        showDialog(
-          context: context,
-          barrierDismissible: false,
-          builder: (context) =>
-              const Center(child: CircularProgressIndicator()),
-        );
-
-        try {
-          // ✅ NUEVO: Comprimir la imagen (asegura que pese < 1MB)
-          final imagenComprimida =
-              await ImageCompressionService.comprimirYValidarImagen(
-                File(photo.path),
-              );
-
-          if (mounted) {
-            Navigator.pop(context); // Cerrar loading
-
-            setState(() {
-              _fotosCapturadas.add(imagenComprimida);
-            });
-
-            // Mostrar tamaño de la imagen comprimida
-            final tamanMB = await ImageCompressionService.obtenerTamanoEnMB(
-              imagenComprimida,
-            );
-            ScaffoldMessenger.of(context).showSnackBar(
-              SnackBar(
-                content: Text(
-                  '📸 Foto capturada (${_fotosCapturadas.length}) - ${tamanMB.toStringAsFixed(2)} MB',
-                ),
-                backgroundColor: Colors.green,
-                duration: const Duration(seconds: 2),
-              ),
-            );
-          }
-        } catch (e) {
-          if (mounted) {
-            Navigator.pop(context); // Cerrar loading
-            ScaffoldMessenger.of(context).showSnackBar(
-              SnackBar(
-                content: Text(ImageCompressionService.obtenerMensajeError(e)),
-                backgroundColor: Colors.red,
-                duration: const Duration(seconds: 3),
-              ),
-            );
-          }
-        }
-      }
-    } on PlatformException catch (e) {
-      debugPrint('❌ Error al capturar foto: $e');
-      if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(
-            content: Text('Error al acceder a la cámara'),
-            backgroundColor: Colors.red,
-          ),
-        );
-      }
-    }
-  }
-
-  /// Eliminar foto capturada
-  void _eliminarFoto(int index) {
     setState(() {
-      _fotosCapturadas.removeAt(index);
+      _falloMedios = efectivo == null || qr == null;
+      if (efectivo == null || qr == null) return;
+      _medios = (efectivo: efectivo, qr: qr);
+      // Recién con los ids se sabe a qué campo va cada cobro
+      double guardado(int id) => _pagosGuardados
+          .where((pago) => pago.tipoPagoId == id)
+          .fold(0, (suma, pago) => suma + pago.monto);
+      MontoCampo.escribir(_efectivo, guardado(efectivo));
+      MontoCampo.escribir(_qr, guardado(qr));
     });
   }
 
-  /// ✅ 2026-07-02: Construir observaciones usando el modelo
-  String _construirObservacionesFinales() {
-    if (_confirmacion.tipoEntrega == 'COMPLETA') {
-      return 'Entrega completa';
-    } else {
-      final observaciones = _observacionesController.text.trim();
-      final tipoLabel = _tiposNovedad.firstWhere(
-        (t) => t['value'] == _confirmacion.tipoNovedad,
-      )['label']!;
-
-      return observaciones.isEmpty ? tipoLabel : '$tipoLabel - $observaciones';
-    }
+  void _reintentarMedios() {
+    setState(() => _falloMedios = false);
+    _cargarMedios();
   }
 
-  /// ✅ NUEVO 2026-03-05: Validar que todos los datos requeridos estén completos
-  /// ✅ NUEVO 2026-06-14: Construir pagos automáticamente desde los inputs
-  void _construirPagosAutomaticamente() {
-    // Limpiar pagos anteriores si los hubiera
-    _pagos.clear();
-
-    double montoEfectivo = double.tryParse(_montoEfectivoController.text) ?? 0;
-    double montoTransferencia =
-        double.tryParse(_montoTransferenciaController.text) ?? 0;
-
-    // Buscar IDs por código
-    int? idEfectivo;
-    int? idTransferencia;
-    for (var tipo in _tiposPago) {
-      final codigo = (tipo['codigo'] as String?)?.toUpperCase() ?? '';
-      if (codigo == 'EFECTIVO') idEfectivo = tipo['id'] as int;
-      if (codigo == 'TRANSFERENCIA/QR') idTransferencia = tipo['id'] as int;
-    }
-
-    // Agregar pagos si hay montos y están configurados en el backend
-    if (montoEfectivo > 0 && idEfectivo != null) {
-      _pagos.add(
-        PagoEntrega(
-          tipoPagoId: idEfectivo,
-          monto: montoEfectivo,
-          referencia: null,
-        ),
+  Future<void> _tomarFoto() async {
+    try {
+      final imagen = await ImagePicker().pickImage(
+        source: ImageSource.camera,
+        maxWidth: 1600,
+        maxHeight: 1600,
+        imageQuality: 70,
       );
-    }
-
-    if (montoTransferencia > 0 && idTransferencia != null) {
-      _pagos.add(
-        PagoEntrega(
-          tipoPagoId: idTransferencia,
-          monto: montoTransferencia,
-          referencia: null,
-        ),
+      if (imagen == null) return;
+      final foto = await ImageCompressionService.comprimirYValidarImagen(
+        File(imagen.path),
       );
-    }
-
-    debugPrint('✅ Pagos construidos automáticamente: ${_pagos.length} pagos');
-  }
-
-  /// ✅ 2026-07-02: Validar usando el modelo EntregaVentaConfirmacion
-  bool _validarDatos() {
-    if (_confirmacion.tipoEntrega == 'COMPLETA') {
-      final esCredito = _esVentaCredito();
-      double montoEfectivo =
-          double.tryParse(_montoEfectivoController.text) ?? 0;
-      double montoTransferencia =
-          double.tryParse(_montoTransferenciaController.text) ?? 0;
-      double totalEnInputs = montoEfectivo + montoTransferencia;
-
-      if (!esCredito && _pagos.isEmpty && totalEnInputs == 0) {
-        return false;
-      }
-    } else if (_confirmacion.tipoEntrega == 'CON_NOVEDAD') {
-      if (_confirmacion.tipoNovedad == null) return false;
-      if (_confirmacion.tipoNovedad == 'CLIENTE_CERRADO' &&
-          _fotosCapturadas.isEmpty)
-        return false;
-    }
-    return true;
-  }
-
-  /// ✅ 2026-07-02: Obtener razón del error usando el modelo
-  String _obtenerRazonError() {
-    if (_confirmacion.tipoEntrega == 'COMPLETA') {
-      final esCredito = _esVentaCredito();
-      double montoEfectivo =
-          double.tryParse(_montoEfectivoController.text) ?? 0;
-      double montoTransferencia =
-          double.tryParse(_montoTransferenciaController.text) ?? 0;
-      double totalEnInputs = montoEfectivo + montoTransferencia;
-
-      if (!esCredito && _pagos.isEmpty && totalEnInputs == 0) {
-        return 'Escribe un monto en Efectivo o QR, o marca como crédito';
-      }
-    } else if (_confirmacion.tipoEntrega == 'CON_NOVEDAD') {
-      if (_confirmacion.tipoNovedad == null) {
-        return 'Selecciona un tipo de novedad';
-      }
-      if (_confirmacion.tipoNovedad == 'CLIENTE_CERRADO' &&
-          _fotosCapturadas.isEmpty) {
-        return 'Captura al menos una foto';
+      if (mounted) setState(() => _fotos.add(foto));
+    } catch (e) {
+      debugPrint('Error al tomar la foto: $e');
+      if (mounted) {
+        avisarPrestamo(context, 'No se pudo tomar la foto', error: true);
       }
     }
-    return 'Completa los datos requeridos';
   }
 
-  /// Confirmar entrega
-  Future<void> _confirmarEntrega() async {
-    // ✅ NUEVO 2026-06-14: Construir pagos automáticamente desde los inputs
-    _construirPagosAutomaticamente();
+  /// Qué falta para poder guardar; null si está todo.
+  String? get _pendiente {
+    final resultado = _resultado;
+    if (resultado == null) return 'Elige cómo fue la entrega';
+    if (resultado == _Resultado.parcial) {
+      if (_devueltas.values.every((cantidad) => cantidad == 0)) {
+        return 'Indica qué productos devolvió';
+      }
+      if (_detalles.every((d) => (_devueltas[d.id] ?? 0) >= d.cantidad)) {
+        return 'Si devolvió todo, elige "Rechazo total"';
+      }
+    }
+    if (resultado == _Resultado.cerrado && _fotos.isEmpty) {
+      return 'Toma al menos una foto del lugar cerrado';
+    }
+    if (_cobra) {
+      if (_medios == null) return 'Faltan cargar los medios de pago';
+      if (resultado == _Resultado.completa && _cobrado == 0) {
+        return 'Escribe cuánto cobraste en efectivo o QR';
+      }
+    }
+    return null;
+  }
 
-    // ✅ NUEVO: Validar que Cliente Cerrado/No Disponible requiere fotos
-    if (_confirmacion.tipoNovedad == 'CLIENTE_CERRADO' &&
-        _fotosCapturadas.isEmpty) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(
-          content: Text(
-            '⚠️ Debes capturar al menos una foto para reportar cliente cerrado/no disponible',
+  Future<bool> _confirmarDiferencia() async {
+    final falta = _falta;
+    final respuesta = await showDialog<bool>(
+      context: context,
+      builder: (dialogo) => AlertDialog(
+        title: Text(
+          falta > 0
+              ? 'Falta cobrar ${montoTexto(falta)}'
+              : 'Cobraste ${montoTexto(-falta)} de más',
+        ),
+        content: Text(
+          'Debía pagar ${montoTexto(_aCobrar)} y anotaste '
+          '${montoTexto(_cobrado)}. ¿Está bien así?',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(dialogo, false),
+            child: const Text('Corregir'),
           ),
-          backgroundColor: Colors.orange,
-          duration: Duration(seconds: 3),
-        ),
-      );
+          TextButton(
+            onPressed: () => Navigator.pop(dialogo, true),
+            child: const Text('Sí, guardar'),
+          ),
+        ],
+      ),
+    );
+    return respuesta ?? false;
+  }
+
+  Future<Map<String, dynamic>> _datos(_Resultado resultado) async {
+    final texto = _observaciones.text.trim();
+    final medios = _medios;
+    final fotos = [
+      for (final foto in _fotos)
+        foto is File ? base64Encode(await foto.readAsBytes()) : '$foto',
+    ];
+
+    return {
+      'tipo_confirmacion': resultado.codigo,
+      'observaciones_logistica': texto.isEmpty ? resultado.nombre : texto,
+      if (_recibioProductos && _credito) 'es_credito': true,
+      if (_cobra && medios != null)
+        'pagos': [
+          for (final (id, monto) in [
+            (medios.efectivo, MontoCampo.valor(_efectivo)),
+            (medios.qr, MontoCampo.valor(_qr)),
+          ])
+            if (monto > 0) {'tipo_pago_id': id, 'monto': monto},
+          for (final pago in _otrosPagos)
+            {
+              'tipo_pago_id': pago.tipoPagoId,
+              'monto': pago.monto,
+              'referencia': pago.referencia,
+            },
+        ],
+      if (resultado == _Resultado.parcial)
+        'productos_rechazados': [
+          for (final MapEntry(:key, :value) in _devueltas.entries)
+            if (value > 0) {'detalleVentaId': key, 'cantidadRechazada': value},
+        ],
+      // En una entrega completa no se ven, pero tampoco se borran
+      if (resultado != _Resultado.completa) 'fotos': fotos,
+    };
+  }
+
+  Future<void> _guardar() async {
+    FocusScope.of(context).unfocus();
+    final resultado = _resultado;
+    final pendiente = _pendiente;
+    if (resultado == null || pendiente != null) {
+      avisarPrestamo(context, '$pendiente', error: true);
       return;
     }
+    if (_cobra && _falta.abs() > 0.005 && !await _confirmarDiferencia()) return;
+    if (!mounted) return;
 
+    final entregas = context.read<EntregaProvider>();
+    setState(() => _guardando = true);
+    String? error;
     try {
-      // Mostrar loading
-      if (mounted) {
-        showDialog(
-          context: context,
-          barrierDismissible: false,
-          builder: (context) =>
-              const Center(child: CircularProgressIndicator()),
-        );
-      }
-
-      // ✅ FIX 2026-03-05: Convertir SOLO fotos nuevas a base64 (dejar el merge al backend)
-      // Para edición: enviar SOLO las fotos que son File (nuevas), no las String (existentes)
-      List<String>? fotosBase64;
-      final fotosNuevas = _fotosCapturadas.whereType<File>().toList();
-
-      if (fotosNuevas.isNotEmpty) {
-        fotosBase64 = [];
-        for (final foto in fotosNuevas) {
-          final bytes = await foto.readAsBytes();
-          final base64 = _bytesToBase64(bytes);
-          fotosBase64.add(base64);
-        }
-      }
-
-      final observacionesFinales = _construirObservacionesFinales();
-
-      // ✅ NUEVA 2026-02-12: Validar que al menos hay un pago registrado o es a crédito
-      double totalDineroRecibido = _pagos.fold(
-        0,
-        (sum, pago) => sum + pago.monto,
+      final respuesta = await entregas.guardarVisita(
+        entregaId: widget.entregaId,
+        ventaId: widget.venta.id,
+        visitaId: widget.visita?.id,
+        datos: await _datos(resultado),
       );
-
-      // ✅ CAMBIO 2026-02-13: Solo requiere pago si es COMPLETA
-      // Si es NOVEDAD, NO se requiere pago (ya se registró la novedad)
-      if (_confirmacion.tipoEntrega == 'COMPLETA' &&
-          totalDineroRecibido == 0 &&
-          !_esVentaCredito()) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(
-            content: Text(
-              '⚠️ Debes registrar al menos un pago o marcar como crédito',
-            ),
-            backgroundColor: Colors.orange,
-            duration: Duration(seconds: 3),
-          ),
-        );
-        return;
-      }
-
-      debugPrint('📤 Confirmando entrega:');
-      debugPrint('   - Tipo: ${_confirmacion.tipoEntrega}');
-      debugPrint('   - Tipo Novedad: ${_confirmacion.tipoNovedad}');
-      debugPrint('   - Observaciones: $observacionesFinales');
-      debugPrint('   - Fotos: ${_fotosCapturadas.length}');
-      debugPrint('   - Pagos múltiples: ${_pagos.length}');
-      debugPrint('   - Total dinero recibido: $totalDineroRecibido');
-      debugPrint('   - Es Crédito: ${_esVentaCredito()}');
-
-      // ✅ 2026-07-02: REFACTORIZADO - Construir modelo completo
-      // Construir lista de desglose de pagos desde _pagos
-      final desglosePageos = _pagos.asMap().entries.map((entry) {
-        final pago = entry.value;
-        final tipoPago = _tiposPago.firstWhere(
-          (t) => t['id'] == pago.tipoPagoId,
-          orElse: () => {'nombre': 'Desconocido'},
-        );
-        return DesglosePago(
-          tipoPagoId: pago.tipoPagoId,
-          tipoPagoNombre: tipoPago['nombre'] ?? 'Desconocido',
-          monto: pago.monto,
-          referencia: pago.referencia,
-        );
-      }).toList();
-
-      // Construir lista de productos devueltos
-      final productos_devueltos = _productosRechazados
-          .map(
-            (prod) => {
-              'detalleVentaId': prod.detalleVentaId,
-              'cantidadRechazada': prod.cantidadRechazada,
-            },
-          )
-          .toList();
-
-      // Actualizar el modelo con TODOS los datos
-      _confirmacion = _confirmacion.copyWith(
-        fotos: _fotosCapturadas.whereType<String>().toList(),
-        observacionesLogistica: observacionesFinales,
-        tiendaAbierta: _confirmacion.tiendaAbierta,
-        clientePresente: _confirmacion.clientePresente,
-        motivoRechazo: _confirmacion.motivoRechazo,
-        desglosePageos: desglosePageos,
-        totalDineroRecibido: totalDineroRecibido,
-        montoAceptado: _confirmacion.tipoEntrega == 'COMPLETA'
-            ? widget.venta.total
-            : (widget.venta.total -
-                  _productosRechazados.fold(
-                    0.0,
-                    (sum, prod) =>
-                        sum + (prod.cantidadRechazada * prod.precioUnitario),
-                  )),
-        productosDevueltos: productos_devueltos,
-      );
-
-      debugPrint('📦 CONFIRMACION FINAL:');
-      debugPrint('   - tipoConfirmacion: ${_confirmacion.tipoConfirmacion}');
-      debugPrint('   - tipoNovedad: ${_confirmacion.tipoNovedad}');
-      debugPrint('   - tipoEntrega: ${_confirmacion.tipoEntrega}');
-      debugPrint('   - desglosePageos: ${_confirmacion.desglosePageos.length}');
-      debugPrint(
-        '   - productosDevueltos: ${_confirmacion.productosDevueltos}',
-      );
-
-      // ✅ 2026-07-02: Enviar usando toJson() del modelo
-      final success = await widget.provider.confirmarVentaEntregada(
-        widget.entrega.id,
-        widget.venta.id,
-        onSuccess: (mensaje) {
-          debugPrint('✅ Venta entregada: $mensaje');
-        },
-        onError: (error) {
-          debugPrint('❌ Error: $error');
-        },
-        fotosBase64: fotosBase64,
-        observacionesLogistica: observacionesFinales,
-        pagos: _confirmacion.desglosePageos.map((d) => d.toJson()).toList(),
-        esCredito: _esVentaCredito(),
-        tipoConfirmacion: _confirmacion.tipoConfirmacion,
-        productosRechazados: productos_devueltos,
-        tipoNovedad: _confirmacion.tipoConfirmacion == 'COMPLETA'
-            ? null
-            : _confirmacion.tipoNovedad,
-        tiendaAbierta: _confirmacion.tipoConfirmacion == 'COMPLETA'
-            ? null
-            : _confirmacion.tiendaAbierta,
-        clientePresente: _confirmacion.tipoConfirmacion == 'COMPLETA'
-            ? null
-            : _confirmacion.clientePresente,
-        motivoRechazo: _confirmacion.tipoConfirmacion == 'COMPLETA'
-            ? null
-            : _confirmacion.motivoRechazo,
-      );
-
-      if (mounted) {
-        Navigator.pop(context); // Cerrar loading
-
-        if (success) {
-          debugPrint('✅ Entrega confirmada correctamente');
-          ScaffoldMessenger.of(context).showSnackBar(
-            const SnackBar(
-              content: Text('✅ Entrega confirmada correctamente'),
-              backgroundColor: Colors.green,
-              duration: Duration(seconds: 3),
-            ),
-          );
-          // Recargar datos de entrega para que pantalla anterior vea cambios
-          await widget.provider.obtenerEntrega(widget.entrega.id);
-
-          // Cerrar la pantalla después de 1.5s, retornando true para indicar cambio
-          await Future.delayed(const Duration(milliseconds: 1500));
-          if (mounted) {
-            Navigator.pop(
-              context,
-              true,
-            ); // ✅ NUEVO: Retornar true para indicar que hubo cambios
-          }
-        } else {
-          ScaffoldMessenger.of(context).showSnackBar(
-            SnackBar(
-              content: Text(
-                'Error: ${widget.provider.errorMessage ?? 'Error desconocido'}',
-              ),
-              backgroundColor: Colors.red,
-              duration: const Duration(seconds: 3),
-            ),
-          );
-        }
-      }
+      if (!respuesta.success) error = respuesta.message;
     } catch (e) {
-      debugPrint('❌ Excepción: $e');
-      if (mounted) {
-        Navigator.pop(context); // Cerrar loading si está abierto
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(
-            content: Text('Error inesperado: ${e.toString()}'),
-            backgroundColor: Colors.red,
-          ),
-        );
-      }
+      debugPrint('Error al guardar la visita: $e');
+      error = 'No se pudo guardar. Intenta de nuevo';
     }
-  }
+    if (!mounted) return;
 
-  // ✅ NUEVO 2026-02-21: Guardar cambios en modo edición
-  Future<void> _guardarCambiosTipoEntrega() async {
-    try {
-      // Validar que haya seleccionado un tipo
-      if (_confirmacion.tipoEntrega == null) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(
-            content: Text('⚠️ Debes seleccionar un tipo de entrega'),
-            backgroundColor: Colors.orange,
-          ),
-        );
-        return;
-      }
-
-      // Si es CON_NOVEDAD, validar que haya seleccionado tipo de novedad
-      if (_confirmacion.tipoEntrega == 'CON_NOVEDAD' &&
-          _confirmacion.tipoNovedad == null) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(
-            content: Text('⚠️ Debes seleccionar un tipo de novedad'),
-            backgroundColor: Colors.orange,
-          ),
-        );
-        return;
-      }
-
-      // Mostrar loading
-      if (mounted) {
-        showDialog(
-          context: context,
-          barrierDismissible: false,
-          builder: (context) =>
-              const Center(child: CircularProgressIndicator()),
-        );
-      }
-
-      debugPrint('📝 [EDITAR ENTREGA] Guardando cambios:');
-      debugPrint('   - Tipo: ${_confirmacion.tipoEntrega}');
-      debugPrint('   - Novedad: ${_confirmacion.tipoNovedad}');
-      debugPrint('   - Fotos: ${_fotosCapturadas.length}');
-      debugPrint('   - Observaciones: ${_observacionesController.text}');
-
-      // ✅ 2026-07-02: Convertir fotos nuevas a base64
-      List<String>? fotosBase64;
-      final fotosNuevas = _fotosCapturadas.whereType<File>().toList();
-
-      if (fotosNuevas.isNotEmpty) {
-        fotosBase64 = [];
-        for (final foto in fotosNuevas) {
-          final bytes = await foto.readAsBytes();
-          final base64 = _bytesToBase64(bytes);
-          fotosBase64.add(base64);
-        }
-      }
-
-      final observacionesFinales = _construirObservacionesFinales();
-
-      // ✅ 2026-07-02: Construir desglose de pagos desde _pagos
-      final desglosePageos = _pagos.map((pago) {
-        final tipoPago = _tiposPago.firstWhere(
-          (t) => t['id'] == pago.tipoPagoId,
-          orElse: () => {'nombre': 'Desconocido'},
-        );
-        return DesglosePago(
-          tipoPagoId: pago.tipoPagoId,
-          tipoPagoNombre: tipoPago['nombre'] ?? 'Desconocido',
-          monto: pago.monto,
-          referencia: pago.referencia,
-        );
-      }).toList();
-
-      // ✅ Construir lista de productos devueltos
-      final productos_devueltos = _productosRechazados
-          .map(
-            (prod) => {
-              'detalleVentaId': prod.detalleVentaId,
-              'cantidadRechazada': prod.cantidadRechazada,
-            },
-          )
-          .toList();
-
-      // ✅ 2026-07-02: Actualizar modelo con todos los datos en edición
-      _confirmacion = _confirmacion.copyWith(
-        fotos: _fotosCapturadas.whereType<String>().toList(),
-        observacionesLogistica: observacionesFinales,
-        desglosePageos: desglosePageos,
-        productosDevueltos: productos_devueltos,
-        tipoEntrega: _confirmacion.tipoEntrega,
-        tipoNovedad: _confirmacion.tipoConfirmacion == 'COMPLETA'
-            ? null
-            : _confirmacion.tipoNovedad,
-        tiendaAbierta: _confirmacion.tipoConfirmacion == 'COMPLETA'
-            ? null
-            : _confirmacion.tiendaAbierta,
-        clientePresente: _confirmacion.tipoConfirmacion == 'COMPLETA'
-            ? null
-            : _confirmacion.clientePresente,
-        motivoRechazo: _confirmacion.tipoConfirmacion == 'COMPLETA'
-            ? null
-            : _confirmacion.motivoRechazo,
+    if (error == null) {
+      avisarPrestamo(
+        context,
+        widget.visita == null ? 'Entrega registrada' : 'Cambios guardados',
       );
-
-      debugPrint('📦 CONFIRMACION ACTUALIZADA EN EDICIÓN:');
-      debugPrint('   - tipoConfirmacion: ${_confirmacion.tipoConfirmacion}');
-      debugPrint('   - desglosePageos: ${_confirmacion.desglosePageos.length}');
-      debugPrint(
-        '   - productosDevueltos: ${_confirmacion.productosDevueltos}',
-      );
-
-      // ✅ 2026-07-02: Calcular valores finales para envío
-      final tipoConfirmacionFinal = _confirmacion.tipoConfirmacion;
-      final tipoNovedadFinal = _confirmacion.tipoConfirmacion == 'COMPLETA'
-          ? null
-          : _confirmacion.tipoNovedad;
-      final tiendaAbiertaFinal = _confirmacion.tipoConfirmacion == 'COMPLETA'
-          ? null
-          : _confirmacion.tiendaAbierta;
-      final clientePresenteFinal = _confirmacion.tipoConfirmacion == 'COMPLETA'
-          ? null
-          : _confirmacion.clientePresente;
-      final motivoRechazoFinal = _confirmacion.tipoConfirmacion == 'COMPLETA'
-          ? null
-          : _confirmacion.motivoRechazo;
-      final pagosArray = _confirmacion.desglosePageos
-          .map((d) => d.toJson())
-          .toList();
-      final productosRechazadosArray = (_confirmacion.productosDevueltos ?? [])
-          .cast<Map<String, dynamic>>();
-
-      // ✅ 2026-06-14: Detectar si es edición o creación nueva
-      bool success;
-
-      if (widget.confirmacionExistente != null) {
-        // ✅ EDICIÓN: Usar PUT /api/confirmaciones/{id}
-        success = await widget.provider.editarConfirmacionEntrega(
-          widget.confirmacionExistente!.id,
-          onSuccess: (mensaje) {
-            debugPrint('✅ Confirmación actualizada: $mensaje');
-          },
-          onError: (error) {
-            debugPrint('❌ Error: $error');
-          },
-          fotosBase64: fotosBase64,
-          observacionesLogistica: observacionesFinales,
-          tipoConfirmacion: tipoConfirmacionFinal,
-          tipoNovedad: tipoNovedadFinal,
-          tiendaAbierta: tiendaAbiertaFinal,
-          clientePresente: clientePresenteFinal,
-          motivoRechazo: motivoRechazoFinal,
-        );
-      } else {
-        // ✅ CREACIÓN NUEVA: Usar POST /api/chofer/entregas/{id}/ventas/{id}/confirmar-entrega
-        success = await widget.provider.confirmarVentaEntregada(
-          widget.entrega.id,
-          widget.venta.id,
-          onSuccess: (mensaje) {
-            debugPrint('✅ Nueva confirmación registrada: $mensaje');
-          },
-          onError: (error) {
-            debugPrint('❌ Error: $error');
-          },
-          fotosBase64: fotosBase64,
-          observacionesLogistica: observacionesFinales,
-          pagos: pagosArray,
-          esCredito: _esVentaCredito(),
-          tipoConfirmacion: tipoConfirmacionFinal,
-          productosRechazados: productosRechazadosArray,
-          tipoNovedad: tipoNovedadFinal,
-          tiendaAbierta: tiendaAbiertaFinal,
-          clientePresente: clientePresenteFinal,
-          motivoRechazo: motivoRechazoFinal,
-        );
-      }
-
-      if (mounted) {
-        Navigator.pop(context); // Cerrar loading
-
-        if (success) {
-          // Éxito - mostrar mensaje y cerrar
-          ScaffoldMessenger.of(context).showSnackBar(
-            SnackBar(
-              content: Text(
-                _confirmacion.tipoEntrega == 'COMPLETA'
-                    ? '✅ Entrega marcada como completa'
-                    : '⚠️ Entrega marcada con novedad',
-              ),
-              backgroundColor: _confirmacion.tipoEntrega == 'COMPLETA'
-                  ? Colors.green
-                  : Colors.orange,
-              duration: const Duration(seconds: 2),
-            ),
-          );
-
-          // Recargar datos de entrega para que pantalla anterior vea cambios
-          await widget.provider.obtenerEntrega(widget.entrega.id);
-
-          // Cerrar pantalla después de 1.5s, retornando true para indicar cambio
-          await Future.delayed(const Duration(milliseconds: 1500));
-          if (mounted) {
-            Navigator.pop(
-              context,
-              true,
-            ); // ✅ NUEVO: Retornar true para indicar que hubo cambios
-          }
-        } else {
-          ScaffoldMessenger.of(context).showSnackBar(
-            SnackBar(
-              content: Text(
-                '❌ Error: ${widget.provider.errorMessage ?? 'Error desconocido'}',
-              ),
-              backgroundColor: Colors.red,
-              duration: const Duration(seconds: 3),
-            ),
-          );
-        }
-      }
-    } catch (e) {
-      if (mounted) {
-        Navigator.pop(context); // Cerrar loading
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(
-            content: Text('Error inesperado: ${e.toString()}'),
-            backgroundColor: Colors.red,
-          ),
-        );
-      }
+      Navigator.pop(context, true);
+      return;
     }
+    setState(() => _guardando = false);
+    avisarPrestamo(context, error, error: true);
   }
 
   @override
-  Widget build(BuildContext context) {
-    final isDarkMode = Theme.of(context).brightness == Brightness.dark;
-    return WillPopScope(
-      onWillPop: () async {
-        if (_paso > 1) {
-          setState(() => _paso--);
-          return false;
-        }
-        return true;
-      },
-      child: Scaffold(
-        appBar: AppBar(
-          title: widget.confirmacionExistente != null
-              ? Row(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    Tooltip(
-                      message: 'Editar',
-                      child: Container(
-                        padding: const EdgeInsets.symmetric(
-                          horizontal: 6,
-                          vertical: 2,
-                        ),
-                        decoration: BoxDecoration(
-                          color: Colors.orange,
-                          borderRadius: BorderRadius.circular(4),
-                        ),
-                        child: const Icon(
-                          Icons.edit,
-                          size: 14,
-                          color: Colors.white,
-                        ),
-                      ),
-                    ),
-                    const SizedBox(width: 12),
-                    Flexible(
-                      child: Text(
-                        'Folio #${widget.venta.id}',
-                        style: const TextStyle(fontSize: 16),
-                        overflow: TextOverflow.ellipsis,
-                      ),
-                    ),
-                  ],
-                )
-              : Text(
-                  'Entrega del Folios #${widget.venta.id}',
-                  style: const TextStyle(fontSize: 16),
-                ),
-          centerTitle: true,
-          elevation: 0,
-          leading: IconButton(
-            icon: const Icon(Icons.arrow_back),
-            onPressed: () {
-              Navigator.pop(context);
-            },
-          ),
-          // ✅ NUEVA 2026-03-05: Selector simple de tipo de entrega en AppBar
-          bottom: PreferredSize(
-            preferredSize: const Size.fromHeight(60),
-            child: Padding(
-              padding: const EdgeInsets.only(bottom: 12),
-              child: Row(
-                mainAxisAlignment: MainAxisAlignment.center,
-                children: [
-                  // ✅ SIMPLIFICADO: SegmentedButton para elegir tipo
-                  Flexible(
-                    child: SegmentedButton<String>(
-                      selected: {_confirmacion.tipoEntrega},
-                      onSelectionChanged: (Set<String> newSelection) {
-                        setState(() {
-                          final tipoSeleccionado = newSelection.first;
-                          if (tipoSeleccionado == 'COMPLETA') {
-                            // ✅ 2026-07-02: Usar copyWith para actualizar el modelo
-                            _confirmacion = _confirmacion.copyWith(
-                              tipoEntrega: 'COMPLETA',
-                              tipoConfirmacion: 'COMPLETA',
-                              tipoNovedad: null,
-                              tiendaAbierta: false,
-                              clientePresente: false,
-                              motivoRechazo: null,
-                            );
-                            _productosRechazados.clear();
-                            debugPrint(
-                              '✅ [MODELO] Cambiado a COMPLETA - tipos y novedad reseteados',
-                            );
-                          } else {
-                            _confirmacion = _confirmacion.copyWith(
-                              tipoEntrega: 'CON_NOVEDAD',
-                              tipoConfirmacion: 'CON_NOVEDAD',
-                              tipoNovedad: null,
-                            );
-                            _pagos.clear();
-                            debugPrint(
-                              '✅ [MODELO] Cambiado a CON_NOVEDAD - pagos limpiados',
-                            );
-                          }
-                        });
-                      },
-                      segments: const [
-                        ButtonSegment(
-                          value: 'COMPLETA',
-                          label: Text('✅ Completa'),
-                          // icon: Icon(Icons.check_circle),
-                        ),
-                        ButtonSegment(
-                          value: 'CON_NOVEDAD',
-                          label: Text('⚠️ Con Novedad'),
-                          // icon: Icon(Icons.warning),
-                        ),
-                      ],
-                    ),
-                  ),
-                ],
-              ),
-            ),
-          ),
-          // ✅ NUEVO: Botón de confirmación/guardado en AppBar
-          actions: [
-            Padding(
-              padding: const EdgeInsets.only(right: 16),
-              child: Center(child: _construirBotonAccion()),
-            ),
-          ],
-        ),
-        body: SafeArea(
+  Widget build(BuildContext context) => PopScope(
+    canPop: !_guardando,
+    child: Scaffold(
+      appBar: CustomGradientAppBar(
+        title: widget.visita == null ? 'Registrar entrega' : 'Editar entrega',
+      ),
+      body: AbsorbPointer(
+        absorbing: _guardando,
+        child: SingleChildScrollView(
+          padding: const EdgeInsets.all(16),
+          keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
           child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-              // ✅ NUEVO: Mostrar detalles de la venta en ambos formularios
-              VentaDetallesCard(venta: widget.venta, isDarkMode: isDarkMode),
-              // ✅ FORMULARIOS: SIEMPRE mostrar el formulario según tipo seleccionado
-              if (_confirmacion.tipoEntrega == 'COMPLETA')
-                Expanded(
-                  child: Padding(
-                    padding: const EdgeInsets.symmetric(horizontal: 16.0),
-                    child: RegistroPagosCompletoWidget(
-                      totalVenta: widget.venta.total,
-                      pagos: _pagos,
-                      tiposPago: _tiposPago,
-                      esCredito: _esVentaCredito(),
-                      montoEfectivoController: _montoEfectivoController,
-                      montoTransferenciaController:
-                          _montoTransferenciaController,
-                      onAgregarPago: (tipoPagoId, monto) {
-                        setState(() {
-                          _pagos.add(
-                            PagoEntrega(
-                              tipoPagoId: tipoPagoId,
-                              monto: monto,
-                              referencia: null,
-                            ),
-                          );
-                        });
-                      },
-                      onEliminarPago: (index) {
-                        setState(() {
-                          if (index >= 0 && index < _pagos.length) {
-                            _pagos.removeAt(index);
-                          }
-                        });
-                      },
-                    ),
-                  ),
-                )
-              else
-                Expanded(child: _buildFormularioNovedad(isDarkMode)),
+              VisitaVenta(widget.venta),
+              const ResumenTitulo('¿Cómo fue la entrega?'),
+              for (final fila in const [
+                [_Resultado.completa, _Resultado.parcial],
+                [_Resultado.cerrado, _Resultado.rechazo],
+              ]) ...[
+                Row(
+                  children: [
+                    for (final (i, resultado) in fila.indexed) ...[
+                      if (i > 0) const SizedBox(width: 10),
+                      Expanded(
+                        child: ResumenOpcion(
+                          icono: resultado.icono,
+                          color: resultado.color,
+                          titulo: resultado.nombre,
+                          elegido: _resultado == resultado,
+                          onTap: () => setState(() => _resultado = resultado),
+                        ),
+                      ),
+                    ],
+                  ],
+                ),
+                const SizedBox(height: 10),
+              ],
+              if (_resultado == _Resultado.parcial) ...[
+                const ResumenTitulo('¿Qué devolvió?', arriba: 14),
+                VisitaDevoluciones(
+                  detalles: _detalles,
+                  devueltas: _devueltas,
+                  onCambio: (id, cantidad) =>
+                      setState(() => _devueltas[id] = cantidad),
+                ),
+              ],
+              if (_recibioProductos) ..._buildCobro(),
+              if (_resultado != null && _resultado != _Resultado.completa) ...[
+                ResumenTitulo(
+                  _resultado == _Resultado.cerrado
+                      ? 'Fotos'
+                      : 'Fotos (opcional)',
+                ),
+                VisitaFotos(
+                  fotos: _fotos,
+                  onTomar: _tomarFoto,
+                  onQuitar: (i) => setState(() => _fotos.removeAt(i)),
+                ),
+              ],
+              const SizedBox(height: 24),
+              TextField(
+                controller: _observaciones,
+                minLines: 2,
+                maxLines: 5,
+                maxLength: 1000,
+                textCapitalization: TextCapitalization.sentences,
+                decoration: const InputDecoration(
+                  labelText: 'Observaciones (opcional)',
+                  alignLabelWithHint: true,
+                ),
+              ),
             ],
           ),
         ),
       ),
-    );
-  }
-
-  /// ✅ Detectar si la venta es a CRÉDITO basado en estadoPago
-  bool _esVentaCredito() {
-    return widget.venta.tipoPago?.codigo == 'CREDITO';
-  }
-
-  /// ✅ Helper para crear el widget consolidado de pagos
-  Widget _buildRegistroPagosWidget() {
-    final esCredito = _esVentaCredito();
-
-    return RegistroPagosCompletoWidget(
-      totalVenta: widget.venta.total,
-      pagos: _pagos,
-      tiposPago: _tiposPago,
-      esCredito: esCredito,
-      montoEfectivoController: _montoEfectivoController,
-      montoTransferenciaController: _montoTransferenciaController,
-      onAgregarPago: (tipoPagoId, monto) {
-        setState(() {
-          _pagos.add(
-            PagoEntrega(tipoPagoId: tipoPagoId, monto: monto, referencia: null),
-          );
-        });
-      },
-      onEliminarPago: (index) {
-        setState(() {
-          if (index >= 0 && index < _pagos.length) {
-            _pagos.removeAt(index);
-          }
-        });
-      },
-    );
-  }
-
-  /// ✅ Helper para crear FormularioNovedadWidget
-  Widget _buildFormularioNovedad(bool isDarkMode) {
-    return FormularioNovedadWidget(
-      key: ValueKey('novedad_${_confirmacion.tipoNovedad ?? "none"}'),
-      screenContext: context,
-      isDarkMode: isDarkMode,
-      tipoNovedad: _confirmacion.tipoNovedad,
-      tipoConfirmacion: _confirmacion.tipoConfirmacion,
-      tiposNovedad: _tiposNovedad,
-      venta: widget.venta,
-      observacionesController: _observacionesController,
-      fotosCapturadas: _fotosCapturadas,
-      eliminarFoto: _eliminarFoto,
-      capturarFoto: _capturarFoto,
-      construirImagenFoto: (foto) => _construirImagenFoto(foto),
-      buildTablaProductosRechazados: (ctx, dark) =>
-          tabla_widget.TablaProductosRechazadosWidget(
-            key: ValueKey('tabla_${_confirmacion.tipoNovedad ?? "none"}'),
-            detalles: widget.venta.detalles ?? [],
-            productosRechazados: _productosRechazados,
-            cantidadRechazadaControllers: _cantidadRechazadaControllers,
-            isDarkMode: dark,
-            onMarcarRechazo: (detalleId, producto) {
-              setState(() {
-                if (!_productosRechazados.any(
-                  (p) => p.detalleVentaId == detalleId,
-                )) {
-                  _productosRechazados.add(producto);
-                }
-              });
-            },
-            onDesmarcarRechazo: (detalleId) {
-              setState(() {
-                _productosRechazados.removeWhere(
-                  (p) => p.detalleVentaId == detalleId,
-                );
-              });
-            },
-            onCantidadRechazadaChanged: (detalleId, cantidad) {
-              final producto = _productosRechazados.firstWhere(
-                (p) => p.detalleVentaId == detalleId,
-                orElse: () => tabla_widget.ProductoRechazado(
-                  detalleVentaId: detalleId,
-                  productoId: null,
-                  nombreProducto: '',
-                  cantidadOriginal: 0,
-                  cantidadRechazada: 0,
-                  precioUnitario: 0,
-                  subtotalOriginal: 0,
-                ),
-              );
-              if (producto.detalleVentaId == detalleId) {
-                setState(() {
-                  producto.cantidadRechazada = cantidad;
-                });
-              }
-            },
-          ),
-      registroPagosWidget: _buildRegistroPagosWidget(),
-      onTipoNovedadChanged: (value) {
-        setState(() {
-          // ✅ 2026-07-02: Usar copyWith para actualizar el modelo
-          _confirmacion = _confirmacion.copyWith(
-            tipoNovedad: value,
-            tipoEntrega: 'CON_NOVEDAD',
-            tipoConfirmacion: value,
-          );
-          debugPrint(
-            '🔄 [MODELO] Confirmación actualizada: tipoEntrega=CON_NOVEDAD | tipoConfirmacion=$value | tipoNovedad=$value',
-          );
-          _productosRechazados.clear();
-          _cantidadRechazadaControllers.clear();
-        });
-      },
-    );
-  }
-
-  /// ✅ NUEVO 2026-03-05: Construir botón de acción dinámico para AppBar
-  Widget _construirBotonAccion() {
-    // Si está en modo edición, siempre mostrar botón de guardar
-    if (widget.confirmacionExistente != null) {
-      final puedGuardar = _validarDatos();
-      return Tooltip(
-        message: puedGuardar
-            ? 'Guardar cambios'
-            : 'Completa los datos requeridos',
-        child: IconButton(
-          onPressed: puedGuardar ? _guardarCambiosTipoEntrega : null,
-          icon: const Icon(Icons.save, size: 20),
-          color: Colors.blue,
-          disabledColor: Colors.grey[400],
-          constraints: const BoxConstraints(minWidth: 32, minHeight: 32),
-        ),
-      );
-    }
-
-    // En paso 1, 2 o 3, mostrar botón de confirmar con validaciones
-    final puedeConfirmar = _validarDatos();
-
-    if (!puedeConfirmar) {
-      final razonError = _obtenerRazonError();
-      return Tooltip(
-        message: razonError,
-        child: IconButton(
-          icon: const Icon(Icons.check_circle_outline),
-          onPressed: null,
-          color: Colors.grey,
-          disabledColor: Colors.grey,
-          tooltip: razonError,
-        ),
-      );
-    }
-
-    return ElevatedButton.icon(
-      onPressed: _confirmarEntrega,
-      icon: const Icon(Icons.save, size: 18),
-      label: const Text('Guardar'),
-      style: ElevatedButton.styleFrom(
-        backgroundColor: Colors.blue,
-        foregroundColor: Colors.white,
-        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+      bottomNavigationBar: BarraAccion(
+        texto: widget.visita == null ? 'Registrar entrega' : 'Guardar cambios',
+        ocupado: _guardando,
+        onTap: _guardar,
       ),
-    );
-  }
+    ),
+  );
 
-  /// ✅ MEJORADA 2026-02-15: Tabla de productos con rechazos PARCIALES editables
+  List<Widget> _buildCobro() {
+    const titulo = ResumenTitulo('Cobro');
+    if (_credito) {
+      return [
+        titulo,
+        PedidoAviso(
+          icono: Icons.credit_card,
+          titulo: 'Venta a crédito',
+          texto:
+              'No se cobra ahora: quedan ${montoTexto(_aCobrar)} por cobrar.',
+        ),
+      ];
+    }
+    if (_falloMedios) {
+      return [
+        titulo,
+        PedidoAviso(
+          icono: Icons.cloud_off_outlined,
+          texto: 'No se pudieron cargar los medios de pago.',
+          color: PedidoAviso.rojo(context),
+        ),
+        const SizedBox(height: 10),
+        BotonSuave(Icons.refresh, 'Reintentar', onTap: _reintentarMedios),
+      ];
+    }
 
-  // Métodos auxiliares privados
-  String _bytesToBase64(List<int> bytes) {
-    return base64Encode(bytes);
+    return [
+      titulo,
+      for (final (nombre, icono, campo) in [
+        ('Efectivo', Icons.payments_outlined, _efectivo),
+        ('QR / Transferencia', Icons.qr_code_2, _qr),
+      ]) ...[
+        MontoCampo(
+          nombre: nombre,
+          icono: icono,
+          controller: campo,
+          activo: _medios != null,
+          onCambio: () => setState(() {}),
+          // Lo que falta, sin contar lo ya escrito en ese campo
+          onTodo: () => setState(
+            () => MontoCampo.escribir(campo, _falta + MontoCampo.valor(campo)),
+          ),
+        ),
+        const SizedBox(height: 12),
+      ],
+      VisitaCuenta(
+        total: widget.venta.total,
+        devuelto: _montoDevuelto,
+        otros: _otros,
+        cobrado: _cobrado,
+      ),
+    ];
   }
 }

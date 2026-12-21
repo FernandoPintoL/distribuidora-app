@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  Solo para compilaciones debug: reemplaza al archivo de main y permite HTTP
+  desde cualquier IP, así las imágenes de las notificaciones del servidor local
+  se ven aunque cambie la IP de la PC. Las compilaciones release no lo usan.
+-->
+<network-security-config>
+    <base-config cleartextTrafficPermitted="true" />
+</network-security-config>

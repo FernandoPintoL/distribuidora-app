@@ -8,8 +8,12 @@ class PreventistStats {
   final double porcentajeActivos;
   final double porcentajeInactivos;
   final int cantidadProductosVendidos;
-  final int sumatiorProductosVendidos;
-  final int cantidadTotalItemsVendidos;
+
+  /// En bolivianos. Este y las unidades pueden venir con decimales.
+  final double montoVendido;
+
+  /// Unidades físicas: los combos cuentan por sus componentes.
+  final double cantidadTotalItemsVendidos;
   final double precioPromedioVendido;
   final ProformasHoy proformasCredasHoy;
   final ProformasHoy proformasEntregaSolicitadaHoy;
@@ -27,7 +31,7 @@ class PreventistStats {
     required this.porcentajeActivos,
     required this.porcentajeInactivos,
     required this.cantidadProductosVendidos,
-    required this.sumatiorProductosVendidos,
+    required this.montoVendido,
     required this.cantidadTotalItemsVendidos,
     required this.precioPromedioVendido,
     required this.proformasCredasHoy,
@@ -48,8 +52,9 @@ class PreventistStats {
       porcentajeActivos: (json['porcentaje_activos'] ?? 0).toDouble(),
       porcentajeInactivos: (json['porcentaje_inactivos'] ?? 0).toDouble(),
       cantidadProductosVendidos: json['cantidad_productos_vendidos'] ?? 0,
-      sumatiorProductosVendidos: json['sumatoria_productos_vendidos'] ?? 0,
-      cantidadTotalItemsVendidos: json['cantidad_total_items_vendidos'] ?? 0,
+      montoVendido: (json['sumatoria_productos_vendidos'] ?? 0).toDouble(),
+      cantidadTotalItemsVendidos: (json['cantidad_total_items_vendidos'] ?? 0)
+          .toDouble(),
       precioPromedioVendido: (json['precio_promedio_vendido'] ?? 0).toDouble(),
       proformasCredasHoy: ProformasHoy.fromJson(
         json['proformas_creadas_hoy'] is Map<String, dynamic>
@@ -80,7 +85,7 @@ class PreventistStats {
       'porcentaje_activos': porcentajeActivos,
       'porcentaje_inactivos': porcentajeInactivos,
       'cantidad_productos_vendidos': cantidadProductosVendidos,
-      'sumatoria_productos_vendidos': sumatiorProductosVendidos,
+      'sumatoria_productos_vendidos': montoVendido,
       'cantidad_total_items_vendidos': cantidadTotalItemsVendidos,
       'precio_promedio_vendido': precioPromedioVendido,
       'proformas_creadas_hoy': proformasCredasHoy.toJson(),

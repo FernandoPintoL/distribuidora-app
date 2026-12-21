@@ -43,31 +43,20 @@ class DateTimeUtilService {
     }
   }
 
-  /// Verificar qué turnos están disponibles según la fecha y hora actual
-  /// Si es hoy: verifica si el turno ya pasó
-  /// Si es otro día: ambos turnos disponibles
-  static Map<String, bool> obtenerTurnosDisponibles(DateTime? fechaProgramada) {
+  /// Si se puede entregar ese día a esa hora: hoy, solo las que faltan.
+  static bool horaDisponible(DateTime fecha, int hora) {
     final ahora = DateTime.now();
-    final esHoy = fechaProgramada?.year == ahora.year &&
-        fechaProgramada?.month == ahora.month &&
-        fechaProgramada?.day == ahora.day;
+    return !DateUtils.isSameDay(fecha, ahora) || hora > ahora.hour;
+  }
 
-    // Si NO es hoy, ambos turnos están disponibles
-    if (!esHoy) {
-      return {TURNO_MORNING: true, TURNO_AFTERNOON: true};
+  /// Primera hora de entrega que queda libre ese día, o null si no queda.
+  static int? primeraHora(DateTime fecha) {
+    for (final turno in [TURNO_MORNING, TURNO_AFTERNOON]) {
+      for (final hora in obtenerHorasDisponibles(turno)) {
+        if (horaDisponible(fecha, hora)) return hora;
+      }
     }
-
-    // Si ES hoy, verificar cuales turnos aun estan disponibles
-    // Turno MORNING: 8:00-12:00 -> no disponible si ya son las 12:00 o mas
-    final morningDisponible = ahora.hour < 12;
-
-    // Turno AFTERNOON: 14:00-18:00 -> no disponible si ya son las 18:00 o mas
-    final afternoonDisponible = ahora.hour < 18;
-
-    return {
-      TURNO_MORNING: morningDisponible,
-      TURNO_AFTERNOON: afternoonDisponible,
-    };
+    return null;
   }
 
   /// Formatear fecha a formato legible

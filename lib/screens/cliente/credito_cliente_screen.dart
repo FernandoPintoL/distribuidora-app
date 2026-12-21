@@ -2,8 +2,46 @@ import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 import '../../models/models.dart';
 import '../../providers/providers.dart';
-import '../../config/config.dart';
+import '../../widgets/widgets.dart';
+import '../pedidos/widgets/pedido_estado_etiqueta.dart';
+import '../pedidos/widgets/pedido_piezas.dart';
+import '../pedidos/widgets/resumen_piezas.dart';
+import '../products/widgets/catalogo_grilla.dart';
+import 'widgets/credito_piezas.dart';
+import 'widgets/home/filtro_chip.dart';
+import 'widgets/home/home_estilo.dart';
 
+enum _Filtro {
+  todas('Todas'),
+  porPagar('Por pagar'),
+  vencidas('Vencidas'),
+  pagadas('Pagadas'),
+  anuladas('Anuladas');
+
+  final String nombre;
+  const _Filtro(this.nombre);
+
+  bool incluye(CreditoClienteCuenta cuenta) => switch (this) {
+    todas => true,
+    porPagar => cuenta.debe,
+    vencidas => cuenta.vencida,
+    pagadas => cuenta.pagada,
+    anuladas => cuenta.anulada,
+  };
+}
+
+String _bs(double monto) => 'Bs ${monto.toStringAsFixed(2)}';
+
+/// "2026-11-28" o con hora a "28/11/2026".
+String _fecha(String? fecha) {
+  final partes = (fecha ?? '').split(RegExp('[T ]')).first.split('-');
+  return partes.length == 3 ? partes.reversed.join('/') : '—';
+}
+
+String _dias(int dias) => dias == 1 ? '1 día' : '$dias días';
+
+/// Todo el crédito de un cliente: lo que debe, lo que pagó y cada pago.
+/// La abren el propio cliente y quien lo atiende.
 class CreditoClienteScreen extends StatefulWidget {
   final int clienteId;
   final String clienteNombre;
@@ -19,529 +57,387 @@ class CreditoClienteScreen extends StatefulWidget {
 }
 
 class _CreditoClienteScreenState extends State<CreditoClienteScreen> {
+  DetallesCreditoCliente? _credito;
+  String? _error;
+  _Filtro _filtro = _Filtro.todas;
+
   @override
   void initState() {
     super.initState();
-    // ✅ Usar addPostFrameCallback para evitar setState durante build
-    WidgetsBinding.instance.addPostFrameCallback((_) {
-      _loadCreditoDetails();
-    });
+    _cargar();
   }
 
-  void _loadCreditoDetails() {
-    context.read<ClienteCreditoProvider>().cargarDetallesCreditoCliente(
-      widget.clienteId,
-    );
+  Future<void> _cargar() async {
+    final creditos = context.read<ClienteCreditoProvider>();
+    await creditos.cargarDetallesCreditoCliente(widget.clienteId);
+    if (!mounted) return;
+    final error = creditos.errorMessage;
+    setState(() {
+      _error = error;
+      // El provider conserva al cliente anterior si la carga falla
+      if (error == null) _credito = creditos.detallesCreditoCliente;
+    });
+    if (error != null && _credito != null) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('No se pudo actualizar el crédito')),
+      );
+    }
   }
 
   @override
   Widget build(BuildContext context) {
+    final propio =
+        context.read<AuthProvider>().user?.clienteId == widget.clienteId;
+    final credito = _credito;
+
     return Scaffold(
-      appBar: AppBar(
-        title: const Text('Mi Crédito'),
-        elevation: 0,
-        flexibleSpace: Container(
-          decoration: BoxDecoration(color: AppGradients.teal),
-        ),
+      appBar: CustomGradientAppBar(
+        title: propio ? 'Mis créditos' : 'Créditos del cliente',
       ),
-      body: Consumer<ClienteCreditoProvider>(
-        builder: (context, creditoProvider, child) {
-          if (creditoProvider.isLoading) {
-            return const Center(child: CircularProgressIndicator());
-          }
+      body: credito != null
+          ? _buildCredito(credito, propio)
+          : _error != null
+          ? CatalogoMensaje(
+              icono: Icons.cloud_off_outlined,
+              titulo: 'No se pudo cargar el crédito',
+              detalle: _error,
+              accion: 'Reintentar',
+              onAccion: () {
+                setState(() => _error = null);
+                _cargar();
+              },
+            )
+          : const Center(child: CircularProgressIndicator()),
+    );
+  }
 
-          if (creditoProvider.tieneError) {
-            return Center(
-              child: Column(
-                mainAxisAlignment: MainAxisAlignment.center,
-                children: [
-                  Icon(
-                    Icons.error_outline,
-                    size: 64,
-                    color: Colors.red.shade300,
-                  ),
-                  const SizedBox(height: 16),
-                  Text(
-                    'Error al cargar crédito',
-                    style: Theme.of(context).textTheme.titleLarge,
-                  ),
-                  const SizedBox(height: 8),
-                  Text(
-                    creditoProvider.errorMessage ?? 'Error desconocido',
-                    textAlign: TextAlign.center,
-                    style: Theme.of(context).textTheme.bodyMedium,
-                  ),
-                  const SizedBox(height: 24),
-                  ElevatedButton.icon(
-                    onPressed: _loadCreditoDetails,
-                    icon: const Icon(Icons.refresh),
-                    label: const Text('Reintentar'),
-                  ),
-                ],
+  Widget _buildCredito(DetallesCreditoCliente credito, bool propio) {
+    final cuentas = credito.cuentas.where(_filtro.incluye).toList();
+
+    return RefreshIndicator(
+      onRefresh: _cargar,
+      color: HomeEstilo.acento(context),
+      child: ListView.builder(
+        physics: const AlwaysScrollableScrollPhysics(),
+        padding: EdgeInsets.fromLTRB(
+          16,
+          16,
+          16,
+          16 + MediaQuery.paddingOf(context).bottom,
+        ),
+        itemCount: cuentas.length + 1,
+        itemBuilder: (context, i) => i == 0
+            ? _buildCabecera(credito, propio, hay: cuentas.isNotEmpty)
+            : Padding(
+                padding: const EdgeInsets.only(bottom: 10),
+                child: _Cuenta(
+                  cuentas[i - 1],
+                  key: ValueKey(cuentas[i - 1].id),
+                ),
               ),
-            );
-          }
-
-          final credito = creditoProvider.detallesCreditoCliente;
-          if (credito == null) {
-            return const Center(child: Text('Sin datos de crédito'));
-          }
-
-          return RefreshIndicator(
-            onRefresh: () async {
-              _loadCreditoDetails();
-            },
-            child: SingleChildScrollView(
-              physics: const AlwaysScrollableScrollPhysics(),
-              child: Column(
-                children: [
-                  // Header
-                  Container(
-                    decoration: BoxDecoration(color: AppGradients.teal),
-                    padding: const EdgeInsets.fromLTRB(20, 20, 20, 24),
-                    width: double.infinity,
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Text(
-                          'Resumen de Crédito',
-                          style: Theme.of(
-                            context,
-                          ).textTheme.titleLarge?.copyWith(color: Colors.white),
-                        ),
-                        const SizedBox(height: 4),
-                        Text(
-                          widget.clienteNombre,
-                          style: TextStyle(
-                            fontSize: AppTextStyles.bodyMedium(
-                              context,
-                            ).fontSize!,
-                            color: Colors.white70,
-                          ),
-                        ),
-                      ],
-                    ),
-                  ),
-
-                  Padding(
-                    padding: const EdgeInsets.all(20),
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        // Tarjeta principal de crédito
-                        _buildCreditoMainCard(credito),
-                        const SizedBox(height: 24),
-
-                        // Cuentas vencidas
-                        if (credito.cuentasVencidas.isNotEmpty) ...[
-                          _buildCuentasVencidasSection(credito),
-                          const SizedBox(height: 24),
-                        ],
-
-                        // Cuentas pendientes
-                        if (credito.cuentasPendientes.isNotEmpty) ...[
-                          _buildCuentasPendientesSection(credito),
-                          const SizedBox(height: 24),
-                        ],
-
-                        // Historial de pagos
-                        if (credito.historialPagos.isNotEmpty) ...[
-                          _buildHistorialPagosSection(credito),
-                        ],
-                      ],
-                    ),
-                  ),
-                ],
-              ),
-            ),
-          );
-        },
       ),
     );
   }
 
-  Widget _buildCreditoMainCard(DetallesCreditoCliente credito) {
-    final porcentajeDecimal = credito.porcentajeUtilizacion / 100;
-    Color progressColor = Colors.green;
-    if (porcentajeDecimal >= 0.8) {
-      progressColor = Colors.red;
-    } else if (porcentajeDecimal >= 0.6) {
-      progressColor = Colors.orange;
-    }
+  Widget _buildCabecera(
+    DetallesCreditoCliente credito,
+    bool propio, {
+    required bool hay,
+  }) {
+    final vencidas = credito.cuentasVencidas;
+    final suave = HomeEstilo.textoSuave(context);
 
-    return Card(
-      elevation: 0,
-      shape: RoundedRectangleBorder(
-        borderRadius: BorderRadius.circular(16),
-        side: BorderSide(color: Colors.grey.shade200),
-      ),
-      child: Padding(
-        padding: const EdgeInsets.all(20),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            // Límite de crédito
-            Row(
-              mainAxisAlignment: MainAxisAlignment.spaceBetween,
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        _Resumen(credito, propio: propio, nombre: widget.clienteNombre),
+        if (vencidas.isNotEmpty) ...[
+          const SizedBox(height: 12),
+          PedidoAviso(
+            icono: Icons.warning_amber_rounded,
+            color: PedidoAviso.rojo(context),
+            titulo: vencidas.length == 1
+                ? '1 cuenta vencida'
+                : '${vencidas.length} cuentas vencidas',
+            texto: 'Suman ${_bs(credito.montoVencido)}',
+          ),
+        ],
+        const ResumenTitulo('Historial'),
+        if (credito.cuentas.isEmpty)
+          Text(
+            propio
+                ? 'Aún no tienes compras a crédito'
+                : 'Este cliente no tiene compras a crédito',
+            style: TextStyle(fontSize: 14, color: suave),
+          )
+        else ...[
+          SingleChildScrollView(
+            scrollDirection: Axis.horizontal,
+            clipBehavior: Clip.none,
+            child: Row(
               children: [
-                Text(
-                  'Límite de Crédito',
-                  style: TextStyle(
-                    fontSize: AppTextStyles.bodyMedium(context).fontSize!,
-                    color: Colors.grey,
-                    fontWeight: FontWeight.w500,
-                  ),
-                ),
-                Text(
-                  'Bs. ${credito.limiteCredito.toStringAsFixed(2)}',
-                  style: TextStyle(
-                    fontSize: AppTextStyles.headlineSmall(context).fontSize!,
-                    fontWeight: FontWeight.bold,
-                  ),
-                ),
+                for (final filtro in _Filtro.values)
+                  if (filtro == _Filtro.todas ||
+                      filtro == _filtro ||
+                      credito.cuentas.any(filtro.incluye))
+                    FiltroChip(
+                      nombre: filtro.nombre,
+                      cantidad:
+                          '${credito.cuentas.where(filtro.incluye).length}',
+                      activo: filtro == _filtro,
+                      onTap: () => setState(() => _filtro = filtro),
+                    ),
               ],
             ),
-            const SizedBox(height: 16),
+          ),
+          const SizedBox(height: 12),
+          if (!hay)
+            Text(
+              'No hay cuentas aquí',
+              style: TextStyle(fontSize: 14, color: suave),
+            ),
+        ],
+      ],
+    );
+  }
+}
 
-            // Progress bar
+/// Lo que debe y cuánto le queda.
+class _Resumen extends StatelessWidget {
+  final DetallesCreditoCliente credito;
+  final bool propio;
+  final String nombre;
+
+  const _Resumen(this.credito, {required this.propio, required this.nombre});
+
+  @override
+  Widget build(BuildContext context) {
+    final suave = HomeEstilo.textoSuave(context);
+    final uso = credito.porcentajeUtilizacion;
+    final conLimite = credito.habilitado && !credito.sinLimite;
+
+    return Container(
+      padding: const EdgeInsets.all(16),
+      decoration: HomeEstilo.tarjeta(context),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          if (!propio) ...[
+            Text(
+              nombre,
+              style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w700),
+            ),
+            const SizedBox(height: 8),
+          ],
+          Text(
+            propio ? 'Debes' : 'Debe',
+            style: TextStyle(fontSize: 14, color: suave),
+          ),
+          Text(
+            _bs(credito.saldoUtilizado),
+            style: TextStyle(
+              fontSize: 28,
+              fontWeight: FontWeight.w700,
+              color: HomeEstilo.acento(context),
+            ),
+          ),
+          const SizedBox(height: 12),
+          if (conLimite) ...[
             ClipRRect(
-              borderRadius: BorderRadius.circular(8),
+              borderRadius: BorderRadius.circular(4),
               child: LinearProgressIndicator(
-                minHeight: 12,
-                value: porcentajeDecimal.clamp(0.0, 1.0),
-                backgroundColor: Colors.grey.shade200,
-                valueColor: AlwaysStoppedAnimation<Color>(progressColor),
+                value: (uso / 100).clamp(0, 1),
+                minHeight: 8,
+                backgroundColor: HomeEstilo.fondoSuave(context),
+                color: uso > 100
+                    ? PedidoAviso.rojo(context)
+                    : uso > 80
+                    ? const Color(0xFFF59E0B)
+                    : const Color(0xFF16A34A),
+                semanticsLabel: 'Crédito usado',
               ),
             ),
             const SizedBox(height: 12),
-
-            // Estadísticas en fila
             Row(
-              mainAxisAlignment: MainAxisAlignment.spaceAround,
-              children: [
-                _buildCreditoStat(
-                  'Utilizado',
-                  'Bs. ${credito.saldoUtilizado.toStringAsFixed(2)}',
-                  Colors.orange,
-                ),
-                _buildCreditoStat(
-                  'Disponible',
-                  'Bs. ${credito.saldoDisponible.toStringAsFixed(2)}',
-                  Colors.green,
-                ),
-                _buildCreditoStat(
-                  'Porcentaje',
-                  '${credito.porcentajeUtilizacion.toStringAsFixed(1)}%',
-                  progressColor,
-                ),
-              ],
-            ),
-          ],
-        ),
-      ),
-    );
-  }
-
-  Widget _buildCreditoStat(String label, String value, Color color) {
-    return Column(
-      children: [
-        Text(
-          value,
-          style: TextStyle(
-            fontSize: AppTextStyles.bodyLarge(context).fontSize!,
-            fontWeight: FontWeight.bold,
-            color: color,
-          ),
-        ),
-        const SizedBox(height: 4),
-        Text(
-          label,
-          style: TextStyle(
-            fontSize: AppTextStyles.bodySmall(context).fontSize!,
-            color: Colors.grey.shade600,
-            fontWeight: FontWeight.w500,
-          ),
-        ),
-      ],
-    );
-  }
-
-  Widget _buildCuentasVencidasSection(DetallesCreditoCliente credito) {
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        Row(
-          mainAxisAlignment: MainAxisAlignment.spaceBetween,
-          children: [
-            Text(
-              'Cuentas Vencidas',
-              style: Theme.of(context).textTheme.titleLarge,
-            ),
-            Container(
-              padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
-              decoration: BoxDecoration(
-                color: Colors.red.withOpacity(0.1),
-                borderRadius: BorderRadius.circular(12),
-              ),
-              child: Text(
-                '${credito.cuentasVencidas.length}',
-                style: TextStyle(
-                  fontSize: AppTextStyles.bodySmall(context).fontSize!,
-                  color: Colors.red,
-                  fontWeight: FontWeight.w600,
-                ),
-              ),
-            ),
-          ],
-        ),
-        const SizedBox(height: 12),
-        ListView.builder(
-          shrinkWrap: true,
-          physics: const NeverScrollableScrollPhysics(),
-          itemCount: credito.cuentasVencidas.length,
-          itemBuilder: (context, index) {
-            final cuenta = credito.cuentasVencidas[index];
-            return _buildCuentaCard(cuenta, isVencida: true);
-          },
-        ),
-      ],
-    );
-  }
-
-  Widget _buildCuentasPendientesSection(DetallesCreditoCliente credito) {
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        Row(
-          mainAxisAlignment: MainAxisAlignment.spaceBetween,
-          children: [
-            Text(
-              'Cuentas Pendientes',
-              style: Theme.of(context).textTheme.titleLarge,
-            ),
-            Container(
-              padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
-              decoration: BoxDecoration(
-                color: Colors.blue.withOpacity(0.1),
-                borderRadius: BorderRadius.circular(12),
-              ),
-              child: Text(
-                '${credito.cuentasPendientes.length}',
-                style: TextStyle(
-                  fontSize: AppTextStyles.bodySmall(context).fontSize!,
-                  color: Colors.blue,
-                  fontWeight: FontWeight.w600,
-                ),
-              ),
-            ),
-          ],
-        ),
-        const SizedBox(height: 12),
-        ListView.builder(
-          shrinkWrap: true,
-          physics: const NeverScrollableScrollPhysics(),
-          itemCount: credito.cuentasPendientes.length,
-          itemBuilder: (context, index) {
-            final cuenta = credito.cuentasPendientes[index];
-            return _buildCuentaCard(cuenta, isVencida: false);
-          },
-        ),
-      ],
-    );
-  }
-
-  Widget _buildCuentaCard(CreditoClienteCuenta cuenta, {required bool isVencida}) {
-    final backgroundColor = isVencida
-        ? Colors.red.withOpacity(0.05)
-        : Colors.blue.withOpacity(0.05);
-    final borderColor = isVencida
-        ? Colors.red.withOpacity(0.2)
-        : Colors.blue.withOpacity(0.2);
-    final statusColor = isVencida ? Colors.red : Colors.blue;
-
-    return Container(
-      margin: const EdgeInsets.only(bottom: 12),
-      padding: const EdgeInsets.all(12),
-      decoration: BoxDecoration(
-        color: backgroundColor,
-        border: Border.all(color: borderColor),
-        borderRadius: BorderRadius.circular(12),
-      ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Row(
-            mainAxisAlignment: MainAxisAlignment.spaceBetween,
-            children: [
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    if (cuenta.venta?.numero != null)
-                      Text(
-                        '#${cuenta.venta!.numero}',
-                        style: TextStyle(
-                          fontSize: AppTextStyles.bodyMedium(context).fontSize!,
-                          fontWeight: FontWeight.bold,
-                        ),
-                      ),
-                    if (cuenta.fechaVencimiento != null)
-                      Text(
-                        'Vence: ${cuenta.fechaVencimiento}',
-                        style: TextStyle(
-                          fontSize: AppTextStyles.bodySmall(context).fontSize!,
-                          color: Colors.grey.shade600,
-                        ),
-                      ),
-                  ],
-                ),
-              ),
-              Column(
-                crossAxisAlignment: CrossAxisAlignment.end,
-                children: [
-                  Text(
-                    'Bs. ${cuenta.saldoPendiente.toStringAsFixed(2)}',
-                    style: TextStyle(
-                      fontSize: AppTextStyles.bodyMedium(context).fontSize!,
-                      fontWeight: FontWeight.bold,
-                      color: statusColor,
-                    ),
-                  ),
-                  if (isVencida && cuenta.diasVencido != null)
-                    Text(
-                      '${cuenta.diasVencido} días vencido',
-                      style: TextStyle(
-                        fontSize: AppTextStyles.labelSmall(context).fontSize!,
-                        color: Colors.red,
-                        fontWeight: FontWeight.w600,
-                      ),
-                    ),
-                ],
-              ),
-            ],
-          ),
-          if (cuenta.montoOriginal > 0) ...[
-            const SizedBox(height: 8),
-            Row(
-              mainAxisAlignment: MainAxisAlignment.spaceBetween,
-              children: [
-                Text(
-                  'Monto Original: Bs. ${cuenta.montoOriginal.toStringAsFixed(2)}',
-                  style: TextStyle(
-                    fontSize: AppTextStyles.labelSmall(context).fontSize!,
-                    color: Colors.grey.shade600,
-                  ),
-                ),
-                Text(
-                  'Pagado: Bs. ${(cuenta.montoOriginal - cuenta.saldoPendiente).toStringAsFixed(2)}',
-                  style: TextStyle(
-                    fontSize: AppTextStyles.labelSmall(context).fontSize!,
-                    color: Colors.green.shade700,
-                  ),
-                ),
-              ],
-            ),
-          ],
-        ],
-      ),
-    );
-  }
-
-  Widget _buildHistorialPagosSection(DetallesCreditoCliente credito) {
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        Row(
-          mainAxisAlignment: MainAxisAlignment.spaceBetween,
-          children: [
-            Text(
-              'Historial de Pagos',
-              style: Theme.of(context).textTheme.titleLarge,
-            ),
-            Container(
-              padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
-              decoration: BoxDecoration(
-                color: Colors.green.withOpacity(0.1),
-                borderRadius: BorderRadius.circular(12),
-              ),
-              child: Text(
-                '${credito.historialPagos.length}',
-                style: TextStyle(
-                  fontSize: AppTextStyles.bodySmall(context).fontSize!,
-                  color: Colors.green,
-                  fontWeight: FontWeight.w600,
-                ),
-              ),
-            ),
-          ],
-        ),
-        const SizedBox(height: 12),
-        ListView.builder(
-          shrinkWrap: true,
-          physics: const NeverScrollableScrollPhysics(),
-          itemCount: credito.historialPagos.length,
-          itemBuilder: (context, index) {
-            final pago = credito.historialPagos[index];
-            return _buildPagoCard(pago);
-          },
-        ),
-      ],
-    );
-  }
-
-  Widget _buildPagoCard(PagoCredito pago) {
-    return Container(
-      margin: const EdgeInsets.only(bottom: 12),
-      padding: const EdgeInsets.all(12),
-      decoration: BoxDecoration(
-        color: Colors.green.withOpacity(0.05),
-        border: Border.all(color: Colors.green.withOpacity(0.2)),
-        borderRadius: BorderRadius.circular(12),
-      ),
-      child: Row(
-        mainAxisAlignment: MainAxisAlignment.spaceBetween,
-        children: [
-          Expanded(
-            child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                if (pago.tipoPago?.nombre != null)
-                  Text(
-                    pago.tipoPago!.nombre,
-                    style: TextStyle(
-                      fontSize: AppTextStyles.bodyMedium(context).fontSize!,
-                      fontWeight: FontWeight.bold,
-                    ),
+                Expanded(
+                  child: CreditoMonto('Límite', _bs(credito.limiteCredito)),
+                ),
+                const SizedBox(width: 12),
+                Expanded(
+                  child: CreditoMonto(
+                    'Disponible',
+                    _bs(credito.saldoDisponible),
                   ),
-                if (pago.fechaPago != null)
-                  Text(
-                    'Fecha: ${pago.fechaPago}',
-                    style: TextStyle(
-                      fontSize: AppTextStyles.bodySmall(context).fontSize!,
-                      color: Colors.grey.shade600,
-                    ),
-                  ),
-                if (pago.numeroRecibo != null)
-                  Text(
-                    'Recibo: ${pago.numeroRecibo}',
-                    style: TextStyle(
-                      fontSize: AppTextStyles.labelSmall(context).fontSize!,
-                      color: Colors.grey.shade600,
-                    ),
-                  ),
+                ),
               ],
             ),
-          ),
-          Text(
-            'Bs. ${pago.monto.toStringAsFixed(2)}',
-            style: TextStyle(
-              fontSize: AppTextStyles.bodyMedium(context).fontSize!,
-              fontWeight: FontWeight.bold,
-              color: Colors.green,
+            if (uso > 100)
+              Padding(
+                padding: const EdgeInsets.only(top: 8),
+                child: Text(
+                  propio ? 'Pasaste tu límite' : 'Pasó su límite',
+                  style: TextStyle(
+                    fontSize: 14,
+                    fontWeight: FontWeight.w600,
+                    color: PedidoAviso.rojo(context),
+                  ),
+                ),
+              ),
+          ] else
+            CreditoMonto(
+              'Límite',
+              credito.habilitado ? 'Sin límite' : 'Crédito no habilitado',
             ),
-          ),
         ],
       ),
+    );
+  }
+}
+
+/// Una compra a crédito. Si tiene pagos, al tocarla se ven.
+class _Cuenta extends StatefulWidget {
+  final CreditoClienteCuenta cuenta;
+
+  const _Cuenta(this.cuenta, {super.key});
+
+  @override
+  State<_Cuenta> createState() => _CuentaState();
+}
+
+class _CuentaState extends State<_Cuenta> {
+  bool _abierta = false;
+
+  @override
+  Widget build(BuildContext context) {
+    final cuenta = widget.cuenta;
+    final pagos = cuenta.pagos ?? const <PagoCredito>[];
+    final suave = HomeEstilo.textoSuave(context);
+    final gris = TextStyle(fontSize: 13, color: suave);
+    final (estado, color) = switch (cuenta) {
+      _ when cuenta.anulada => ('Anulada', '#64748B'),
+      _ when cuenta.pagada => ('Pagada', '#16A34A'),
+      _ when cuenta.vencida => (
+        'Vencida hace ${_dias(cuenta.diasVencido ?? 0)}',
+        '#EF4444',
+      ),
+      _ => ('Por pagar', '#F59E0B'),
+    };
+
+    return Material(
+      color: Theme.of(context).cardColor,
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(HomeEstilo.radio),
+        side: BorderSide(color: HomeEstilo.borde(context)),
+      ),
+      clipBehavior: Clip.antiAlias,
+      child: InkWell(
+        onTap: pagos.isEmpty
+            ? null
+            : () => setState(() => _abierta = !_abierta),
+        child: Padding(
+          padding: const EdgeInsets.all(14),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Wrap(
+                alignment: WrapAlignment.spaceBetween,
+                crossAxisAlignment: WrapCrossAlignment.center,
+                spacing: 8,
+                runSpacing: 6,
+                children: [
+                  Text(
+                    cuenta.nombre,
+                    style: const TextStyle(
+                      fontSize: 15,
+                      fontWeight: FontWeight.w700,
+                    ),
+                  ),
+                  EstadoEtiqueta(estado, color),
+                ],
+              ),
+              const SizedBox(height: 6),
+              Text(
+                [
+                  // Las deudas cargadas a mano no tienen la fecha de la compra
+                  cuenta.venta?.fecha != null
+                      ? 'Compra del ${_fecha(cuenta.venta!.fecha)}'
+                      : 'Registrada el ${_fecha(cuenta.fechaRegistro)}',
+                  if (cuenta.debe)
+                    '${cuenta.vencida ? 'Venció' : 'Vence'} el '
+                        '${_fecha(cuenta.fechaVencimiento)}',
+                ].join(' · '),
+                style: gris,
+              ),
+              const SizedBox(height: 10),
+              Row(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Expanded(
+                    child: CreditoMonto('Total', _bs(cuenta.montoOriginal)),
+                  ),
+                  if (!cuenta.anulada) ...[
+                    const SizedBox(width: 12),
+                    Expanded(
+                      child: CreditoMonto(
+                        'Pagado',
+                        _bs(cuenta.montoOriginal - cuenta.saldoPendiente),
+                      ),
+                    ),
+                  ],
+                  if (cuenta.debe) ...[
+                    const SizedBox(width: 12),
+                    Expanded(
+                      child: CreditoMonto('Falta', _bs(cuenta.saldoPendiente)),
+                    ),
+                  ],
+                ],
+              ),
+              if (pagos.isNotEmpty) ...[
+                const SizedBox(height: 10),
+                Row(
+                  children: [
+                    Expanded(
+                      child: Text(
+                        pagos.length == 1 ? '1 pago' : '${pagos.length} pagos',
+                        style: TextStyle(
+                          fontSize: 14,
+                          fontWeight: FontWeight.w600,
+                          color: HomeEstilo.acento(context),
+                        ),
+                      ),
+                    ),
+                    Icon(
+                      _abierta ? Icons.expand_less : Icons.expand_more,
+                      color: HomeEstilo.acento(context),
+                      semanticLabel: _abierta ? 'Ocultar pagos' : 'Ver pagos',
+                    ),
+                  ],
+                ),
+                if (_abierta)
+                  for (final pago in pagos) _buildPago(pago),
+              ],
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _buildPago(PagoCredito pago) {
+    final recibo = pago.numeroRecibo?.trim() ?? '';
+    final detalle = [
+      ?pago.tipoPago?.nombre,
+      if (recibo.isNotEmpty) 'Recibo $recibo',
+      if (pago.anulado) 'Anulado',
+    ].join(' · ');
+
+    return CreditoPago(
+      fecha: _fecha(pago.fechaPago),
+      detalle: detalle,
+      monto: _bs(pago.monto),
+      anulado: pago.anulado,
     );
   }
 }

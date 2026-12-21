@@ -7,6 +7,7 @@ import 'package:distribuidora/config/app_urls.dart';
 import 'package:distribuidora/services/local_notification_service.dart';
 import 'package:distribuidora/services/api_service.dart';
 import 'package:distribuidora/services/websocket_service.dart';
+import 'package:distribuidora/services/promocion_navegacion.dart';
 import 'package:uuid/uuid.dart';
 
 import 'firebase_options.dart';
@@ -37,13 +38,24 @@ Future<void> _firebaseMessagingBackgroundHandler(RemoteMessage message) async {
 }
 
 class FirebaseMessagingService {
-  static final FirebaseMessagingService _instance = FirebaseMessagingService._internal();
+  static final FirebaseMessagingService _instance =
+      FirebaseMessagingService._internal();
 
   factory FirebaseMessagingService() {
     return _instance;
   }
 
   FirebaseMessagingService._internal();
+
+  /// Sube cada vez que llega (o se toca) un push de banner publicitario.
+  /// El inicio del cliente lo escucha para recargar el carrusel.
+  static final ValueNotifier<int> bannersActualizados = ValueNotifier<int>(0);
+
+  static void _avisarSiEsBanner(RemoteMessage message) {
+    if (message.data['tipo'] == 'banner_publicitario') {
+      bannersActualizados.value++;
+    }
+  }
 
   late FirebaseMessaging _firebaseMessaging;
   late LocalNotificationService _localNotificationService;
@@ -81,8 +93,13 @@ class FirebaseMessagingService {
       // Configurar handlers para notificaciones
       _setupNotificationHandlers();
 
-      // Registrar token de dispositivo
-      await registerDeviceToken();
+      // Registrar el token en segundo plano: va por internet (Firebase y el
+      // servidor) y con mala señal retrasaba la apertura de la app. Se vuelve
+      // a registrar al iniciar sesión o restaurarla.
+      registerDeviceToken().catchError((e) {
+        debugPrint('⚠️ Error registrando token FCM al iniciar: $e');
+        return false;
+      });
 
       _isInitialized = true;
 
@@ -98,21 +115,25 @@ class FirebaseMessagingService {
     try {
       debugPrint('📲 Solicitando permisos de notificaciones...');
 
-      NotificationSettings settings = await _firebaseMessaging.requestPermission(
-        alert: true,
-        announcement: true,
-        badge: true,
-        carPlay: false,
-        criticalAlert: false,
-        provisional: false,
-        sound: true,
-      );
+      NotificationSettings settings = await _firebaseMessaging
+          .requestPermission(
+            alert: true,
+            announcement: true,
+            badge: true,
+            carPlay: false,
+            criticalAlert: false,
+            provisional: false,
+            sound: true,
+          );
 
-      debugPrint('📲 Permiso de notificaciones: ${settings.authorizationStatus}');
+      debugPrint(
+        '📲 Permiso de notificaciones: ${settings.authorizationStatus}',
+      );
 
       if (settings.authorizationStatus == AuthorizationStatus.denied) {
         debugPrint('❌ Permiso de notificaciones denegado');
-      } else if (settings.authorizationStatus == AuthorizationStatus.authorized) {
+      } else if (settings.authorizationStatus ==
+          AuthorizationStatus.authorized) {
         debugPrint('✅ Permiso de notificaciones otorgado');
       }
     } catch (e) {
@@ -124,14 +145,19 @@ class FirebaseMessagingService {
   void _setupNotificationHandlers() {
     // 1️⃣ Notificaciones en FOREGROUND (app abierta)
     FirebaseMessaging.onMessage.listen((RemoteMessage message) {
-      debugPrint('🔔 Notificación recibida en FOREGROUND: ${message.messageId}');
+      debugPrint(
+        '🔔 Notificación recibida en FOREGROUND: ${message.messageId}',
+      );
       debugPrint('   Título: ${message.notification?.title}');
       debugPrint('   Body: ${message.notification?.body}');
       debugPrint('   Data: ${message.data}');
 
+      _avisarSiEsBanner(message);
+
       // 🔁 Evitar duplicados: los eventos que también llegan por WebSocket ya
       // muestran su notificación local cuando la app está abierta y conectada.
-      if (message.data['realtime'] == 'true' && WebSocketService().isConnected) {
+      if (message.data['realtime'] == 'true' &&
+          WebSocketService().isConnected) {
         debugPrint('   ↪️ Ignorada en foreground (ya llegó por WebSocket)');
         return;
       }
@@ -143,6 +169,7 @@ class FirebaseMessagingService {
         descripcion: message.notification?.body ?? 'Nueva notificación',
         tipo: message.data['tipo'] ?? 'informativo',
         imageUrl: message.data['image_url'], // Pasar imagen si existe
+        productoId: PromocionNavegacion.productoIdDe(message.data),
       );
     });
 
@@ -159,14 +186,19 @@ class FirebaseMessagingService {
     // 4️⃣ Cuando la app se abre desde una notificación (cold start)
     _firebaseMessaging.getInitialMessage().then((RemoteMessage? message) {
       if (message != null) {
-        debugPrint('🚀 App abierta desde notificación (cold start): ${message.messageId}');
-        _handleNotificationTap(message);
+        debugPrint(
+          '🚀 App abierta desde notificación (cold start): ${message.messageId}',
+        );
+        _handleNotificationTap(message, appArrancando: true);
       }
     });
   }
 
   /// Manejar cuando el usuario hace clic en una notificación
-  void _handleNotificationTap(RemoteMessage message) {
+  void _handleNotificationTap(
+    RemoteMessage message, {
+    bool appArrancando = false,
+  }) {
     debugPrint('📌 Manejando clic en notificación...');
     debugPrint('   ID: ${message.messageId}');
     debugPrint('   Data: ${message.data}');
@@ -176,6 +208,18 @@ class FirebaseMessagingService {
     final tipo = message.data['tipo'];
 
     debugPrint('   Tipo: $tipo, ID Notificación: $notificacionId');
+
+    _avisarSiEsBanner(message);
+
+    // Promoción de un producto o combo: abrir su detalle
+    final productoId = PromocionNavegacion.productoIdDe(message.data);
+    if (productoId != null) {
+      if (appArrancando) {
+        PromocionNavegacion.dejarPendiente(productoId);
+      } else {
+        PromocionNavegacion.abrirProducto(productoId);
+      }
+    }
 
     // Ejemplo: navegar según el tipo
     // if (tipo == 'oferta') {
@@ -189,7 +233,10 @@ class FirebaseMessagingService {
   Future<String?> getToken() async {
     try {
       final token = await _firebaseMessaging.getToken();
-      debugPrint('🔑 Token FCM obtenido: ${token?.substring(0, 50)}...');
+      // El token no se imprime: con él se pueden enviar notificaciones al equipo
+      debugPrint(
+        token != null ? '🔑 Token FCM obtenido' : '⚠️ No se obtuvo token FCM',
+      );
       return token;
     } catch (e) {
       debugPrint('❌ Error obteniendo token FCM: $e');
@@ -288,12 +335,8 @@ class FirebaseMessagingService {
       );
       final response = await dio.post(
         '${AppUrls.baseUrl}/fcm/desactivar-token',
-        data: {
-          'dispositivo_id': dispositivoId,
-        },
-        options: Options(
-          contentType: Headers.jsonContentType,
-        ),
+        data: {'dispositivo_id': dispositivoId},
+        options: Options(contentType: Headers.jsonContentType),
       );
 
       if (response.statusCode == 200) {

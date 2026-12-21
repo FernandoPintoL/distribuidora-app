@@ -8,7 +8,7 @@ import 'product_card_price_section.dart';
 import 'product_card_quantity_controls.dart';
 
 /// Widget base compartido para mostrar información del producto (imagen, nombre, código, precio)
-/// Se reutiliza en ProductListItem y CarritoItemCard
+/// Se reutiliza en ProductGridItem
 class ProductCardBase extends StatefulWidget {
   final Producto product;
   final int quantity;

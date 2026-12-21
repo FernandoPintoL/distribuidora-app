@@ -1,8 +1,10 @@
-import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:google_maps_flutter/google_maps_flutter.dart';
 import '../../models/orden_del_dia.dart';
-import '../../config/config.dart';
+import '../../widgets/widgets.dart';
+import '../chofer/widgets/prestamo_piezas.dart';
+import '../cliente/widgets/home/home_estilo.dart';
+import 'widgets/orden_piezas.dart';
 
 class MapaOrdenDelDiaScreen extends StatefulWidget {
   final List<ClienteOrdenDelDia> clientes;
@@ -28,10 +30,7 @@ class _MapaOrdenDelDiaScreenState extends State<MapaOrdenDelDiaScreen> {
   void _buildMarkers() {
     final markers = <Marker>{};
     for (final cliente in widget.clientes) {
-      final lat = cliente.direccion.latitud;
-      final lng = cliente.direccion.longitud;
-
-      if (lat == null || lng == null) continue;
+      if (!cliente.tieneMapa) continue;
 
       final hue = cliente.visitado
           ? BitmapDescriptor.hueGreen
@@ -40,7 +39,10 @@ class _MapaOrdenDelDiaScreenState extends State<MapaOrdenDelDiaScreen> {
       markers.add(
         Marker(
           markerId: MarkerId('cliente_${cliente.clienteId}'),
-          position: LatLng(lat, lng),
+          position: LatLng(
+            cliente.direccion.latitud!,
+            cliente.direccion.longitud!,
+          ),
           infoWindow: InfoWindow(
             title: cliente.nombre,
             snippet: cliente.direccion.direccion ?? 'Sin dirección',
@@ -52,7 +54,7 @@ class _MapaOrdenDelDiaScreenState extends State<MapaOrdenDelDiaScreen> {
         ),
       );
     }
-    setState(() => _markers = markers);
+    _markers = markers;
   }
 
   void _fitMarkersInView() {
@@ -84,164 +86,87 @@ class _MapaOrdenDelDiaScreenState extends State<MapaOrdenDelDiaScreen> {
       northeast: LatLng(maxLat, maxLng),
     );
 
-    _mapController!.animateCamera(
-      CameraUpdate.newLatLngBounds(bounds, 80),
-    );
+    _mapController!.animateCamera(CameraUpdate.newLatLngBounds(bounds, 80));
   }
 
   @override
   Widget build(BuildContext context) {
-    final visitados = widget.clientes
-        .where((c) => c.visitado && c.direccion.latitud != null && c.direccion.longitud != null)
-        .length;
-    final pendientes = _markers.length - visitados;
+    final conMapa = widget.clientes.where((c) => c.tieneMapa);
+    final visitados = conMapa.where((c) => c.visitado).length;
+    final sinMapa = widget.clientes.length - conMapa.length;
+    final satelite = _mapType == MapType.satellite;
+    final elegido = _clienteSeleccionado;
 
     return Scaffold(
-      appBar: AppBar(
-        title: const Text('Mapa de Visitas'),
-        elevation: 0,
-        flexibleSpace: Container(
-          decoration: BoxDecoration(color: AppGradients.teal),
-        ),
+      appBar: CustomGradientAppBar(
+        title: 'Mapa de visitas',
         actions: [
           IconButton(
-            icon: Icon(
-              _mapType == MapType.satellite
-                  ? Icons.map_outlined
-                  : Icons.satellite_alt,
-              color: Colors.white,
+            icon: Icon(satelite ? Icons.map_outlined : Icons.satellite_alt),
+            tooltip: satelite ? 'Ver mapa normal' : 'Ver satelital',
+            onPressed: () => setState(
+              () => _mapType = satelite ? MapType.normal : MapType.satellite,
             ),
-            tooltip: 'Cambiar vista',
-            onPressed: () {
-              setState(() {
-                _mapType = _mapType == MapType.satellite
-                    ? MapType.normal
-                    : MapType.satellite;
-              });
-            },
           ),
         ],
       ),
-      body: Stack(
+      body: Column(
         children: [
-          // Mapa
-          GoogleMap(
-            initialCameraPosition: const CameraPosition(
-              target: LatLng(0, 0),
-              zoom: 10,
-            ),
-            onMapCreated: (controller) {
-              _mapController = controller;
-              Future.delayed(const Duration(milliseconds: 300), _fitMarkersInView);
-            },
-            markers: _markers,
-            mapType: _mapType,
-            myLocationButtonEnabled: false,
-            zoomControlsEnabled: false,
-          ),
-
-          // Leyenda (arriba a la derecha)
-          Positioned(
-            top: 16,
-            right: 16,
-            child: Container(
-              padding: const EdgeInsets.all(12),
-              decoration: BoxDecoration(
-                color: Colors.white,
-                borderRadius: BorderRadius.circular(8),
+          Expanded(
+            child: GoogleMap(
+              initialCameraPosition: CameraPosition(
+                target: _markers.firstOrNull?.position ?? const LatLng(0, 0),
+                zoom: 13,
               ),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  Row(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      Container(
-                        width: 12,
-                        height: 12,
-                        decoration: const BoxDecoration(
-                          shape: BoxShape.circle,
-                          color: Colors.green,
-                        ),
-                      ),
-                      const SizedBox(width: 8),
-                      const Text(
-                        'Visitado',
-                        style: TextStyle(fontSize: 12, fontWeight: FontWeight.w500),
-                      ),
-                    ],
-                  ),
-                  const SizedBox(height: 8),
-                  Row(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      Container(
-                        width: 12,
-                        height: 12,
-                        decoration: const BoxDecoration(
-                          shape: BoxShape.circle,
-                          color: Colors.amber,
-                        ),
-                      ),
-                      const SizedBox(width: 8),
-                      const Text(
-                        'Pendiente',
-                        style: TextStyle(fontSize: 12, fontWeight: FontWeight.w500),
-                      ),
-                    ],
-                  ),
-                ],
-              ),
+              onMapCreated: (controller) {
+                _mapController = controller;
+                Future.delayed(const Duration(milliseconds: 300), () {
+                  if (mounted) _fitMarkersInView();
+                });
+              },
+              markers: _markers,
+              mapType: _mapType,
+              myLocationButtonEnabled: false,
+              zoomControlsEnabled: false,
             ),
           ),
-
-          // Barra de estadísticas (abajo)
-          Positioned(
-            bottom: 0,
-            left: 0,
-            right: 0,
-            child: Container(
-              padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
-              decoration: BoxDecoration(
-                color: Colors.white.withOpacity(0.95),
-              ),
-              child: Column(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  Row(
-                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                    children: [
-                      Text(
-                        '$visitados visitados',
-                        style: const TextStyle(
-                          fontSize: 14,
-                          fontWeight: FontWeight.w600,
-                          color: Colors.green,
+          Container(
+            width: double.infinity,
+            decoration: BoxDecoration(
+              color: Theme.of(context).cardColor,
+              border: Border(top: BorderSide(color: HomeEstilo.borde(context))),
+            ),
+            child: SafeArea(
+              top: false,
+              child: Padding(
+                padding: const EdgeInsets.all(16),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Wrap(
+                      spacing: 16,
+                      runSpacing: 6,
+                      children: [
+                        _leyenda(
+                          const Color(0xFF16A34A),
+                          'Visitados',
+                          visitados,
                         ),
-                      ),
-                      Text(
-                        '$pendientes pendientes',
-                        style: const TextStyle(
-                          fontSize: 14,
-                          fontWeight: FontWeight.w600,
-                          color: Colors.amber,
+                        _leyenda(
+                          const Color(0xFFFACC15),
+                          'Pendientes',
+                          conMapa.length - visitados,
                         ),
-                      ),
-                      Text(
-                        'Total: ${_markers.length}',
-                        style: const TextStyle(
-                          fontSize: 14,
-                          fontWeight: FontWeight.w600,
-                        ),
-                      ),
+                        if (sinMapa > 0)
+                          _leyenda(Colors.grey, 'Sin ubicación', sinMapa),
+                      ],
+                    ),
+                    if (elegido != null) ...[
+                      const SizedBox(height: 12),
+                      _buildElegido(elegido),
                     ],
-                  ),
-                  if (_clienteSeleccionado != null) ...[
-                    const SizedBox(height: 12),
-                    _buildClienteDetailCard(),
                   ],
-                ],
+                ),
               ),
             ),
           ),
@@ -250,86 +175,56 @@ class _MapaOrdenDelDiaScreenState extends State<MapaOrdenDelDiaScreen> {
     );
   }
 
-  Widget _buildClienteDetailCard() {
-    final cliente = _clienteSeleccionado!;
-    return GestureDetector(
-      onTap: () {}, // Evita cerrar la tarjeta al tocar dentro
-      child: Container(
-        width: double.infinity,
-        padding: const EdgeInsets.all(12),
-        decoration: BoxDecoration(
-          color: Colors.grey[50],
-          borderRadius: BorderRadius.circular(8),
-          border: Border.all(
-            color: cliente.visitado ? Colors.green : Colors.amber,
-            width: 1.5,
-          ),
-        ),
+  Widget _leyenda(Color color, String nombre, int cantidad) => Row(
+    mainAxisSize: MainAxisSize.min,
+    children: [
+      CircleAvatar(radius: 5, backgroundColor: color),
+      const SizedBox(width: 6),
+      Text(
+        '$nombre: $cantidad',
+        style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w600),
+      ),
+    ],
+  );
+
+  Widget _buildElegido(ClienteOrdenDelDia cliente) => Row(
+    crossAxisAlignment: CrossAxisAlignment.start,
+    children: [
+      PrestamoFoto(nombre: cliente.nombre, foto: cliente.fotoPerfil),
+      const SizedBox(width: 12),
+      Expanded(
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
-          mainAxisSize: MainAxisSize.min,
           children: [
-            Row(
-              mainAxisAlignment: MainAxisAlignment.spaceBetween,
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text(
-                        cliente.nombre,
-                        style: const TextStyle(
-                          fontSize: 14,
-                          fontWeight: FontWeight.bold,
-                        ),
-                        maxLines: 2,
-                        overflow: TextOverflow.ellipsis,
-                      ),
-                      if (cliente.direccion.direccion != null) ...[
-                        const SizedBox(height: 4),
-                        Text(
-                          cliente.direccion.direccion!,
-                          style: TextStyle(
-                            fontSize: 12,
-                            color: Colors.grey[600],
-                          ),
-                          maxLines: 2,
-                          overflow: TextOverflow.ellipsis,
-                        ),
-                      ],
-                    ],
-                  ),
-                ),
-                const SizedBox(width: 8),
-                IconButton(
-                  icon: const Icon(Icons.close, size: 20),
-                  onPressed: () => setState(() => _clienteSeleccionado = null),
-                  padding: EdgeInsets.zero,
-                  constraints: const BoxConstraints(),
-                ),
-              ],
+            Text(
+              cliente.nombre,
+              style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w700),
             ),
-            if (cliente.visitado && cliente.visitadoALas != null) ...[
-              const SizedBox(height: 8),
-              Row(
-                children: [
-                  Icon(Icons.done_all, size: 16, color: Colors.green),
-                  const SizedBox(width: 6),
-                  Text(
-                    'Visitado a las ${cliente.visitadoALas}',
-                    style: const TextStyle(
-                      fontSize: 12,
-                      fontWeight: FontWeight.w600,
-                      color: Colors.green,
-                    ),
-                  ),
-                ],
+            const SizedBox(height: 4),
+            Wrap(
+              spacing: 8,
+              runSpacing: 4,
+              children: [VisitaEtiqueta(cliente), Text(cliente.horario)],
+            ),
+            if (cliente.lugar.isNotEmpty)
+              PrestamoDato(
+                Icons.location_on_outlined,
+                cliente.lugar,
+                lineas: 3,
               ),
-            ],
+            if (cliente.visitado && cliente.detalleVisita.isNotEmpty)
+              PrestamoDato(
+                Icons.event_available_outlined,
+                'Visita ${cliente.detalleVisita}',
+              ),
           ],
         ),
       ),
-    );
-  }
+      IconButton(
+        onPressed: () => setState(() => _clienteSeleccionado = null),
+        tooltip: 'Cerrar',
+        icon: const Icon(Icons.close),
+      ),
+    ],
+  );
 }

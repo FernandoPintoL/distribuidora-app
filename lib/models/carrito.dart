@@ -34,6 +34,14 @@ class Carrito {
     return subtotal;
   }
 
+  /// Lo que se ahorra respecto del precio de venta normal.
+  double get ahorro {
+    return items.fold(0.0, (suma, item) {
+      final rebaja = item.producto.precioVentaFinal - item.precioUnitario;
+      return rebaja > 0 ? suma + rebaja * item.cantidad : suma;
+    });
+  }
+
   int get cantidadItems {
     return items.length;
   }

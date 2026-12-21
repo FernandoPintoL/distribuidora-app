@@ -19,6 +19,7 @@ class PrestamosProvider extends ChangeNotifier {
   bool _loadingProveedores = false;
 
   String? _error;
+  String? _errorCarga;
 
   // Getters
   List<PrestamoCliente> get prestamosClientes => _prestamosClientes;
@@ -33,15 +34,39 @@ class PrestamosProvider extends ChangeNotifier {
       _loadingClientes || _loadingEventos || _loadingProveedores;
   String? get error => _error;
 
+  /// Por qué no se pudo cargar alguna de las listas.
+  String? get errorCarga => _errorCarga;
+
   /// Obtener total de préstamos pendientes
   int get totalPrestamos =>
       _prestamosClientes.length +
       _prestamosEventos.length +
       _prestamosProveedores.length;
 
+  static const _sinRespuesta =
+      'El servidor no respondió. Revisa la lista antes de volver a intentarlo.';
+
+  /// Lo que explica el servidor cuando rechaza algo.
+  static String _mensaje(dynamic datos) {
+    if (datos is! Map) return 'El servidor no aceptó los datos';
+    final errores = datos['errores'];
+    final detalle = errores is List
+        ? errores.join('\n')
+        : errores is Map
+        ? errores.values.expand((e) => e is List ? e : [e]).join('\n')
+        : '';
+    final mensaje = '${datos['message'] ?? ''}';
+    // Los de crear préstamo ya los trae en el mensaje
+    return [
+      if (mensaje.isNotEmpty) mensaje,
+      if (detalle.isNotEmpty && !mensaje.contains(':')) detalle,
+      if (mensaje.isEmpty && detalle.isEmpty) 'El servidor no aceptó los datos',
+    ].join('\n');
+  }
+
   /// Cargar préstamos - Si choferId es 0, obtiene del token JWT
   Future<void> cargarPrestamosDelChofer(int choferId) async {
-    _error = null;
+    _errorCarga = null;
     notifyListeners();
 
     try {
@@ -56,7 +81,7 @@ class PrestamosProvider extends ChangeNotifier {
       );
       notifyListeners();
     } catch (e) {
-      _error = 'Error cargando préstamos: $e';
+      _errorCarga = 'Revisa tu conexión e intenta de nuevo';
       debugPrint('❌ Error: $e');
       notifyListeners();
     }
@@ -69,7 +94,11 @@ class PrestamosProvider extends ChangeNotifier {
 
     try {
       // ✅ REFACTORIZADO: Si choferId es 0, no enviar parámetro (backend obtiene del token)
-      final queryParams = choferId != 0 ? {'chofer_id': choferId} : null;
+      final queryParams = {
+        // Sin esto el servidor solo manda los últimos 15
+        'per_page': 100,
+        if (choferId != 0) 'chofer_id': choferId,
+      };
       final response = await _apiService.get(
         '/prestamos-cliente',
         queryParameters: queryParams,
@@ -85,14 +114,14 @@ class PrestamosProvider extends ChangeNotifier {
         } catch (e) {
           debugPrint('❌ Error mapeando prestamos clientes: $e');
           _prestamosClientes = [];
-          _error = 'Error procesando préstamos de clientes';
+          _errorCarga = 'Error procesando préstamos de clientes';
         }
       } else {
-        _error = 'Error cargando préstamos a clientes';
+        _errorCarga = 'Error cargando préstamos a clientes';
         debugPrint('❌ Error status: ${response.statusCode}');
       }
     } catch (e) {
-      _error = 'Error: $e';
+      _errorCarga = 'Revisa tu conexión e intenta de nuevo';
       debugPrint('❌ Exception: $e');
     } finally {
       _loadingClientes = false;
@@ -107,7 +136,11 @@ class PrestamosProvider extends ChangeNotifier {
 
     try {
       // ✅ REFACTORIZADO: Si choferId es 0, no enviar parámetro (backend obtiene del token)
-      final queryParams = choferId != 0 ? {'chofer_id': choferId} : null;
+      final queryParams = {
+        // Sin esto el servidor solo manda los últimos 15
+        'per_page': 100,
+        if (choferId != 0) 'chofer_id': choferId,
+      };
       final response = await _apiService.get(
         '/prestamos-evento',
         queryParameters: queryParams,
@@ -123,14 +156,14 @@ class PrestamosProvider extends ChangeNotifier {
         } catch (e) {
           debugPrint('❌ Error mapeando prestamos eventos: $e');
           _prestamosEventos = [];
-          _error = 'Error procesando préstamos de eventos';
+          _errorCarga = 'Error procesando préstamos de eventos';
         }
       } else {
-        _error = 'Error cargando préstamos a eventos';
+        _errorCarga = 'Error cargando préstamos a eventos';
         debugPrint('❌ Error status: ${response.statusCode}');
       }
     } catch (e) {
-      _error = 'Error: $e';
+      _errorCarga = 'Revisa tu conexión e intenta de nuevo';
       debugPrint('❌ Exception: $e');
     } finally {
       _loadingEventos = false;
@@ -145,7 +178,11 @@ class PrestamosProvider extends ChangeNotifier {
 
     try {
       // ✅ REFACTORIZADO: Si choferId es 0, no enviar parámetro (backend obtiene del token)
-      final queryParams = choferId != 0 ? {'chofer_id': choferId} : null;
+      final queryParams = {
+        // Sin esto el servidor solo manda los últimos 15
+        'per_page': 100,
+        if (choferId != 0) 'chofer_id': choferId,
+      };
       final response = await _apiService.get(
         '/prestamos-proveedor',
         queryParameters: queryParams,
@@ -163,14 +200,14 @@ class PrestamosProvider extends ChangeNotifier {
         } catch (e) {
           debugPrint('❌ Error mapeando prestamos proveedores: $e');
           _prestamosProveedores = [];
-          _error = 'Error procesando préstamos de proveedores';
+          _errorCarga = 'Error procesando préstamos de proveedores';
         }
       } else {
-        _error = 'Error cargando préstamos a proveedores';
+        _errorCarga = 'Error cargando préstamos a proveedores';
         debugPrint('❌ Error status: ${response.statusCode}');
       }
     } catch (e) {
-      _error = 'Error: $e';
+      _errorCarga = 'Revisa tu conexión e intenta de nuevo';
       debugPrint('❌ Exception: $e');
     } finally {
       _loadingProveedores = false;
@@ -198,7 +235,9 @@ class PrestamosProvider extends ChangeNotifier {
         data: payload,
       );
 
-      debugPrint('📬 Respuesta: Status=${response.statusCode}, Body=${response.data}');
+      debugPrint(
+        '📬 Respuesta: Status=${response.statusCode}, Body=${response.data}',
+      );
 
       if (response.statusCode == 201 || response.statusCode == 200) {
         _prestamosClientes.removeWhere((p) => p.id == prestamoId);
@@ -206,12 +245,12 @@ class PrestamosProvider extends ChangeNotifier {
         return true;
       }
 
-      _error = 'Error HTTP ${response.statusCode}: ${response.data}';
+      _error = _mensaje(response.data);
       notifyListeners();
       return false;
     } catch (e) {
-      _error = 'Error registrando devolución: $e';
-      debugPrint('❌ Error: $_error');
+      _error = _sinRespuesta;
+      debugPrint('❌ Error registrando devolución: $e');
       notifyListeners();
       return false;
     }
@@ -235,7 +274,9 @@ class PrestamosProvider extends ChangeNotifier {
         data: payload,
       );
 
-      debugPrint('📬 Respuesta: Status=${response.statusCode}, Body=${response.data}');
+      debugPrint(
+        '📬 Respuesta: Status=${response.statusCode}, Body=${response.data}',
+      );
 
       if (response.statusCode == 201 || response.statusCode == 200) {
         _prestamosEventos.removeWhere((p) => p.id == prestamoId);
@@ -243,12 +284,12 @@ class PrestamosProvider extends ChangeNotifier {
         return true;
       }
 
-      _error = 'Error HTTP ${response.statusCode}: ${response.data}';
+      _error = _mensaje(response.data);
       notifyListeners();
       return false;
     } catch (e) {
-      _error = 'Error registrando devolución: $e';
-      debugPrint('❌ Error: $_error');
+      _error = _sinRespuesta;
+      debugPrint('❌ Error registrando devolución: $e');
       notifyListeners();
       return false;
     }
@@ -270,9 +311,12 @@ class PrestamosProvider extends ChangeNotifier {
         notifyListeners();
         return true;
       }
+      _error = _mensaje(response.data);
+      notifyListeners();
       return false;
     } catch (e) {
-      _error = 'Error registrando devolución: $e';
+      _error = _sinRespuesta;
+      debugPrint('❌ Error registrando devolución: $e');
       notifyListeners();
       return false;
     }
@@ -298,16 +342,14 @@ class PrestamosProvider extends ChangeNotifier {
         return true;
       } else {
         // ✅ Extraer mensaje de error del backend
-        final mensaje = response.data is Map
-            ? response.data['message'] ?? 'Error creando préstamo'
-            : 'Error creando préstamo';
+        final mensaje = _mensaje(response.data);
         _error = mensaje;
         debugPrint('❌ Error status: ${response.statusCode}, mensaje: $mensaje');
         notifyListeners();
         return false;
       }
     } catch (e) {
-      _error = 'Error: $e';
+      _error = _sinRespuesta;
       debugPrint('❌ Exception: $e');
       notifyListeners();
       return false;
@@ -334,16 +376,14 @@ class PrestamosProvider extends ChangeNotifier {
         return true;
       } else {
         // ✅ Extraer mensaje de error del backend
-        final mensaje = response.data is Map
-            ? response.data['message'] ?? 'Error creando préstamo'
-            : 'Error creando préstamo';
+        final mensaje = _mensaje(response.data);
         _error = mensaje;
         debugPrint('❌ Error status: ${response.statusCode}, mensaje: $mensaje');
         notifyListeners();
         return false;
       }
     } catch (e) {
-      _error = 'Error: $e';
+      _error = _sinRespuesta;
       debugPrint('❌ Exception: $e');
       notifyListeners();
       return false;
@@ -370,16 +410,14 @@ class PrestamosProvider extends ChangeNotifier {
         return true;
       } else {
         // ✅ Extraer mensaje de error del backend
-        final mensaje = response.data is Map
-            ? response.data['message'] ?? 'Error creando préstamo'
-            : 'Error creando préstamo';
+        final mensaje = _mensaje(response.data);
         _error = mensaje;
         debugPrint('❌ Error status: ${response.statusCode}, mensaje: $mensaje');
         notifyListeners();
         return false;
       }
     } catch (e) {
-      _error = 'Error: $e';
+      _error = _sinRespuesta;
       debugPrint('❌ Exception: $e');
       notifyListeners();
       return false;
@@ -387,15 +425,16 @@ class PrestamosProvider extends ChangeNotifier {
   }
 
   /// Anular préstamo a cliente
-  Future<bool> anularPrestamoCliente(int prestamoId, {String? razonAnulacion}) async {
+  Future<bool> anularPrestamoCliente(
+    int prestamoId, {
+    String? razonAnulacion,
+  }) async {
     try {
       debugPrint('📤 Anulando préstamo a cliente: $prestamoId');
 
       final response = await _apiService.post(
         '/prestamos-cliente/$prestamoId/anular',
-        data: {
-          'razon_anulacion': razonAnulacion,
-        },
+        data: {'razon_anulacion': razonAnulacion},
       );
 
       if (response.statusCode == 200) {
@@ -403,16 +442,14 @@ class PrestamosProvider extends ChangeNotifier {
         notifyListeners();
         return true;
       } else {
-        final mensaje = response.data is Map
-            ? response.data['message'] ?? 'Error anulando préstamo'
-            : 'Error anulando préstamo';
+        final mensaje = _mensaje(response.data);
         _error = mensaje;
         debugPrint('❌ Error: $mensaje');
         notifyListeners();
         return false;
       }
     } catch (e) {
-      _error = 'Error: $e';
+      _error = _sinRespuesta;
       debugPrint('❌ Exception: $e');
       notifyListeners();
       return false;
@@ -420,15 +457,16 @@ class PrestamosProvider extends ChangeNotifier {
   }
 
   /// Anular préstamo a evento
-  Future<bool> anularPrestamoEvento(int prestamoId, {String? razonAnulacion}) async {
+  Future<bool> anularPrestamoEvento(
+    int prestamoId, {
+    String? razonAnulacion,
+  }) async {
     try {
       debugPrint('📤 Anulando préstamo a evento: $prestamoId');
 
       final response = await _apiService.post(
         '/prestamos-evento/$prestamoId/anular',
-        data: {
-          'razon_anulacion': razonAnulacion,
-        },
+        data: {'razon_anulacion': razonAnulacion},
       );
 
       if (response.statusCode == 200) {
@@ -436,16 +474,14 @@ class PrestamosProvider extends ChangeNotifier {
         notifyListeners();
         return true;
       } else {
-        final mensaje = response.data is Map
-            ? response.data['message'] ?? 'Error anulando préstamo'
-            : 'Error anulando préstamo';
+        final mensaje = _mensaje(response.data);
         _error = mensaje;
         debugPrint('❌ Error: $mensaje');
         notifyListeners();
         return false;
       }
     } catch (e) {
-      _error = 'Error: $e';
+      _error = _sinRespuesta;
       debugPrint('❌ Exception: $e');
       notifyListeners();
       return false;
@@ -453,15 +489,16 @@ class PrestamosProvider extends ChangeNotifier {
   }
 
   /// Anular préstamo a proveedor
-  Future<bool> anularPrestamoProveedor(int prestamoId, {String? razonAnulacion}) async {
+  Future<bool> anularPrestamoProveedor(
+    int prestamoId, {
+    String? razonAnulacion,
+  }) async {
     try {
       debugPrint('📤 Anulando préstamo a proveedor: $prestamoId');
 
       final response = await _apiService.post(
         '/prestamos-proveedor/$prestamoId/anular',
-        data: {
-          'razon_anulacion': razonAnulacion,
-        },
+        data: {'razon_anulacion': razonAnulacion},
       );
 
       if (response.statusCode == 200) {
@@ -469,17 +506,45 @@ class PrestamosProvider extends ChangeNotifier {
         notifyListeners();
         return true;
       } else {
-        final mensaje = response.data is Map
-            ? response.data['message'] ?? 'Error anulando préstamo'
-            : 'Error anulando préstamo';
+        final mensaje = _mensaje(response.data);
         _error = mensaje;
         debugPrint('❌ Error: $mensaje');
         notifyListeners();
         return false;
       }
     } catch (e) {
-      _error = 'Error: $e';
+      _error = _sinRespuesta;
       debugPrint('❌ Exception: $e');
+      notifyListeners();
+      return false;
+    }
+  }
+
+  /// Anular una devolución ('cliente', 'evento' o 'proveedor').
+  /// POST /api/prestamos-{tipo}/{prestamo}/devoluciones/{devolucion}/anular
+  Future<bool> anularDevolucion(
+    String tipo,
+    int prestamoId,
+    int devolucionId, {
+    required String razonAnulacion,
+  }) async {
+    try {
+      final response = await _apiService.post(
+        '/prestamos-$tipo/$prestamoId/devoluciones/$devolucionId/anular',
+        data: {'razon_anulacion': razonAnulacion},
+      );
+
+      if (response.statusCode == 200) {
+        _error = null;
+        notifyListeners();
+        return true;
+      }
+      _error = _mensaje(response.data);
+      notifyListeners();
+      return false;
+    } catch (e) {
+      _error = _sinRespuesta;
+      debugPrint('❌ Error anulando devolución: $e');
       notifyListeners();
       return false;
     }

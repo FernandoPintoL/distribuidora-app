@@ -89,7 +89,7 @@ class VisitaService {
     }
   }
 
-  /// Obtener mis visitas
+  /// Historial de visitas, de todos o con [soloMias]. Fechas "2026-12-17".
   Future<PaginatedResponse<VisitaPreventistaCliente>> obtenerMisVisitas({
     int page = 1,
     int perPage = 20,
@@ -98,11 +98,13 @@ class VisitaService {
     EstadoVisitaPreventista? estadoVisita,
     TipoVisitaPreventista? tipoVisita,
     int? clienteId,
+    bool soloMias = false,
   }) async {
     try {
       final queryParams = <String, dynamic>{
         'page': page,
         'per_page': perPage,
+        if (soloMias) 'solo_mias': 1,
       };
 
       if (fechaInicio != null && fechaFin != null) {
@@ -172,40 +174,32 @@ class VisitaService {
     }
   }
 
-  /// Obtener estadísticas de mis visitas
-  Future<ApiResponse<Map<String, dynamic>>> obtenerEstadisticas({
+  /// Resumen de las visitas, con los filtros del historial.
+  Future<ApiResponse<ResumenVisitas>> obtenerResumen({
     String? fechaInicio,
     String? fechaFin,
+    TipoVisitaPreventista? tipoVisita,
+    bool soloMias = false,
   }) async {
     try {
-      final queryParams = <String, dynamic>{};
-
-      if (fechaInicio != null && fechaFin != null) {
-        queryParams['fecha_inicio'] = fechaInicio;
-        queryParams['fecha_fin'] = fechaFin;
-      }
-
       final response = await _apiService.get(
         '/visitas/estadisticas',
-        queryParameters: queryParams,
+        queryParameters: {
+          'fecha_inicio': ?fechaInicio,
+          'fecha_fin': ?fechaFin,
+          'tipo_visita': ?tipoVisita?.name,
+          if (soloMias) 'solo_mias': 1,
+        },
       );
 
-      return ApiResponse<Map<String, dynamic>>.fromJson(
+      return ApiResponse<ResumenVisitas>.fromJson(
         response.data,
-        (data) => data,
+        ResumenVisitas.fromJson,
       );
     } on DioException catch (e) {
-      return ApiResponse<Map<String, dynamic>>(
-        success: false,
-        message: _getErrorMessage(e),
-        data: null,
-      );
+      return ApiResponse(success: false, message: _getErrorMessage(e));
     } catch (e) {
-      return ApiResponse<Map<String, dynamic>>(
-        success: false,
-        message: 'Error inesperado: ${e.toString()}',
-        data: null,
-      );
+      return ApiResponse(success: false, message: 'Error inesperado: $e');
     }
   }
 
@@ -264,46 +258,12 @@ class VisitaService {
     }
   }
 
-  /// ✅ MEJORADO: Obtener orden del día con filtros avanzados
-  /// Parámetros opcionales:
-  /// - fecha: YYYY-MM-DD (default: hoy)
-  /// - cliente_nombre: búsqueda por nombre o código
-  /// - cliente_codigo: búsqueda por código
-  /// - hora_inicio: HH:MM (filtra ventanas >= esta hora)
-  /// - hora_fin: HH:MM (filtra ventanas <= esta hora)
-  /// - preventista_id: filtra por preventista
-  Future<ApiResponse<OrdenDelDia>> obtenerOrdenDelDia({
-    String? fecha,
-    String? clienteNombre,
-    String? clienteCodigo,
-    String? horaInicio,
-    String? horaFin,
-    int? preventistaId,
-  }) async {
+  /// Clientes a visitar en [fecha].
+  Future<ApiResponse<OrdenDelDia>> obtenerOrdenDelDia(DateTime fecha) async {
     try {
-      final params = <String, dynamic>{};
-      if (fecha != null) {
-        params['fecha'] = fecha;
-      }
-      if (clienteNombre != null && clienteNombre.isNotEmpty) {
-        params['cliente_nombre'] = clienteNombre;
-      }
-      if (clienteCodigo != null && clienteCodigo.isNotEmpty) {
-        params['cliente_codigo'] = clienteCodigo;
-      }
-      if (horaInicio != null && horaInicio.isNotEmpty) {
-        params['hora_inicio'] = horaInicio;
-      }
-      if (horaFin != null && horaFin.isNotEmpty) {
-        params['hora_fin'] = horaFin;
-      }
-      if (preventistaId != null) {
-        params['preventista_id'] = preventistaId;
-      }
-
       final response = await _apiService.get(
         '/visitas/orden-del-dia',
-        queryParameters: params.isNotEmpty ? params : null,
+        queryParameters: {'fecha': fecha.toIso8601String().split('T').first},
       );
 
       return ApiResponse<OrdenDelDia>.fromJson(
@@ -320,108 +280,50 @@ class VisitaService {
       debugPrint('❌ Error al obtener orden del día: $e');
       return ApiResponse<OrdenDelDia>(
         success: false,
-        message: 'Error inesperado: ${e.toString()}',
+        message: 'No se pudo leer la respuesta del servidor',
         data: null,
       );
     }
   }
 
-  /// ✅ NUEVO: Obtener orden del día de toda la semana
-  Future<ApiResponse<SemanaOrdenDelDia>> obtenerOrdenDelDiaSemana({
-    String? fechaInicio,
-    String? fechaFin,
-  }) async {
-    try {
-      final params = <String, dynamic>{};
-      if (fechaInicio != null) {
-        params['fecha_inicio'] = fechaInicio;
-      }
-      if (fechaFin != null) {
-        params['fecha_fin'] = fechaFin;
-      }
+  /// Resumen de los siete días (lunes a domingo) de la semana de [dia].
+  Future<ApiResponse<SemanaOrdenDelDia>> obtenerSemana(DateTime dia) async {
+    final lunes = DateTime(dia.year, dia.month, dia.day - (dia.weekday - 1));
+    final respuestas = await Future.wait([
+      for (var i = 0; i < 7; i++)
+        obtenerOrdenDelDia(DateTime(lunes.year, lunes.month, lunes.day + i)),
+    ]);
 
-      // Simulación de datos para MVP (backend aún no implementado)
-      // En la semana 2, implementar endpoint real en backend
-      final semana = await _generarSemanaOrdenes();
-
-      return ApiResponse<SemanaOrdenDelDia>(
-        success: true,
-        message: 'Orden del día de la semana obtenida correctamente',
-        data: semana,
-      );
-    } on DioException catch (e) {
-      return ApiResponse<SemanaOrdenDelDia>(
-        success: false,
-        message: _getErrorMessage(e),
-        data: null,
-      );
-    } catch (e) {
-      debugPrint('❌ Error al obtener orden del día semana: $e');
-      return ApiResponse<SemanaOrdenDelDia>(
-        success: false,
-        message: 'Error inesperado: ${e.toString()}',
-        data: null,
-      );
-    }
-  }
-
-  /// ✅ HELPER MVP: Generar semana basada en cargar cada día
-  /// TODO: Reemplazar con endpoint real en backend cuando esté disponible
-  Future<SemanaOrdenDelDia> _generarSemanaOrdenes() async {
-    final dias = <DiaSemanaResumen>[];
-    final hoy = DateTime.now();
-
-    // Cargar 7 días de la semana actual (desde lunes)
-    final inicioSemana =
-        hoy.subtract(Duration(days: hoy.weekday - 1)); // Lunes de esta semana
-
-    for (int i = 0; i < 7; i++) {
-      final fecha = inicioSemana.add(Duration(days: i));
-      final fechaStr = fecha.toIso8601String().split('T')[0];
-
-      // Obtener orden del día para cada fecha
-      final ordenResponse = await obtenerOrdenDelDia(fecha: fechaStr);
-
-      if (ordenResponse.success && ordenResponse.data != null) {
-        final orden = ordenResponse.data!;
-        dias.add(
-          DiaSemanaResumen(
-            fecha: orden.fecha,
-            diaSemana: orden.diaSemana,
-            totalClientes: orden.resumen.totalClientes,
-            visitados: orden.resumen.visitados,
-            pendientes: orden.resumen.pendientes,
-            porcentajeCompletado: orden.resumen.porcentajeCompletado,
-          ),
-        );
-      } else {
-        // Día sin datos
-        final diasSemanaNombre = [
-          'Domingo',
-          'Lunes',
-          'Martes',
-          'Miércoles',
-          'Jueves',
-          'Viernes',
-          'Sábado',
-        ];
-        dias.add(
-          DiaSemanaResumen(
-            fecha: fechaStr,
-            diaSemana: diasSemanaNombre[fecha.weekday % 7],
-            totalClientes: 0,
-            visitados: 0,
-            pendientes: 0,
-            porcentajeCompletado: 0,
-          ),
+    // Un día que falló no puede mostrarse como "sin clientes"
+    for (final respuesta in respuestas) {
+      if (!respuesta.success || respuesta.data == null) {
+        return ApiResponse<SemanaOrdenDelDia>(
+          success: false,
+          message: respuesta.message,
+          data: null,
         );
       }
     }
 
-    return SemanaOrdenDelDia(
-      fechaInicio: inicioSemana,
-      fechaFin: inicioSemana.add(const Duration(days: 6)),
-      dias: dias,
+    return ApiResponse<SemanaOrdenDelDia>(
+      success: true,
+      message: '',
+      data: SemanaOrdenDelDia(
+        fechaInicio: lunes,
+        fechaFin: DateTime(lunes.year, lunes.month, lunes.day + 6),
+        dias: [
+          for (final respuesta in respuestas)
+            DiaSemanaResumen(
+              fecha: respuesta.data!.fecha,
+              diaSemana: respuesta.data!.diaSemana,
+              totalClientes: respuesta.data!.resumen.totalClientes,
+              visitados: respuesta.data!.resumen.visitados,
+              pendientes: respuesta.data!.resumen.pendientes,
+              porcentajeCompletado:
+                  respuesta.data!.resumen.porcentajeCompletado,
+            ),
+        ],
+      ),
     );
   }
 

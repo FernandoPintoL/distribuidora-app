@@ -1,8 +1,11 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:provider/provider.dart';
-import '../config/app_text_styles.dart' show AppTextStyles;
+import '../config/app_colors.dart';
 import '../providers/providers.dart';
 import '../widgets/loading_overlay.dart';
+import 'cliente/widgets/home/home_cabecera.dart' show CamionReparto;
+import 'cliente/widgets/home/home_estilo.dart';
 
 class LoginScreen extends StatefulWidget {
   const LoginScreen({super.key});
@@ -13,14 +16,13 @@ class LoginScreen extends StatefulWidget {
 
 class _LoginScreenState extends State<LoginScreen>
     with SingleTickerProviderStateMixin {
+  /// En tablets el formulario no se estira de lado a lado.
+  static const double _anchoMaximo = 480;
+
   final _formKey = GlobalKey<FormState>();
   final _loginController = TextEditingController();
   final _passwordController = TextEditingController();
   bool _obscurePassword = true;
-  bool _rememberMe = false;
-  bool _biometricAvailable = false;
-  bool _biometricEnabled = false;
-  String? _savedUsername;
 
   late AnimationController _animationController;
   late Animation<double> _fadeAnimation;
@@ -30,10 +32,9 @@ class _LoginScreenState extends State<LoginScreen>
   void initState() {
     super.initState();
 
-    // Configurar animaciones
     _animationController = AnimationController(
       vsync: this,
-      duration: const Duration(milliseconds: 1000),
+      duration: const Duration(milliseconds: 700),
     );
 
     _fadeAnimation = Tween<double>(begin: 0.0, end: 1.0).animate(
@@ -41,38 +42,22 @@ class _LoginScreenState extends State<LoginScreen>
     );
 
     _slideAnimation =
-        Tween<Offset>(begin: const Offset(0, 0.3), end: Offset.zero).animate(
+        Tween<Offset>(begin: const Offset(0, 0.08), end: Offset.zero).animate(
           CurvedAnimation(parent: _animationController, curve: Curves.easeOut),
         );
 
     _animationController.forward();
 
-    // Verificar biometría disponible
+    // Completar el usuario guardado, si lo hay
     WidgetsBinding.instance.addPostFrameCallback((_) {
-      _checkBiometricStatus();
+      _cargarUsuarioGuardado();
     });
   }
 
-  Future<void> _checkBiometricStatus() async {
-    if (!mounted) return;
-
-    final authProvider = context.read<AuthProvider>();
-    await authProvider.checkBiometricAvailability();
-
-    if (!mounted) return;
-
-    final biometricEnabled = await authProvider.isBiometricLoginEnabled();
-    final savedUsername = await authProvider.getSavedUsername();
-
-    if (mounted) {
-      setState(() {
-        _biometricAvailable = authProvider.biometricAvailable;
-        _biometricEnabled = biometricEnabled;
-        _savedUsername = savedUsername;
-        if (_savedUsername != null) {
-          _loginController.text = _savedUsername!;
-        }
-      });
+  Future<void> _cargarUsuarioGuardado() async {
+    final savedUsername = await context.read<AuthProvider>().getSavedUsername();
+    if (mounted && savedUsername != null && _loginController.text.isEmpty) {
+      _loginController.text = savedUsername;
     }
   }
 
@@ -86,26 +71,30 @@ class _LoginScreenState extends State<LoginScreen>
 
   @override
   Widget build(BuildContext context) {
-    final size = MediaQuery.of(context).size;
-    final isDarkMode = Theme.of(context).brightness == Brightness.dark;
-
-    return Scaffold(
-      body: LoadingOverlay(
-        child: Container(
-          width: size.width,
-          height: size.height,
-          child: SafeArea(
-            child: Center(
-              child: SingleChildScrollView(
-                padding: const EdgeInsets.all(24.0),
-                child: FadeTransition(
+    // Íconos de la barra de estado en blanco, sobre el azul de la cabecera
+    return AnnotatedRegion<SystemUiOverlayStyle>(
+      value: SystemUiOverlayStyle.light,
+      child: Scaffold(
+        body: LoadingOverlay(
+          child: SingleChildScrollView(
+            child: Column(
+              children: [
+                _buildCabecera(context),
+                FadeTransition(
                   opacity: _fadeAnimation,
                   child: SlideTransition(
                     position: _slideAnimation,
-                    child: _buildLoginCard(context),
+                    child: Center(
+                      child: ConstrainedBox(
+                        constraints: const BoxConstraints(
+                          maxWidth: _anchoMaximo,
+                        ),
+                        child: _buildFormulario(),
+                      ),
+                    ),
                   ),
                 ),
-              ),
+              ],
             ),
           ),
         ),
@@ -113,60 +102,136 @@ class _LoginScreenState extends State<LoginScreen>
     );
   }
 
-  Widget _buildLoginCard(BuildContext context) {
-    final isDarkMode = Theme.of(context).brightness == Brightness.dark;
+  /// Franja azul de marca, como la cabecera del inicio.
+  Widget _buildCabecera(BuildContext context) {
+    final fondo = Theme.of(context).scaffoldBackgroundColor;
 
+    return Container(
+      width: double.infinity,
+      color: Theme.of(context).primaryColor,
+      child: SafeArea(
+        bottom: false,
+        child: Column(
+          children: [
+            Center(
+              child: ConstrainedBox(
+                constraints: const BoxConstraints(maxWidth: _anchoMaximo),
+                child: Padding(
+                  padding: const EdgeInsets.fromLTRB(24, 28, 24, 0),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Row(
+                        children: [
+                          ClipRRect(
+                            borderRadius: BorderRadius.circular(12),
+                            child: Image.asset(
+                              'assets/icons/icon.png',
+                              width: 48,
+                              height: 48,
+                              cacheWidth: 192,
+                            ),
+                          ),
+                          const SizedBox(width: 12),
+                          const Expanded(
+                            child: Text(
+                              'Distribuidora Paucara',
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: TextStyle(
+                                color: Colors.white,
+                                fontSize: 19,
+                                fontWeight: FontWeight.w700,
+                              ),
+                            ),
+                          ),
+                        ],
+                      ),
+                      const SizedBox(height: 32),
+                      Stack(
+                        children: [
+                          // Las ruedas quedan apoyadas sobre el borde redondeado
+                          const Positioned(
+                            right: 0,
+                            bottom: 0,
+                            child: CamionReparto(),
+                          ),
+                          Container(
+                            width: double.infinity,
+                            constraints: const BoxConstraints(minHeight: 72),
+                            padding: const EdgeInsets.only(bottom: 24),
+                            child: const Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Text(
+                                  '¡Bienvenido!',
+                                  style: TextStyle(
+                                    color: Colors.white,
+                                    fontSize: 26,
+                                    fontWeight: FontWeight.w700,
+                                    height: 1.2,
+                                  ),
+                                ),
+                                SizedBox(height: 4),
+                                Text(
+                                  'Inicia sesión para continuar',
+                                  style: TextStyle(
+                                    color: Colors.white70,
+                                    fontSize: 15,
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ),
+                        ],
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+            ),
+            // El formulario entra sobre el azul con las esquinas redondeadas
+            Container(
+              height: 24,
+              decoration: BoxDecoration(
+                color: fondo,
+                borderRadius: const BorderRadius.vertical(
+                  top: Radius.circular(24),
+                ),
+                // Tapa la línea azul que deja el redondeo de píxeles
+                boxShadow: [BoxShadow(color: fondo, offset: const Offset(0, 1))],
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _buildFormulario() {
     return Consumer<AuthProvider>(
       builder: (context, authProvider, child) {
-        return Card(
-          // constraints: const BoxConstraints(maxWidth: 400),
-          // decoration: BoxDecoration(borderRadius: BorderRadius.circular(24)),
-          borderOnForeground: true,
-          child: Padding(
-            padding: const EdgeInsets.all(32.0),
-            child: Form(
-              key: _formKey,
-              child: Column(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  // Logo / Título
-                  _buildHeader(),
-                  const SizedBox(height: 40),
+        final error = authProvider.errorMessage;
 
-                  // Campos de formulario
-                  _buildUsernameField(),
-                  const SizedBox(height: 20),
-                  _buildPasswordField(),
+        return Padding(
+          padding: const EdgeInsets.fromLTRB(24, 8, 24, 32),
+          child: Form(
+            key: _formKey,
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                _buildUsernameField(),
+                const SizedBox(height: 16),
+                _buildPasswordField(),
+
+                if (error != null && error.isNotEmpty) ...[
                   const SizedBox(height: 16),
-
-                  // Recordar contraseña y biometría
-                  _buildRememberMeRow(),
-                  const SizedBox(height: 16),
-
-                  // Indicador de métodos biométricos disponibles
-                  /*  _buildBiometricAvailabilityIndicator(authProvider),
-                  const SizedBox(height: 24), */
-
-                  // Mostrar error si existe
-                  if (authProvider.errorMessage != null &&
-                      authProvider.errorMessage!.isNotEmpty)
-                    _buildErrorMessage(authProvider.errorMessage!),
-
-                  const SizedBox(height: 24),
-
-                  // Botón de login
-                  _buildLoginButton(authProvider),
-                  const SizedBox(height: 16),
-
-                  // Botón de autenticación biométrica
-                  if (_biometricAvailable && _biometricEnabled)
-                    _buildBiometricButton(authProvider),
-                  const SizedBox(height: 24),
-
-                  // Texto de ayuda
-                  //_buildHelpText(),
+                  _buildErrorMessage(error),
                 ],
-              ),
+
+                const SizedBox(height: 24),
+                _buildLoginButton(authProvider),
+              ],
             ),
           ),
         );
@@ -174,79 +239,49 @@ class _LoginScreenState extends State<LoginScreen>
     );
   }
 
-  Widget _buildHeader() {
-    return Column(
-      children: [
-        // Logo con gradiente Grafito + Rojo Paucara
-        ClipRRect(
-          borderRadius: BorderRadius.circular(16),
-          child: Container(
-            width: 80,
-            height: 80,
-            decoration: BoxDecoration(
-              color: Color(0xFF1E3A5F),
-            ),
-            child: const Center(
-              child: Image(
-                image: AssetImage('assets/icons/icon.png'),
-                fit: BoxFit.contain,
-              ),
-            ),
-          ),
-        ),
-        const SizedBox(height: 24),
-        Text(
-          'Distribuidora Paucara',
-          style: Theme.of(context).textTheme.headlineMedium?.copyWith(
-            fontWeight: FontWeight.bold,
-            color: const Color(0xFFD4A017), // Dorado para el título
-          ),
-          textAlign: TextAlign.center,
-        ),
-        const SizedBox(height: 8),
-      ],
+  /// Mismo borde y radio que las tarjetas del inicio; el foco usa el acento.
+  InputDecoration _decoracionCampo({
+    required String label,
+    required String hint,
+    required IconData icono,
+    Widget? sufijo,
+  }) {
+    final colorScheme = Theme.of(context).colorScheme;
+    OutlineInputBorder borde(Color color, [double ancho = 1]) =>
+        OutlineInputBorder(
+          borderRadius: BorderRadius.circular(HomeEstilo.radio),
+          borderSide: BorderSide(color: color, width: ancho),
+        );
+
+    return InputDecoration(
+      labelText: label,
+      hintText: hint,
+      prefixIcon: Icon(icono),
+      suffixIcon: sufijo,
+      prefixIconColor: WidgetStateColor.resolveWith(
+        (estados) => estados.contains(WidgetState.focused)
+            ? HomeEstilo.acento(context)
+            : HomeEstilo.textoSuave(context),
+      ),
+      floatingLabelStyle: TextStyle(color: HomeEstilo.acento(context)),
+      filled: true,
+      fillColor: Theme.of(context).cardColor,
+      border: borde(HomeEstilo.borde(context)),
+      enabledBorder: borde(HomeEstilo.borde(context)),
+      focusedBorder: borde(HomeEstilo.acento(context), 2),
+      errorBorder: borde(colorScheme.error),
+      focusedErrorBorder: borde(colorScheme.error, 2),
+      contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 16),
     );
   }
 
   Widget _buildUsernameField() {
-    final colorScheme = Theme.of(context).colorScheme;
-    final isDarkMode = Theme.of(context).brightness == Brightness.dark;
-
     return TextFormField(
       controller: _loginController,
-      decoration: InputDecoration(
-        labelText: 'Usuario o Email',
-        labelStyle: TextStyle(
-          color: isDarkMode
-              ? colorScheme.onSurfaceVariant
-              : colorScheme.onSurface,
-        ),
-        hintText: 'Ingresa tu usuario',
-        prefixIcon: Icon(Icons.person_outline),
-        filled: true,
-        // fillColor: isDarkMode
-        //     ? colorScheme.surfaceContainerHighest
-        //     : colorScheme.surfaceContainerHighest,
-        border: OutlineInputBorder(
-          borderRadius: BorderRadius.circular(12),
-          borderSide: BorderSide.none,
-        ),
-        enabledBorder: OutlineInputBorder(
-          borderRadius: BorderRadius.circular(12),
-          borderSide: BorderSide(color: colorScheme.secondary),
-        ),
-        focusedBorder: OutlineInputBorder(
-          borderRadius: BorderRadius.circular(12),
-          borderSide: BorderSide(width: 2, color: colorScheme.secondary),
-        ),
-        errorBorder: OutlineInputBorder(
-          borderRadius: BorderRadius.circular(12),
-          borderSide: BorderSide(color: colorScheme.error),
-        ),
-        contentPadding: const EdgeInsets.symmetric(
-          horizontal: 16,
-          vertical: 16,
-        ),
+      decoration: _decoracionCampo(
+        label: 'Usuario o email',
+        hint: 'Ingresa tu usuario',
+        icono: Icons.person_outline,
       ),
       validator: (value) {
         if (value == null || value.isEmpty) {
@@ -254,61 +289,33 @@ class _LoginScreenState extends State<LoginScreen>
         }
         return null;
       },
+      keyboardType: TextInputType.emailAddress,
+      autofillHints: const [AutofillHints.username],
       textInputAction: TextInputAction.next,
     );
   }
 
   Widget _buildPasswordField() {
-    final colorScheme = Theme.of(context).colorScheme;
-    final isDarkMode = Theme.of(context).brightness == Brightness.dark;
-
     return TextFormField(
       controller: _passwordController,
       obscureText: _obscurePassword,
-      decoration: InputDecoration(
-        labelText: 'Contraseña',
-        labelStyle: TextStyle(
-          color: isDarkMode
-              ? colorScheme.onSurfaceVariant
-              : colorScheme.onSurface,
-        ),
-        hintText: 'Ingresa tu contraseña',
-        prefixIcon: Icon(Icons.lock_outline),
-        suffixIcon: IconButton(
+      decoration: _decoracionCampo(
+        label: 'Contraseña',
+        hint: 'Ingresa tu contraseña',
+        icono: Icons.lock_outline,
+        sufijo: IconButton(
           icon: Icon(
             _obscurePassword
                 ? Icons.visibility_outlined
                 : Icons.visibility_off_outlined,
+            color: HomeEstilo.textoSuave(context),
           ),
+          tooltip: _obscurePassword ? 'Mostrar' : 'Ocultar',
           onPressed: () {
             setState(() {
               _obscurePassword = !_obscurePassword;
             });
           },
-        ),
-        filled: true,
-        fillColor: isDarkMode
-            ? colorScheme.surfaceContainerHighest
-            : colorScheme.surfaceContainerHighest,
-        border: OutlineInputBorder(
-          borderRadius: BorderRadius.circular(12),
-          borderSide: BorderSide.none,
-        ),
-        enabledBorder: OutlineInputBorder(
-          borderRadius: BorderRadius.circular(12),
-          borderSide: BorderSide(color: colorScheme.secondary),
-        ),
-        focusedBorder: OutlineInputBorder(
-          borderRadius: BorderRadius.circular(12),
-          borderSide: BorderSide(color: colorScheme.secondary, width: 2),
-        ),
-        errorBorder: OutlineInputBorder(
-          borderRadius: BorderRadius.circular(12),
-          borderSide: BorderSide(color: colorScheme.error),
-        ),
-        contentPadding: const EdgeInsets.symmetric(
-          horizontal: 16,
-          vertical: 16,
         ),
       ),
       validator: (value) {
@@ -320,36 +327,9 @@ class _LoginScreenState extends State<LoginScreen>
         }
         return null;
       },
+      autofillHints: const [AutofillHints.password],
       textInputAction: TextInputAction.done,
       onFieldSubmitted: (_) => _login(),
-    );
-  }
-
-  Widget _buildRememberMeRow() {
-    final colorScheme = Theme.of(context).colorScheme;
-
-    return Row(
-      children: [
-        Checkbox(
-          value: _rememberMe,
-          onChanged: (value) {
-            setState(() {
-              _rememberMe = value ?? false;
-            });
-          },
-          activeColor: colorScheme.primary,
-          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(4)),
-        ),
-        Expanded(
-          child: Text(
-            'Recordar mis credenciales',
-            overflow: TextOverflow.ellipsis,
-          ),
-        ),
-        const Spacer(),
-        if (_biometricAvailable && _biometricEnabled)
-          Icon(Icons.fingerprint, color: colorScheme.primary, size: 20),
-      ],
     );
   }
 
@@ -363,7 +343,7 @@ class _LoginScreenState extends State<LoginScreen>
         color: isDarkMode
             ? colorScheme.errorContainer.withValues(alpha: 0.3)
             : colorScheme.errorContainer.withValues(alpha: 0.5),
-        borderRadius: BorderRadius.circular(12),
+        borderRadius: BorderRadius.circular(HomeEstilo.radio),
         border: Border.all(
           color: isDarkMode
               ? colorScheme.error.withValues(alpha: 0.5)
@@ -385,149 +365,28 @@ class _LoginScreenState extends State<LoginScreen>
     );
   }
 
+  /// Dorado con texto azul oscuro, como la franja de avisos del inicio.
+  /// Mientras carga lo indica el LoadingOverlay; el botón solo se desactiva.
   Widget _buildLoginButton(AuthProvider authProvider) {
     return SizedBox(
-      width: double.infinity,
-      height: 56,
+      height: 54,
       child: ElevatedButton(
         onPressed: authProvider.isLoading ? null : _login,
         style: ElevatedButton.styleFrom(
-          backgroundColor: const Color(0xFFD4A017), // Dorado
-          foregroundColor: Colors.white,
+          backgroundColor: AppColors.secondary,
+          foregroundColor: AppColors.primaryDark,
+          disabledBackgroundColor: AppColors.secondary.withValues(alpha: 0.5),
+          disabledForegroundColor: AppColors.primaryDark.withValues(
+            alpha: 0.6,
+          ),
           shape: RoundedRectangleBorder(
-            borderRadius: BorderRadius.circular(12),
+            borderRadius: BorderRadius.circular(HomeEstilo.radio),
           ),
           elevation: 0,
-          shadowColor: const Color(0xFFD4A017).withValues(alpha: 0.4),
         ),
-        child: authProvider.isLoading
-            ? const SizedBox(
-                width: 24,
-                height: 24,
-                child: CircularProgressIndicator(
-                  valueColor: AlwaysStoppedAnimation<Color>(Colors.white),
-                  strokeWidth: 2,
-                ),
-              )
-            : Text(
-                'Iniciar Sesión',
-                style: TextStyle(fontWeight: FontWeight.w600, fontSize: 16),
-              ),
-      ),
-    );
-  }
-
-  Widget _buildBiometricButton(AuthProvider authProvider) {
-    // Si no hay biometría disponible, no mostrar nada
-    if (!authProvider.biometricAvailable) {
-      return const SizedBox.shrink();
-    }
-
-    final hasFace = authProvider.hasFaceRecognition;
-    final hasFingerprint = authProvider.hasFingerprintRecognition;
-    final hasBoth = hasFace && hasFingerprint;
-
-    final colorScheme = Theme.of(context).colorScheme;
-
-    return Column(
-      children: [
-        Row(
-          children: [
-            Expanded(child: Divider(color: colorScheme.outlineVariant)),
-            Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 16),
-              child: Text(
-                'o',
-                style: TextStyle(color: colorScheme.onSurfaceVariant),
-              ),
-            ),
-            Expanded(child: Divider(color: colorScheme.outlineVariant)),
-          ],
-        ),
-        const SizedBox(height: 16),
-        // Si ambos métodos están disponibles, mostrar dos botones
-        if (hasBoth) ...[
-          _buildBiometricOptionButton(
-            label: 'Usar Face ID',
-            icon: Icons.face,
-            isLoading: authProvider.isLoading,
-            onPressed: _loginWithBiometrics,
-          ),
-          const SizedBox(height: 12),
-          _buildBiometricOptionButton(
-            label: 'Usar Huella Digital',
-            icon: Icons.fingerprint,
-            isLoading: authProvider.isLoading,
-            onPressed: _loginWithBiometrics,
-          ),
-        ] else if (hasFace) ...[
-          // Si solo Face ID está disponible
-          _buildBiometricOptionButton(
-            label: 'Usar Face ID',
-            icon: Icons.face,
-            isLoading: authProvider.isLoading,
-            onPressed: _loginWithBiometrics,
-          ),
-        ] else if (hasFingerprint) ...[
-          // Si solo Huella Digital está disponible
-          _buildBiometricOptionButton(
-            label: 'Usar Huella Digital',
-            icon: Icons.fingerprint,
-            isLoading: authProvider.isLoading,
-            onPressed: _loginWithBiometrics,
-          ),
-        ],
-      ],
-    );
-  }
-
-  Widget _buildBiometricOptionButton({
-    required String label,
-    required IconData icon,
-    required bool isLoading,
-    required VoidCallback onPressed,
-  }) {
-    final colorScheme = Theme.of(context).colorScheme;
-
-    return SizedBox(
-      width: double.infinity,
-      height: 56,
-      child: OutlinedButton(
-        onPressed: isLoading ? null : onPressed,
-        style: OutlinedButton.styleFrom(
-          side: BorderSide(color: colorScheme.primary, width: 2),
-          shape: RoundedRectangleBorder(
-            borderRadius: BorderRadius.circular(12),
-          ),
-        ),
-        child: Row(
-          mainAxisAlignment: MainAxisAlignment.center,
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            TweenAnimationBuilder<double>(
-              tween: Tween<double>(begin: 0.8, end: 1.0),
-              duration: const Duration(milliseconds: 1500),
-              curve: Curves.easeInOut,
-              builder: (context, scale, child) {
-                return Transform.scale(
-                  scale: scale,
-                  child: Icon(icon, size: 28, color: colorScheme.primary),
-                );
-              },
-            ),
-            const SizedBox(width: 12),
-            Flexible(
-              child: Text(
-                label,
-                style: TextStyle(
-                  fontSize: AppTextStyles.bodyLarge(context).fontSize!,
-                  fontWeight: FontWeight.w600,
-                  color: colorScheme.primary,
-                ),
-                overflow: TextOverflow.ellipsis,
-              ),
-            ),
-          ],
+        child: const Text(
+          'Iniciar sesión',
+          style: TextStyle(fontWeight: FontWeight.w700, fontSize: 16),
         ),
       ),
     );
@@ -539,51 +398,13 @@ class _LoginScreenState extends State<LoginScreen>
       // Mostrar el LoadingOverlay
       LoadingOverlay.show(context, message: 'Iniciando sesión...');
 
-      final success = await authProvider.login(
+      await authProvider.login(
         _loginController.text.trim(),
         _passwordController.text,
       );
 
       // Ocultar el LoadingOverlay
       LoadingOverlay.hide();
-
-      if (success && _rememberMe && _biometricAvailable) {
-        // Guardar credenciales para login biométrico
-        await authProvider.enableBiometricLogin(
-          _loginController.text.trim(),
-          _passwordController.text,
-        );
-      }
-    }
-  }
-
-  void _loginWithBiometrics() async {
-    final authProvider = context.read<AuthProvider>();
-
-    // Mostrar el LoadingOverlay
-    LoadingOverlay.show(context, message: 'Autenticando con biometría...');
-
-    final success = await authProvider.loginWithBiometrics();
-
-    // Ocultar el LoadingOverlay
-    LoadingOverlay.hide();
-
-    if (mounted) {
-      if (!success && authProvider.errorMessage != null) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(
-            content: Row(
-              children: [
-                const Icon(Icons.error_outline, color: Colors.white),
-                const SizedBox(width: 16),
-                Expanded(child: Text(authProvider.errorMessage!)),
-              ],
-            ),
-            backgroundColor: Colors.red,
-            behavior: SnackBarBehavior.floating,
-          ),
-        );
-      }
     }
   }
 }

@@ -9,7 +9,6 @@
 	<uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
 	<uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
 	<uses-permission android:name="android.permission.USE_BIOMETRIC" />
-	<!-- Permisos para servicio de background (flutter_background_service) -->
 	<uses-permission android:name="android.permission.WAKE_LOCK" />
 	<!-- Remover permisos de fotos/vídeos declarados por image_picker - usar Photo Picker del sistema -->
 	<uses-permission android:name="android.permission.READ_MEDIA_IMAGES"
@@ -17,6 +16,14 @@
 	<uses-permission android:name="android.permission.READ_MEDIA_VIDEO"
 		tools:node="remove"/>
 	<uses-permission android:name="android.permission.READ_EXTERNAL_STORAGE"
+		tools:node="remove"/>
+	<!-- La app no usa ID de publicidad: quitarlo aunque lo agregue alguna
+	     librería (Firebase/Play Services). En Play Console se declara "No". -->
+	<uses-permission android:name="com.google.android.gms.permission.AD_ID"
+		tools:node="remove"/>
+	<uses-permission android:name="android.permission.ACCESS_ADSERVICES_AD_ID"
+		tools:node="remove"/>
+	<uses-permission android:name="android.permission.ACCESS_ADSERVICES_ATTRIBUTION"
 		tools:node="remove"/>
 	<application
 		android:label="Distribuidora Paucara"

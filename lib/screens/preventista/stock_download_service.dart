@@ -7,6 +7,7 @@ import 'package:share_plus/share_plus.dart';
 
 import '../../services/api_service.dart';
 import '../../services/print_service.dart';
+import '../perfil/widgets/perfil_opciones.dart';
 
 /// Servicio para descargar y compartir stock disponible
 class StockDownloadService {
@@ -15,75 +16,85 @@ class StockDownloadService {
   StockDownloadService(this.context);
 
   void mostrarOpcionesDescargar() {
-    showModalBottomSheet(
+    showModalBottomSheet<void>(
       context: context,
+      isScrollControlled: true,
+      useSafeArea: true,
+      showDragHandle: true,
       backgroundColor: Theme.of(context).scaffoldBackgroundColor,
-      builder: (context) {
+      builder: (hoja) {
+        PerfilOpcion opcion(
+          IconData icono,
+          Color color,
+          String titulo,
+          String detalle,
+          VoidCallback descargar,
+        ) => PerfilOpcion(
+          icono: icono,
+          color: color,
+          titulo: titulo,
+          detalle: detalle,
+          onTap: () {
+            Navigator.pop(hoja);
+            descargar();
+          },
+        );
+        Widget grupo(String titulo, List<Widget> opciones) => Padding(
+          padding: const EdgeInsets.fromLTRB(16, 0, 16, 20),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(
+                titulo,
+                style: const TextStyle(
+                  fontSize: 17,
+                  fontWeight: FontWeight.w700,
+                ),
+              ),
+              const SizedBox(height: 10),
+              PerfilOpciones(opciones),
+            ],
+          ),
+        );
+
         return SafeArea(
+          top: false,
           child: SingleChildScrollView(
             child: Column(
               mainAxisSize: MainAxisSize.min,
               children: [
-                Padding(
-                  padding: const EdgeInsets.all(16),
-                  child: Text(
-                    'Stock y Lista de Precios Disponibles',
-                    style: Theme.of(context).textTheme.titleLarge,
+                grupo('Lista de precios', [
+                  opcion(
+                    Icons.picture_as_pdf,
+                    Colors.red,
+                    'PDF',
+                    'Para compartir o guardar',
+                    descargarStockPdf,
                   ),
-                ),
-                ListTile(
-                  leading: const Icon(Icons.picture_as_pdf),
-                  title: const Text('Descargar Lista de Precios como PDF'),
-                  subtitle: const Text('Para compartir o guardar'),
-                  onTap: () {
-                    Navigator.pop(context);
-                    descargarStockPdf();
-                  },
-                ),
-                ListTile(
-                  leading: const Icon(Icons.hd, color: Colors.deepOrange),
-                  title: const Text('Descargar Lista de Precios como Imagen'),
-                  subtitle: const Text('Para compartir'),
-                  onTap: () {
-                    Navigator.pop(context);
-                    descargarStockImagen(conStock: false);
-                  },
-                ),
-                const Divider(height: 1),
-                const Padding(
-                  padding: EdgeInsets.all(12),
-                  child: Text(
-                    'Lista de precios con Stock disponible',
-                    style: TextStyle(
-                      fontSize: 12,
-                      fontWeight: FontWeight.bold,
-                      color: Colors.grey,
-                    ),
+                  opcion(
+                    Icons.image_outlined,
+                    Colors.blue,
+                    'Imagen',
+                    'Para compartir',
+                    () => descargarStockImagen(conStock: false),
                   ),
-                ),
-                ListTile(
-                  leading: const Icon(Icons.picture_as_pdf),
-                  title: const Text(
-                    'Lista de precios con Stock disponible como PDF',
+                ]),
+                grupo('Lista de precios con stock', [
+                  opcion(
+                    Icons.picture_as_pdf,
+                    Colors.red,
+                    'PDF con stock',
+                    'Incluye el stock disponible',
+                    descargarStockPdfConStock,
                   ),
-                  subtitle: const Text('Incluye columna de stock disponible'),
-                  onTap: () {
-                    Navigator.pop(context);
-                    descargarStockPdfConStock();
-                  },
-                ),
-                ListTile(
-                  leading: const Icon(Icons.hd, color: Colors.deepOrange),
-                  title: const Text(
-                    'Lista de precios con Stock disponible como Imagen',
+                  opcion(
+                    Icons.image_outlined,
+                    Colors.blue,
+                    'Imagen con stock',
+                    'Incluye el stock disponible',
+                    () => descargarStockImagen(conStock: true),
                   ),
-                  subtitle: const Text('Incluye columna de stock disponible'),
-                  onTap: () {
-                    Navigator.pop(context);
-                    descargarStockImagen(conStock: true);
-                  },
-                ),
-                const SizedBox(height: 8),
+                ]),
               ],
             ),
           ),
@@ -105,7 +116,7 @@ class StockDownloadService {
         );
       }
     } catch (e) {
-      _mostrarError('Error al descargar: ${e.toString()}');
+      _mostrarError('No se pudo descargar. Intenta de nuevo');
       debugPrint('❌ Error descargando PDF: $e');
     }
   }
@@ -123,14 +134,15 @@ class StockDownloadService {
         );
       }
     } catch (e) {
-      _mostrarError('Error al descargar: ${e.toString()}');
+      _mostrarError('No se pudo descargar. Intenta de nuevo');
       debugPrint('❌ Error descargando PDF con stock: $e');
     }
   }
 
   Future<void> descargarStockImagen({bool conStock = false}) async {
-    final titulo = conStock ? 'imagen HD con stock' : 'imagen HD';
-    _mostrarSnackBar('Descargando $titulo con servicio Python 🐍...');
+    _mostrarSnackBar(
+      conStock ? 'Descargando imagen con stock...' : 'Descargando imagen...',
+    );
 
     try {
       debugPrint(
@@ -147,7 +159,7 @@ class StockDownloadService {
         _mostrarImagenConOpciones(bytes);
       }
     } catch (e) {
-      _mostrarError('Error al descargar: ${e.toString()}');
+      _mostrarError('No se pudo descargar. Intenta de nuevo');
       debugPrint('❌ Error descargando imagen Python: $e');
     }
   }
@@ -243,16 +255,15 @@ class StockDownloadService {
   void _mostrarSnackBar(String mensaje) {
     if (context.mounted) {
       ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
-          content: Text(mensaje),
-          duration: const Duration(seconds: 10),
-        ),
+        SnackBar(content: Text(mensaje), duration: const Duration(seconds: 10)),
       );
     }
   }
 
   void _mostrarError(String mensaje) {
     if (context.mounted) {
+      // Saca el de "Descargando...", que si no taparía el error
+      ScaffoldMessenger.of(context).hideCurrentSnackBar();
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
           content: Text(mensaje),

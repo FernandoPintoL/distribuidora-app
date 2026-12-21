@@ -12,6 +12,15 @@ class WebSocketService {
   bool _isConnected = false;
   int _reconnectionAttempts = 0;
 
+  // Credenciales de la última conexión: se reutilizan para volver a
+  // autenticarse cuando el socket se reconecta (p. ej. si el servidor se reinicia).
+  // Sin re-autenticar, el servidor no vuelve a unir al usuario a su sala user_X
+  // y las notificaciones personales (entrega asignada, etc.) se pierden.
+  String? _lastToken;
+  int? _lastUserId;
+  String? _lastUserType;
+  bool _isConnecting = false;
+
   // Callbacks para eventos
   final Map<String, Function(dynamic)> _eventHandlers = {};
 
@@ -61,6 +70,10 @@ class WebSocketService {
       debugPrint('⚠️ Ya conectado al WebSocket');
       return;
     }
+
+    _lastToken = token;
+    _lastUserId = userId;
+    _lastUserType = userType;
 
     try {
       debugPrint('🔌 Conectando a WebSocket: ${WebSocketConfig.currentUrl}');
@@ -136,6 +149,25 @@ class WebSocketService {
       _isConnected = false;
       _connectionController.add(false);
       rethrow;
+    }
+  }
+
+  /// Reconectar con las últimas credenciales si el socket quedó desconectado
+  /// (por ejemplo, si se agotaron los intentos automáticos de reconexión).
+  Future<void> reconnectIfNeeded() async {
+    if (_isConnected || _isConnecting) return;
+    if (_lastToken == null || _lastUserId == null) return;
+    _isConnecting = true;
+    try {
+      await connect(
+        token: _lastToken!,
+        userId: _lastUserId!,
+        userType: _lastUserType ?? 'cliente',
+      );
+    } catch (e) {
+      debugPrint('❌ [reconnectIfNeeded] No se pudo reconectar: $e');
+    } finally {
+      _isConnecting = false;
     }
   }
 
@@ -222,6 +254,16 @@ class WebSocketService {
     _socket!.onReconnect((data) {
       debugPrint('🔄 Reconectado (intento ${_reconnectionAttempts + 1})');
       _reconnectionAttempts++;
+      // Volver a autenticarse para que el servidor nos una otra vez a user_X
+      if (_lastToken != null && _lastUserId != null) {
+        _authenticate(
+          token: _lastToken!,
+          userId: _lastUserId!,
+          userType: _lastUserType ?? 'cliente',
+        ).catchError((e) {
+          debugPrint('❌ Error re-autenticando tras reconexión: $e');
+        });
+      }
     });
 
     _socket!.onReconnectError((data) {
@@ -813,6 +855,16 @@ class WebSocketService {
       _handleEvent('prestamo.cliente.creado', data);
     });
 
+    // Notificación cuando se crea un préstamo a proveedor (no se escuchaba)
+    _socket!.on(WebSocketConfig.eventPrestamoProveedorCreado, (data) {
+      debugPrint('🎁 PRÉSTAMO A PROVEEDOR CREADO: ${data['titulo']}');
+      _prestamoController.add({
+        'type': 'proveedor_creado',
+        'data': data,
+      });
+      _handleEvent(WebSocketConfig.eventPrestamoProveedorCreado, data);
+    });
+
     // Notificación cuando se crea un préstamo a evento
     _socket!.on('prestamo.evento.creado', (data) {
       debugPrint('🎁 PRÉSTAMO A EVENTO CREADO');
@@ -1050,6 +1102,9 @@ class WebSocketService {
   /// Desconectar del WebSocket
   void disconnect() {
     debugPrint('🔌 Desconectando WebSocket');
+    _lastToken = null;
+    _lastUserId = null;
+    _lastUserType = null;
     _socket?.disconnect();
     _socket?.dispose();
     _socket = null;

@@ -36,6 +36,9 @@ class _DireccionFormWidgetState extends State<DireccionFormWidget> {
   bool _isLoadingLocalidades = false;
   late ClientProvider _clientProvider;
 
+  /// Lo último que se completó solo, para actualizarlo si cambia el punto.
+  String? _direccionDelMapa;
+
   @override
   void initState() {
     super.initState();
@@ -114,21 +117,40 @@ class _DireccionFormWidgetState extends State<DireccionFormWidget> {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        // Location Selector con GPS
         LocationSelector(
           initialLatitude: widget.initialLatitude,
           initialLongitude: widget.initialLongitude,
           onLocationSelected: (lat, lng, address) {
             widget.onLocationChanged(lat, lng);
-            // Cargar la dirección obtenida del GPS en el campo de dirección
+            // La calle que da el mapa no reemplaza a la que escribió alguien
+            final escrita = widget.direccionController.text;
             if (address != null &&
                 address.isNotEmpty &&
                 address != 'Dirección no disponible' &&
-                widget.direccionController.text.isEmpty) {
+                (escrita.isEmpty || escrita == _direccionDelMapa)) {
+              _direccionDelMapa = address;
               widget.direccionController.text = address;
             }
           },
           autoGetLocation: true,
+        ),
+        const SizedBox(height: 16),
+
+        // El servidor la exige: si el mapa no la da, hay que escribirla
+        TextFormField(
+          controller: widget.direccionController,
+          textCapitalization: TextCapitalization.sentences,
+          maxLength: 255,
+          decoration: const InputDecoration(
+            labelText: 'Dirección',
+            hintText: 'Calle, número y barrio',
+            counterText: '',
+          ),
+          minLines: 1,
+          maxLines: 3,
+          validator: (value) => value == null || value.trim().isEmpty
+              ? 'Escribe la dirección'
+              : null,
         ),
         const SizedBox(height: 16),
 
@@ -145,39 +167,19 @@ class _DireccionFormWidgetState extends State<DireccionFormWidget> {
               widget.onLocalidadChanged(localidad?.id);
             },
             hintText: 'Buscar localidad...',
-            prefixIcon: const Icon(Icons.location_city),
           ),
         const SizedBox(height: 16),
 
-        // Campo de dirección
-        /*TextFormField(
-          controller: widget.direccionController,
-          decoration: const InputDecoration(
-            labelText: 'Dirección *',
-            hintText: 'Ingrese la dirección completa',
-            prefixIcon: Icon(Icons.home),
-          ),
-          maxLines: 3,
-          validator: (value) {
-            if (value == null || value.trim().isEmpty) {
-              return 'La dirección es obligatoria';
-            }
-            if (value.trim().length < 5) {
-              return 'La dirección debe tener al menos 5 caracteres';
-            }
-            return null;
-          },
-        ),*/
-        const SizedBox(height: 16),
-
-        // Campo para observaciones del lugar
         TextFormField(
           controller: widget.observacionesController,
+          textCapitalization: TextCapitalization.sentences,
+          maxLength: 255,
           decoration: const InputDecoration(
-            labelText: 'Observaciones del lugar',
-            hintText: 'Ej: Casa color azul, portón negro, junto al mercado',
-            prefixIcon: Icon(Icons.note),
+            labelText: 'Referencias (opcional)',
+            hintText: 'Casa azul, portón negro, junto al mercado',
+            counterText: '',
           ),
+          minLines: 2,
           maxLines: 3,
         ),
       ],

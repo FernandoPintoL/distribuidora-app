@@ -45,7 +45,7 @@ class ChoferInfo {
   factory ChoferInfo.fromJson(Map<String, dynamic> json) {
     return ChoferInfo(
       id: json['id'] as int? ?? 0,
-      nombre: json['nombre'] as String? ?? 'Desconocido',
+      nombre: (json['nombre'] ?? json['name']) as String? ?? 'Desconocido',
       telefono: json['telefono'] as String?,
     );
   }
@@ -109,7 +109,7 @@ class EntregaInfo {
   factory EntregaInfo.fromJson(Map<String, dynamic> json) {
     return EntregaInfo(
       id: json['id'] as int? ?? 0,
-      numero: json['numero'] as String?,
+      numero: (json['numero'] ?? json['numero_entrega']) as String?,
       fecha: json['fecha'] != null ? DateTime.tryParse(json['fecha'] as String) : null,
       fechaEntrega: json['fecha_entrega'] != null ? DateTime.tryParse(json['fecha_entrega'] as String) : null,
       estadoEntrega: json['estado_entrega'] != null

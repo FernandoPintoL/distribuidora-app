@@ -1,9 +1,15 @@
+import 'package:cached_network_image/cached_network_image.dart';
 import 'package:flutter/material.dart';
 import 'package:timeago/timeago.dart' as timeago;
-import '../../config/config.dart';
+import '../../config/app_urls.dart';
 import '../../models/models.dart';
+import '../../screens/cliente/widgets/home/filtro_chip.dart';
+import '../../screens/cliente/widgets/home/home_estilo.dart';
+import '../../screens/pedidos/widgets/pedido_piezas.dart';
+import '../../services/local_notification_service.dart';
 
-/// Tarjeta de una notificación (bandeja e historial).
+/// Tarjeta de una notificación (bandeja e historial), con su imagen si el
+/// servidor mandó una.
 ///
 /// Deslizar a la izquierda la elimina (con confirmación); el menú ⋮ permite
 /// marcar como leída / no leída o eliminar.
@@ -11,152 +17,267 @@ class NotificacionTile extends StatelessWidget {
   final AppNotification notificacion;
   final VoidCallback onTap;
   final VoidCallback onToggleLeida;
-
-  /// null = no se puede eliminar desde aquí.
-  final VoidCallback? onEliminar;
+  final VoidCallback onEliminar;
 
   const NotificacionTile({
     super.key,
     required this.notificacion,
     required this.onTap,
     required this.onToggleLeida,
-    this.onEliminar,
+    required this.onEliminar,
   });
 
-  Future<bool> _confirmarEliminar(BuildContext context) async {
-    final isDark = Theme.of(context).brightness == Brightness.dark;
-    return await showDialog<bool>(
-          context: context,
-          builder: (dialogContext) => AlertDialog(
-            title: const Text('Eliminar notificación'),
-            content: const Text('¿Seguro que quieres eliminar esta notificación?'),
-            actions: [
-              TextButton(
-                onPressed: () => Navigator.of(dialogContext).pop(false),
-                child: const Text('Cancelar'),
-              ),
-              TextButton(
-                onPressed: () => Navigator.of(dialogContext).pop(true),
-                style: TextButton.styleFrom(
-                  foregroundColor: isDark ? Colors.red.shade400 : Colors.red,
-                ),
-                child: const Text('Eliminar'),
-              ),
-            ],
-          ),
-        ) ??
-        false;
-  }
+  Future<bool> _confirmarEliminar(BuildContext context) => confirmarEliminacion(
+    context,
+    titulo: '¿Eliminar esta notificación?',
+    texto: notificacion.titulo,
+    accion: 'Eliminar',
+  );
 
   @override
   Widget build(BuildContext context) {
-    final isDark = Theme.of(context).brightness == Brightness.dark;
-    final theme = Theme.of(context);
     final n = notificacion;
-    final rojo = isDark ? Colors.red.shade400 : Colors.red;
 
-    final card = Card(
-      margin: const EdgeInsets.symmetric(horizontal: 12, vertical: 4),
-      elevation: n.read ? 0 : 2,
-      color: n.read
-          ? null
-          : isDark
-              ? Colors.blue.shade900.withAlpha(77)
-              : Colors.blue.shade50,
-      child: ListTile(
-        leading: CircleAvatar(
-          // Antes: (isDark ? 0.25 : 0.15 * 255) → en tema oscuro daba alfa 0
-          backgroundColor: n.color.withAlpha(((isDark ? 0.25 : 0.15) * 255).round()),
-          child: Icon(n.icon, color: n.color, size: 24),
-        ),
-        title: Text(
-          n.title,
-          style: TextStyle(
-            fontWeight: n.read ? FontWeight.normal : FontWeight.bold,
-            fontSize: AppTextStyles.bodyLarge(context).fontSize!,
-            color: theme.textTheme.bodyLarge?.color,
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(16, 0, 16, 10),
+      child: Dismissible(
+        key: ValueKey(n.id),
+        direction: DismissDirection.endToStart,
+        background: Container(
+          decoration: BoxDecoration(
+            color: const Color(0xFFDC2626),
+            borderRadius: BorderRadius.circular(HomeEstilo.radio),
           ),
+          alignment: Alignment.centerRight,
+          padding: const EdgeInsets.only(right: 20),
+          child: const Icon(Icons.delete_outline, color: Colors.white),
         ),
-        subtitle: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
+        confirmDismiss: (_) => _confirmarEliminar(context),
+        onDismissed: (_) => onEliminar(),
+        child: _buildTarjeta(context),
+      ),
+    );
+  }
+
+  Widget _buildTarjeta(BuildContext context) {
+    final n = notificacion;
+    final acento = HomeEstilo.acento(context);
+    final fondo = Theme.of(context).cardColor;
+
+    return Material(
+      color: n.read
+          ? fondo
+          : Color.alphaBlend(Colors.blue.withValues(alpha: 0.09), fondo),
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(HomeEstilo.radio),
+        side: BorderSide(
+          color: n.read
+              ? HomeEstilo.borde(context)
+              : acento.withValues(alpha: 0.35),
+        ),
+      ),
+      clipBehavior: Clip.antiAlias,
+      child: InkWell(
+        onTap: onTap,
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            if (n.message.isNotEmpty) ...[
-              const SizedBox(height: 4),
-              Text(
-                n.message,
-                style: TextStyle(
-                  fontSize: AppTextStyles.bodyMedium(context).fontSize!,
-                  color: isDark ? Colors.grey[400] : Colors.grey[700],
-                ),
-                maxLines: 2,
-                overflow: TextOverflow.ellipsis,
-              ),
-            ],
-            const SizedBox(height: 6),
-            Text(
-              timeago.format(n.createdAt, locale: 'es'),
-              style: TextStyle(
-                fontSize: AppTextStyles.bodySmall(context).fontSize!,
-                color: isDark ? Colors.grey[500] : Colors.grey[600],
-              ),
-            ),
-          ],
-        ),
-        trailing: PopupMenuButton<String>(
-          padding: EdgeInsets.zero,
-          icon: Icon(Icons.more_vert, size: 20, color: isDark ? Colors.grey[300] : null),
-          onSelected: (value) async {
-            if (value == 'toggle_read') {
-              onToggleLeida();
-            } else if (value == 'delete' && onEliminar != null) {
-              if (await _confirmarEliminar(context)) onEliminar!();
-            }
-          },
-          itemBuilder: (context) => [
-            PopupMenuItem(
-              value: 'toggle_read',
+            NotificacionImagen(n, alto: 170),
+            Padding(
+              padding: const EdgeInsets.fromLTRB(14, 12, 4, 12),
               child: Row(
+                crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  Icon(n.read ? Icons.mark_email_unread : Icons.mark_email_read, size: 20),
-                  const SizedBox(width: 8),
-                  Text(n.read ? 'Marcar como no leída' : 'Marcar como leída'),
+                  NotificacionIcono(n),
+                  const SizedBox(width: 12),
+                  Expanded(child: _buildTexto(context, acento)),
+                  _buildMenu(context),
                 ],
               ),
             ),
-            if (onEliminar != null)
-              PopupMenuItem(
-                value: 'delete',
-                child: Row(
-                  children: [
-                    Icon(Icons.delete, size: 20, color: rojo),
-                    const SizedBox(width: 8),
-                    Text('Eliminar', style: TextStyle(color: rojo)),
-                  ],
-                ),
-              ),
           ],
         ),
-        onTap: onTap,
       ),
     );
+  }
 
-    if (onEliminar == null) return card;
+  Widget _buildTexto(BuildContext context, Color acento) {
+    final n = notificacion;
 
-    return Dismissible(
-      key: Key('notification-${n.id}'),
-      direction: DismissDirection.endToStart,
-      background: Container(
-        color: Colors.red.shade600,
-        alignment: Alignment.centerRight,
-        padding: const EdgeInsets.only(right: 20),
-        child: const Icon(Icons.delete, color: Colors.white, size: 32),
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Text(
+          n.titulo,
+          style: TextStyle(
+            fontSize: 15,
+            fontWeight: n.read ? FontWeight.w500 : FontWeight.w700,
+          ),
+        ),
+        if (n.message.isNotEmpty) ...[
+          const SizedBox(height: 3),
+          Text(
+            n.message,
+            maxLines: 3,
+            overflow: TextOverflow.ellipsis,
+            style: const TextStyle(fontSize: 14, height: 1.35),
+          ),
+        ],
+        const SizedBox(height: 6),
+        Row(
+          children: [
+            if (!n.read) ...[
+              Semantics(
+                label: 'Sin leer',
+                child: CircleAvatar(radius: 4, backgroundColor: acento),
+              ),
+              const SizedBox(width: 6),
+            ],
+            Flexible(
+              child: Text(
+                timeago.format(n.createdAt, locale: 'es'),
+                style: TextStyle(
+                  fontSize: 13,
+                  color: HomeEstilo.textoSuave(context),
+                ),
+              ),
+            ),
+          ],
+        ),
+        if (n.productoId != null) ...[
+          const SizedBox(height: 8),
+          Row(
+            children: [
+              Text(
+                'Ver producto',
+                style: TextStyle(
+                  fontSize: 14,
+                  fontWeight: FontWeight.w700,
+                  color: acento,
+                ),
+              ),
+              Icon(Icons.chevron_right, size: 20, color: acento),
+            ],
+          ),
+        ],
+      ],
+    );
+  }
+
+  Widget _buildMenu(BuildContext context) {
+    return PopupMenuButton<VoidCallback>(
+      tooltip: 'Opciones',
+      icon: Icon(
+        Icons.more_vert,
+        size: 20,
+        color: HomeEstilo.textoSuave(context),
       ),
-      confirmDismiss: (_) => _confirmarEliminar(context),
-      onDismissed: (_) => onEliminar!(),
-      child: card,
+      onSelected: (accion) => accion(),
+      itemBuilder: (_) => [
+        PopupMenuItem(
+          value: onToggleLeida,
+          child: Text(
+            notificacion.read ? 'Marcar como no leída' : 'Marcar como leída',
+          ),
+        ),
+        PopupMenuItem(
+          value: () async {
+            if (await _confirmarEliminar(context)) onEliminar();
+          },
+          child: Text(
+            'Eliminar',
+            style: TextStyle(color: PedidoAviso.rojo(context)),
+          ),
+        ),
+      ],
     );
   }
 }
+
+/// Imagen que mandó el servidor. Sin imagen, o si no carga, no ocupa lugar.
+class NotificacionImagen extends StatelessWidget {
+  final AppNotification notificacion;
+  final double alto;
+
+  const NotificacionImagen(this.notificacion, {super.key, required this.alto});
+
+  @override
+  Widget build(BuildContext context) {
+    final url = LocalNotificationService.resolverUrlImagen(
+      notificacion.imagenUrl,
+      baseWeb: AppUrls.baseUrlWeb,
+    );
+    if (url == null) return const SizedBox.shrink();
+
+    return CachedNetworkImage(
+      imageUrl: url,
+      memCacheHeight: 720,
+      imageBuilder: (_, imagen) => Container(
+        height: alto,
+        // Las fotos de productos vienen sobre blanco y no se deben recortar
+        color: Colors.white,
+        child: Image(
+          image: imagen,
+          fit: BoxFit.contain,
+          excludeFromSemantics: true,
+        ),
+      ),
+      placeholder: (_, _) =>
+          Container(height: alto, color: HomeEstilo.fondoSuave(context)),
+      errorWidget: (_, _, _) => const SizedBox.shrink(),
+    );
+  }
+}
+
+class NotificacionIcono extends StatelessWidget {
+  final AppNotification notificacion;
+
+  const NotificacionIcono(this.notificacion, {super.key});
+
+  @override
+  Widget build(BuildContext context) => Container(
+    width: 40,
+    height: 40,
+    decoration: BoxDecoration(
+      color: notificacion.color.withValues(alpha: 0.14),
+      borderRadius: BorderRadius.circular(10),
+    ),
+    child: Icon(notificacion.icon, size: 22, color: notificacion.color),
+  );
+}
+
+/// Pregunta antes de eliminar una o todas.
+Future<bool> confirmarEliminacion(
+  BuildContext context, {
+  required String titulo,
+  required String texto,
+  required String accion,
+}) async =>
+    await showDialog<bool>(
+      context: context,
+      builder: (dialogo) => AlertDialog(
+        title: Text(titulo),
+        content: Text(texto),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(dialogo, false),
+            style: TextButton.styleFrom(
+              foregroundColor: HomeEstilo.acento(dialogo),
+            ),
+            child: const Text('Cancelar'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.pop(dialogo, true),
+            style: FilledButton.styleFrom(
+              backgroundColor: const Color(0xFFDC2626),
+              foregroundColor: Colors.white,
+            ),
+            child: Text(accion),
+          ),
+        ],
+      ),
+    ) ??
+    false;
 
 /// Encabezado de grupo ("Hoy", "Ayer", "Anteriores", fechas…).
 class NotificacionGrupoHeader extends StatelessWidget {
@@ -166,20 +287,16 @@ class NotificacionGrupoHeader extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return Padding(
-      padding: const EdgeInsets.fromLTRB(16, 16, 16, 4),
+      padding: const EdgeInsets.fromLTRB(16, 12, 16, 10),
       child: Text(
-        titulo.toUpperCase(),
-        style: Theme.of(context).textTheme.labelMedium?.copyWith(
-              color: Theme.of(context).colorScheme.onSurfaceVariant,
-              fontWeight: FontWeight.w700,
-              letterSpacing: 0.6,
-            ),
+        titulo,
+        style: const TextStyle(fontSize: 17, fontWeight: FontWeight.w700),
       ),
     );
   }
 }
 
-/// Fila de pestañas por categoría con contador de no leídas.
+/// Fila de filtros por categoría con contador de no leídas.
 class NotificacionCategoriaChips extends StatelessWidget {
   /// null = Todas
   final String? seleccionada;
@@ -195,7 +312,7 @@ class NotificacionCategoriaChips extends StatelessWidget {
 
   static const categorias = <String?, String>{
     null: 'Todas',
-    'proformas': 'Proformas',
+    'proformas': 'Pedidos',
     'entregas': 'Entregas',
     'creditos': 'Créditos',
     'avisos': 'Avisos',
@@ -205,23 +322,23 @@ class NotificacionCategoriaChips extends StatelessWidget {
   Widget build(BuildContext context) {
     final total = noLeidas.values.fold<int>(0, (a, b) => a + b);
 
-    return SizedBox(
-      height: 48,
-      child: ListView(
-        scrollDirection: Axis.horizontal,
-        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
-        children: categorias.entries.map((e) {
-          final count = e.key == null ? total : (noLeidas[e.key] ?? 0);
-          return Padding(
-            padding: const EdgeInsets.only(right: 6),
-            child: ChoiceChip(
-              label: Text(count > 0 ? '${e.value} · ${count > 99 ? '99+' : count}' : e.value),
-              selected: seleccionada == e.key,
-              onSelected: (_) => onChanged(e.key),
-              visualDensity: VisualDensity.compact,
+    return SingleChildScrollView(
+      scrollDirection: Axis.horizontal,
+      padding: const EdgeInsets.fromLTRB(16, 10, 8, 6),
+      child: Row(
+        children: [
+          for (final MapEntry(key: codigo, value: nombre) in categorias.entries)
+            FiltroChip(
+              nombre: nombre,
+              activo: seleccionada == codigo,
+              onTap: () => onChanged(codigo),
+              cantidad: switch (codigo == null ? total : noLeidas[codigo]) {
+                null || 0 => null,
+                > 99 => '99+',
+                final sinLeer => '$sinLeer',
+              },
             ),
-          );
-        }).toList(),
+        ],
       ),
     );
   }
@@ -236,7 +353,7 @@ List<MapEntry<String, List<AppNotification>>> agruparNotificacionesPorDia(
 }) {
   final ahora = DateTime.now();
   final hoy = DateTime(ahora.year, ahora.month, ahora.day);
-  final ayer = hoy.subtract(const Duration(days: 1));
+  final ayer = DateTime(ahora.year, ahora.month, ahora.day - 1);
   final grupos = <String, List<AppNotification>>{};
 
   for (final n in items) {
@@ -244,8 +361,10 @@ List<MapEntry<String, List<AppNotification>>> agruparNotificacionesPorDia(
     final clave = dia == hoy
         ? 'Hoy'
         : dia == ayer
-            ? 'Ayer'
-            : etiquetaAnteriores ?? (formatoFecha?.call(dia) ?? '${dia.day}/${dia.month}/${dia.year}');
+        ? 'Ayer'
+        : etiquetaAnteriores ??
+              (formatoFecha?.call(dia) ??
+                  '${dia.day}/${dia.month}/${dia.year}');
     grupos.putIfAbsent(clave, () => []).add(n);
   }
   return grupos.entries.toList();

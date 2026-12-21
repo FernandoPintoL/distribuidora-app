@@ -1,5 +1,42 @@
-import 'package:flutter/foundation.dart';
 import 'cliente.dart';
+import 'pago.dart';
+
+/// Una página de cuentas y cuántas hay de cada estado.
+class PaginaCuentas {
+  final List<CuentaPorCobrar> cuentas;
+  final bool hayMas;
+  final ResumenCuentas resumen;
+
+  PaginaCuentas.fromJson(Map<String, dynamic> json)
+    : cuentas = [
+        for (final cuenta in json['data'] as List)
+          CuentaPorCobrar.fromJson(cuenta),
+      ],
+      hayMas = json['pagination']?['has_more_pages'] == true,
+      resumen = ResumenCuentas.fromJson(json['estadisticas']);
+}
+
+/// Los totales de lo buscado, sin importar el estado que se esté mirando.
+class ResumenCuentas {
+  final int total;
+  final int porCobrar;
+  final int conPagos;
+  final int pagadas;
+  final int vencidas;
+  final int clientes;
+  final double monto;
+  final double montoVencido;
+
+  ResumenCuentas.fromJson(Map<String, dynamic> json)
+    : total = json['total'] ?? 0,
+      porCobrar = json['pendientes'] ?? 0,
+      conPagos = json['parciales'] ?? 0,
+      pagadas = json['pagadas'] ?? 0,
+      vencidas = json['cuentas_vencidas'] ?? 0,
+      clientes = json['clientes_con_deuda'] ?? 0,
+      monto = CuentaPorCobrar._parseDouble(json['monto_total_pendiente']),
+      montoVencido = CuentaPorCobrar._parseDouble(json['monto_total_vencido']);
+}
 
 class CuentaPorCobrar {
   final int id;
@@ -18,6 +55,9 @@ class CuentaPorCobrar {
   final int pagosCount;
   final DateTime? createdAt;
 
+  /// Solo vienen al pedir una cuenta.
+  final List<Pago> pagos;
+
   CuentaPorCobrar({
     required this.id,
     this.ventaId,
@@ -34,6 +74,7 @@ class CuentaPorCobrar {
     this.venta,
     this.pagosCount = 0,
     this.createdAt,
+    this.pagos = const [],
   });
 
   factory CuentaPorCobrar.fromJson(Map<String, dynamic> json) {
@@ -59,7 +100,7 @@ class CuentaPorCobrar {
       fechaVencimiento: json['fecha_vencimiento'] != null
           ? DateTime.tryParse(json['fecha_vencimiento'] as String)
           : null,
-      diasVencido: json['dias_vencido'] as int?,
+      diasVencido: (json['dias_vencido'] as num?)?.toInt(),
       estado: json['estado'] as String? ?? 'PENDIENTE',
       referenciaDocumento: json['referencia_documento'] as String?,
       observaciones: json['observaciones'] as String?,
@@ -69,6 +110,10 @@ class CuentaPorCobrar {
       createdAt: json['created_at'] != null
           ? DateTime.tryParse(json['created_at'] as String)
           : null,
+      pagos: [
+        for (final pago in json['pagos'] as List? ?? const [])
+          Pago.fromJson(pago),
+      ],
     );
   }
 
@@ -107,20 +152,26 @@ class CuentaPorCobrar {
     };
   }
 
-  // ✅ Getter para determinar si está vencida
-  bool get estaVencida {
-    if (fechaVencimiento == null) return false;
-    return fechaVencimiento!.isBefore(DateTime.now()) && estado != 'PAGADO';
-  }
+  bool get anulada => estado.toUpperCase() == 'ANULADO';
+  bool get debe => saldoPendiente > 0 && !anulada;
+  bool get vencida => debe && (diasVencido ?? 0) > 0;
 
-  // ✅ Getter para porcentaje pagado
-  double get porcentajePagado {
-    if (montoOriginal == 0) return 0;
-    return (montoPagado / montoOriginal) * 100;
+  /// Qué parte ya se pagó, de 0 a 1.
+  double get avance =>
+      montoOriginal == 0 ? 0 : (montoPagado / montoOriginal).clamp(0.0, 1.0);
+
+  /// La venta, o el folio de las deudas cargadas a mano.
+  String get nombre {
+    final numero = venta?.numero;
+    if (numero != null) return numero;
+    return (referenciaDocumento ?? '').isEmpty
+        ? 'Cuenta #$id'
+        : referenciaDocumento!;
   }
 
   @override
-  String toString() => 'CuentaPorCobrar(id: $id, cliente: ${cliente?.nombre}, saldo: $saldoPendiente)';
+  String toString() =>
+      'CuentaPorCobrar(id: $id, cliente: ${cliente?.nombre}, saldo: $saldoPendiente)';
 }
 
 /// Información simplificada de venta relacionada
@@ -129,25 +180,19 @@ class CuentaVenta {
   final String? numero;
   final DateTime? fecha;
 
-  CuentaVenta({
-    required this.id,
-    this.numero,
-    this.fecha,
-  });
+  CuentaVenta({required this.id, this.numero, this.fecha});
 
   factory CuentaVenta.fromJson(Map<String, dynamic> json) {
     return CuentaVenta(
       id: json['id'] as int,
       numero: json['numero'] as String?,
-      fecha: json['fecha'] != null ? DateTime.tryParse(json['fecha'] as String) : null,
+      fecha: json['fecha'] != null
+          ? DateTime.tryParse(json['fecha'] as String)
+          : null,
     );
   }
 
   Map<String, dynamic> toJson() {
-    return {
-      'id': id,
-      'numero': numero,
-      'fecha': fecha?.toIso8601String(),
-    };
+    return {'id': id, 'numero': numero, 'fecha': fecha?.toIso8601String()};
   }
 }

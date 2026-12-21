@@ -126,6 +126,9 @@ class ProductProvider with ChangeNotifier {
         );*/
         notifyListeners();
       });
+      // Pedir el cuadro: sin una animación en pantalla no habría ninguno y la
+      // vista se quedaría cargando
+      WidgetsBinding.instance.ensureVisualUpdate();
     }
   }
 

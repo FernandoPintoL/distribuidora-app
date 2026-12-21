@@ -1,18 +1,25 @@
+import 'package:dio/dio.dart';
 import 'package:flutter/material.dart';
-import '../../../config/app_text_styles.dart';
+import '../../../config/app_colors.dart';
 import '../../../models/models.dart';
-import '../../../providers/providers.dart';
 import '../../../services/api_service.dart';
+import '../../cliente/widgets/home/home_estilo.dart';
+import '../../pedidos/widgets/pedido_piezas.dart';
 
+/// Cambia el usuario y la contraseña con que entra el cliente. Si falla, dice
+/// por qué sin cerrarse.
 class ChangePasswordModal extends StatefulWidget {
   final Client client;
-  final String? currentUsernick; // ✅ NUEVO: Usernick actual del usuario
 
-  const ChangePasswordModal({
-    super.key,
-    required this.client,
-    this.currentUsernick, // ✅ Parámetro opcional
-  });
+  const ChangePasswordModal({super.key, required this.client});
+
+  /// true si se actualizó.
+  static Future<bool> show(BuildContext context, Client client) async =>
+      await showDialog<bool>(
+        context: context,
+        builder: (_) => ChangePasswordModal(client: client),
+      ) ??
+      false;
 
   @override
   State<ChangePasswordModal> createState() => _ChangePasswordModalState();
@@ -20,301 +27,190 @@ class ChangePasswordModal extends StatefulWidget {
 
 class _ChangePasswordModalState extends State<ChangePasswordModal> {
   final _formKey = GlobalKey<FormState>();
-  final _usernickController = TextEditingController();
-  final _passwordController = TextEditingController();
-  final _confirmPasswordController = TextEditingController();
-  bool _isLoading = false;
-  bool _showPassword = false;
-  bool _showConfirmPassword = false;
-  String? _errorMessage;
+  late final _usuario = TextEditingController(text: _usuarioActual);
+  final _nueva = TextEditingController();
+  final _repetida = TextEditingController();
+  bool _visibles = false;
+  bool _guardando = false;
+  String? _error;
 
-  @override
-  void initState() {
-    super.initState();
-    // ✅ Pre-llenar el usernick actual si está disponible
-    if (widget.currentUsernick != null) {
-      _usernickController.text = widget.currentUsernick!;
-    }
-  }
+  String get _usuarioActual => widget.client.user?.usernick ?? '';
 
   @override
   void dispose() {
-    _usernickController.dispose();
-    _passwordController.dispose();
-    _confirmPasswordController.dispose();
+    _usuario.dispose();
+    _nueva.dispose();
+    _repetida.dispose();
     super.dispose();
   }
 
-  Future<void> _handleChangePassword() async {
-    if (!_formKey.currentState!.validate()) {
+  Future<void> _guardar() async {
+    if (_guardando || !_formKey.currentState!.validate()) return;
+    setState(() {
+      _guardando = true;
+      _error = null;
+    });
+    final error = await _actualizar();
+    if (!mounted) return;
+    if (error == null) {
+      Navigator.pop(context, true);
       return;
     }
-
     setState(() {
-      _isLoading = true;
-      _errorMessage = null;
+      _guardando = false;
+      _error = error;
     });
+  }
 
+  /// null si se actualizó; si no, por qué no.
+  Future<String?> _actualizar() async {
+    const generico = 'No se pudo actualizar el usuario';
+    final usuario = _usuario.text.trim();
     try {
-      final apiService = ApiService();
-      final payload = {
-        'password': _passwordController.text,
-        'password_confirmation': _confirmPasswordController.text,
-      };
-
-      // Agregar usernick solo si cambió o si es nuevo
-      final usernickActual = widget.currentUsernick ?? '';
-      if (_usernickController.text.isNotEmpty &&
-          _usernickController.text != usernickActual) {
-        payload['usernick'] = _usernickController.text;
-      }
-
-      final response = await apiService.post(
+      final respuesta = await ApiService().post(
         '/clientes/${widget.client.id}/actualizar-password',
-        data: payload,
+        data: {
+          'password': _nueva.text,
+          'password_confirmation': _repetida.text,
+          if (usuario.isNotEmpty && usuario != _usuarioActual)
+            'usernick': usuario,
+        },
       );
-
-      if (!mounted) return;
-
-      final responseData = response.data ?? {};
-      if (responseData['success'] == true) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(
-            content: Text(
-              responseData['message'] ?? 'Contraseña actualizada exitosamente',
-            ),
-            backgroundColor: Colors.green,
-            duration: const Duration(seconds: 2),
-          ),
-        );
-        Navigator.pop(context);
-      } else {
-        setState(() {
-          _errorMessage =
-              responseData['message'] ?? 'Error al actualizar la contraseña';
-        });
+      final datos = respuesta.data;
+      if (datos is Map && datos['success'] == true) return null;
+      return _motivo(datos) ?? generico;
+    } on DioException catch (e) {
+      final respuesta = e.response;
+      if (respuesta == null) {
+        return 'No se pudo conectar. Revisa tu internet e intenta de nuevo.';
       }
+      return _motivo(respuesta.data) ?? generico;
     } catch (e) {
-      debugPrint('Error cambiar contraseña: $e');
-      setState(() {
-        _errorMessage = 'Error de conexión. Intenta nuevamente.';
-      });
-    } finally {
-      if (mounted) {
-        setState(() => _isLoading = false);
-      }
+      debugPrint('❌ [ActualizarUsuario] $e');
+      return generico;
     }
   }
 
-  String? _validatePassword(String? value) {
-    if (value == null || value.isEmpty) {
-      return 'La contraseña es requerida';
+  static String? _motivo(Object? datos) {
+    if (datos is! Map) return null;
+    final errores = datos['errors'];
+    // El mensaje general no dice cuál de los datos está mal
+    if (errores is Map && errores.containsKey('usernick')) {
+      return 'Ese usuario no es válido o ya está en uso';
     }
-    if (value.length < 8) {
-      return 'La contraseña debe tener al menos 8 caracteres';
-    }
-    return null;
-  }
-
-  String? _validateConfirmPassword(String? value) {
-    if (value == null || value.isEmpty) {
-      return 'Confirma tu contraseña';
-    }
-    if (value != _passwordController.text) {
-      return 'Las contraseñas no coinciden';
-    }
-    return null;
+    final mensaje = datos['message'];
+    return mensaje is String && mensaje.isNotEmpty ? mensaje : null;
   }
 
   @override
   Widget build(BuildContext context) {
-    final colorScheme = Theme.of(context).colorScheme;
+    final acento = HomeEstilo.acento(context);
+    final error = _error;
 
-    return Dialog(
-      insetPadding: const EdgeInsets.all(16),
-      child: SingleChildScrollView(
-        child: Padding(
-          padding: const EdgeInsets.all(24),
+    return PopScope(
+      canPop: !_guardando,
+      child: AlertDialog(
+        scrollable: true,
+        title: const Text('Actualizar usuario'),
+        content: Form(
+          key: _formKey,
           child: Column(
             mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.start,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
               Text(
-                'Actualizar Usuario',
-                style: TextStyle(fontWeight: FontWeight.bold),
-              ),
-              const SizedBox(height: 8),
-              Text(
-                'Cliente: ${widget.client.nombre}',
+                widget.client.nombre,
                 style: TextStyle(
-                  color: colorScheme.onSurface.withOpacity(0.7),
                   fontSize: 14,
+                  color: HomeEstilo.textoSuave(context),
                 ),
               ),
-              const SizedBox(height: 24),
-              Form(
-                key: _formKey,
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    if (_errorMessage != null) ...[
-                      Container(
-                        padding: const EdgeInsets.all(12),
-                        decoration: BoxDecoration(
-                          color: Colors.red.withOpacity(0.1),
-                          borderRadius: BorderRadius.circular(8),
-                          border: Border.all(
-                            color: Colors.red.withOpacity(0.5),
-                          ),
-                        ),
-                        child: Row(
-                          children: [
-                            Icon(
-                              Icons.error_outline,
-                              color: Colors.red,
-                              size: 20,
-                            ),
-                            const SizedBox(width: 12),
-                            Expanded(
-                              child: Text(
-                                _errorMessage!,
-                                style: const TextStyle(
-                                  color: Colors.red,
-                                  fontWeight: FontWeight.w500,
-                                ),
-                              ),
-                            ),
-                          ],
-                        ),
-                      ),
-                      const SizedBox(height: 16),
-                    ],
-                    TextFormField(
-                      controller: _usernickController,
-                      enabled: !_isLoading,
-                      decoration: InputDecoration(
-                        labelText: 'Nombre de Usuario',
-                        hintText: widget.currentUsernick != null
-                            ? 'Actual: ${widget.currentUsernick}'
-                            : 'Ingresa un nombre de usuario',
-                        prefixIcon: const Icon(Icons.person),
-                        border: OutlineInputBorder(
-                          borderRadius: BorderRadius.circular(12),
-                        ),
-                      ),
-                      onChanged: (value) {
-                        // Validación en tiempo real
-                        setState(() {});
-                      },
-                    ),
-                    const SizedBox(height: 16),
-                    TextFormField(
-                      controller: _passwordController,
-                      obscureText: !_showPassword,
-                      enabled: !_isLoading,
-                      validator: _validatePassword,
-                      decoration: InputDecoration(
-                        labelText: 'Nueva Contraseña',
-                        hintText: 'Mínimo 8 caracteres',
-                        prefixIcon: const Icon(Icons.lock),
-                        suffixIcon: IconButton(
-                          icon: Icon(
-                            _showPassword
-                                ? Icons.visibility
-                                : Icons.visibility_off,
-                          ),
-                          onPressed: () {
-                            setState(() => _showPassword = !_showPassword);
-                          },
-                        ),
-                        border: OutlineInputBorder(
-                          borderRadius: BorderRadius.circular(12),
-                        ),
-                      ),
-                    ),
-                    const SizedBox(height: 16),
-                    TextFormField(
-                      controller: _confirmPasswordController,
-                      obscureText: !_showConfirmPassword,
-                      enabled: !_isLoading,
-                      validator: _validateConfirmPassword,
-                      decoration: InputDecoration(
-                        labelText: 'Confirmar Contraseña',
-                        hintText: 'Repite tu nueva contraseña',
-                        prefixIcon: const Icon(Icons.lock),
-                        suffixIcon: IconButton(
-                          icon: Icon(
-                            _showConfirmPassword
-                                ? Icons.visibility
-                                : Icons.visibility_off,
-                          ),
-                          onPressed: () {
-                            setState(
-                              () =>
-                                  _showConfirmPassword = !_showConfirmPassword,
-                            );
-                          },
-                        ),
-                        border: OutlineInputBorder(
-                          borderRadius: BorderRadius.circular(12),
-                        ),
-                      ),
-                    ),
-                    const SizedBox(height: 24),
-                    SizedBox(
-                      width: double.infinity,
-                      child: ElevatedButton(
-                        onPressed: _isLoading ? null : _handleChangePassword,
-                        style: ElevatedButton.styleFrom(
-                          backgroundColor: colorScheme.primary,
-                          padding: const EdgeInsets.symmetric(vertical: 12),
-                          shape: RoundedRectangleBorder(
-                            borderRadius: BorderRadius.circular(12),
-                          ),
-                        ),
-                        child: _isLoading
-                            ? const SizedBox(
-                                height: 20,
-                                width: 20,
-                                child: CircularProgressIndicator(
-                                  strokeWidth: 2,
-                                  valueColor: AlwaysStoppedAnimation<Color>(
-                                    Colors.white,
-                                  ),
-                                ),
-                              )
-                            : const Text(
-                                'Actualizar Usuario',
-                                style: TextStyle(
-                                  fontWeight: FontWeight.bold,
-                                  color: Colors.white,
-                                ),
-                              ),
-                      ),
-                    ),
-                    const SizedBox(height: 12),
-                    SizedBox(
-                      width: double.infinity,
-                      child: OutlinedButton(
-                        onPressed: _isLoading
-                            ? null
-                            : () => Navigator.pop(context),
-                        style: OutlinedButton.styleFrom(
-                          padding: const EdgeInsets.symmetric(vertical: 12),
-                          shape: RoundedRectangleBorder(
-                            borderRadius: BorderRadius.circular(12),
-                          ),
-                        ),
-                        child: const Text('Cancelar'),
-                      ),
-                    ),
-                  ],
+              const SizedBox(height: 16),
+              if (error != null) ...[
+                PedidoAviso(
+                  icono: Icons.error_outline,
+                  texto: error,
+                  color: PedidoAviso.rojo(context),
+                ),
+                const SizedBox(height: 16),
+              ],
+              _campo(_usuario, 'Usuario', secreto: false),
+              const SizedBox(height: 16),
+              _campo(
+                _nueva,
+                'Contraseña nueva',
+                validar: (texto) => texto.length < 8
+                    ? 'Debe tener al menos 8 caracteres'
+                    : null,
+              ),
+              const SizedBox(height: 16),
+              _campo(
+                _repetida,
+                'Repite la nueva',
+                validar: (texto) =>
+                    texto != _nueva.text ? 'No coinciden' : null,
+                ultimo: true,
+              ),
+              const SizedBox(height: 4),
+              Align(
+                alignment: Alignment.centerLeft,
+                child: TextButton.icon(
+                  onPressed: () => setState(() => _visibles = !_visibles),
+                  style: TextButton.styleFrom(foregroundColor: acento),
+                  icon: Icon(
+                    _visibles
+                        ? Icons.visibility_off_outlined
+                        : Icons.visibility_outlined,
+                    size: 20,
+                  ),
+                  label: Text(_visibles ? 'Ocultar' : 'Mostrar'),
                 ),
               ),
             ],
           ),
         ),
+        actions: [
+          TextButton(
+            onPressed: _guardando ? null : () => Navigator.pop(context),
+            style: TextButton.styleFrom(foregroundColor: acento),
+            child: const Text('Cancelar'),
+          ),
+          FilledButton(
+            onPressed: _guardando ? null : _guardar,
+            style: FilledButton.styleFrom(
+              backgroundColor: AppColors.secondaryLight,
+              foregroundColor: AppColors.primaryDark,
+            ),
+            child: _guardando
+                ? const SizedBox.square(
+                    dimension: 20,
+                    child: CircularProgressIndicator(strokeWidth: 2.5),
+                  )
+                : const Text('Guardar'),
+          ),
+        ],
       ),
     );
   }
+
+  Widget _campo(
+    TextEditingController controller,
+    String nombre, {
+    String? Function(String)? validar,
+    bool secreto = true,
+    bool ultimo = false,
+  }) => TextFormField(
+    controller: controller,
+    obscureText: secreto && !_visibles,
+    autocorrect: false,
+    enabled: !_guardando,
+    textInputAction: ultimo ? TextInputAction.done : TextInputAction.next,
+    onFieldSubmitted: ultimo ? (_) => _guardar() : null,
+    decoration: InputDecoration(
+      labelText: nombre,
+      errorMaxLines: 2,
+      border: OutlineInputBorder(borderRadius: BorderRadius.circular(10)),
+    ),
+    validator: (texto) => validar?.call(texto ?? ''),
+  );
 }

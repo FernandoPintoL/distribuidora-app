@@ -1,669 +1,328 @@
 import 'package:flutter/material.dart';
+import 'package:intl/intl.dart';
 
-import '../../config/app_text_styles.dart';
+import '../../config/app_colors.dart';
+import '../../models/models.dart';
+import '../cliente/widgets/home/home_estilo.dart';
 
-/// Widget builders para el Dashboard Preventista
-class DashboardPreventistaWidgets {
-  static Widget buildGradientCard(
-    BuildContext context, {
-    required String title,
-    required String subtitle,
-    required IconData icon,
-    required Color color,
-    required VoidCallback onTap,
-  }) {
-    return Material(
-      color: Colors.transparent,
-      child: InkWell(
-        onTap: onTap,
-        borderRadius: BorderRadius.circular(16),
-        splashColor: Colors.white.withOpacity(0.3),
-        child: Container(
-          decoration: BoxDecoration(
-            color: color,
-            borderRadius: BorderRadius.circular(16),
-          ),
-          padding: const EdgeInsets.all(10),
-          child: Column(
-            mainAxisAlignment: MainAxisAlignment.center,
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              Icon(icon, size: 48, color: Colors.white),
-              const SizedBox(height: 5),
-              Text(
-                title,
-                style: const TextStyle(
-                  fontWeight: FontWeight.bold,
-                  color: Colors.white,
-                ),
-                textAlign: TextAlign.center,
-                maxLines: 2,
-                overflow: TextOverflow.ellipsis,
-              ),
-              const SizedBox(height: 2),
-              Text(
-                subtitle,
-                style: TextStyle(color: Colors.white.withOpacity(0.9)),
-                textAlign: TextAlign.center,
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-              ),
-            ],
-          ),
-        ),
-      ),
-    );
-  }
+const _verde = Color(0xFF16A34A);
+const _ambar = Color(0xFFD97706);
+const _rojo = Color(0xFFDC2626);
 
-  static Widget buildKPICard(
-    BuildContext context, {
-    required String title,
-    required String value,
-    required String subtitle,
-    required IconData icon,
-    required Color color,
-    required double progress,
-  }) {
-    return Card(
-      elevation: 0,
-      shape: RoundedRectangleBorder(
-        borderRadius: BorderRadius.circular(16),
-        side: BorderSide(color: color.withValues(alpha: 0.2)),
-      ),
-      child: Padding(
-        padding: const EdgeInsets.all(20),
-        child: Row(
-          children: [
-            Container(
-              width: 56,
-              height: 56,
-              decoration: BoxDecoration(
-                color: color.withValues(alpha: 0.15),
-                shape: BoxShape.circle,
-              ),
-              child: Center(child: Icon(icon, size: 28, color: color)),
-            ),
-            const SizedBox(width: 16),
-            Expanded(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(
-                    title,
-                    style: TextStyle(
-                      color: Colors.grey.shade600,
-                      fontWeight: FontWeight.w500,
-                    ),
-                  ),
-                  const SizedBox(height: 6),
-                  Text(value, style: TextStyle(fontWeight: FontWeight.bold)),
-                  const SizedBox(height: 4),
-                  Text(subtitle, style: TextStyle(color: Colors.grey.shade500)),
-                ],
-              ),
-            ),
-          ],
-        ),
-      ),
-    );
-  }
+/// Más claro en modo oscuro, donde el color pleno no se lee.
+Color _tono(BuildContext context, Color color) =>
+    Theme.of(context).brightness == Brightness.dark
+    ? Color.lerp(color, Colors.white, 0.35)!
+    : color;
 
-  static Widget buildProgressCard(
-    BuildContext context, {
-    required String title,
-    required int current,
-    required int total,
-    required double percentage,
-    required IconData icon,
-    required Color color,
-  }) {
-    return Card(
-      elevation: 0,
-      shape: RoundedRectangleBorder(
-        borderRadius: BorderRadius.circular(16),
-        side: BorderSide(color: color.withValues(alpha: 0.2)),
-      ),
-      child: Padding(
-        padding: const EdgeInsets.all(16),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Row(
-              children: [
-                Container(
-                  width: 44,
-                  height: 44,
-                  decoration: BoxDecoration(
-                    color: color.withValues(alpha: 0.15),
-                    shape: BoxShape.circle,
-                  ),
-                  child: Center(child: Icon(icon, size: 22, color: color)),
-                ),
-                const SizedBox(width: 12),
-                Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text(
-                        title,
-                        style: TextStyle(fontWeight: FontWeight.bold),
-                      ),
-                      const SizedBox(height: 2),
-                      Text(
-                        '$current de $total',
-                        style: TextStyle(color: Colors.grey.shade600),
-                      ),
-                    ],
-                  ),
-                ),
-                Text(
-                  '${percentage.toStringAsFixed(0)}%',
-                  style: TextStyle(fontWeight: FontWeight.bold, color: color),
-                ),
-              ],
-            ),
-            const SizedBox(height: 12),
-            ClipRRect(
-              borderRadius: BorderRadius.circular(8),
-              child: LinearProgressIndicator(
-                minHeight: 8,
-                value: percentage / 100,
-                backgroundColor: Colors.grey.shade200,
-                valueColor: AlwaysStoppedAnimation<Color>(color),
-              ),
-            ),
-          ],
-        ),
-      ),
-    );
-  }
+final _entero = NumberFormat('#,##0.##', 'es');
+final _monto = NumberFormat('#,##0.00', 'es');
 
-  static Widget buildStatCard(
-    BuildContext context, {
-    required String title,
-    required String value,
-    required IconData icon,
-    required Color color,
-  }) {
-    return Container(
-      padding: const EdgeInsets.all(16),
-      decoration: BoxDecoration(
-        color: color.withValues(alpha: 0.1),
-        borderRadius: BorderRadius.circular(12),
-        border: Border.all(color: color.withValues(alpha: 0.3), width: 1),
-      ),
+class _Tarjeta extends StatelessWidget {
+  final Widget child;
+
+  const _Tarjeta({required this.child});
+
+  @override
+  Widget build(BuildContext context) => Container(
+    width: double.infinity,
+    margin: const EdgeInsets.symmetric(horizontal: HomeEstilo.margen),
+    padding: const EdgeInsets.all(14),
+    decoration: HomeEstilo.tarjeta(context),
+    child: child,
+  );
+}
+
+/// Un número grande con su etiqueta debajo. Sin nada que contar queda en gris.
+class _Cantidad extends StatelessWidget {
+  final int valor;
+  final String etiqueta;
+  final Color color;
+
+  const _Cantidad(this.valor, this.etiqueta, this.color);
+
+  @override
+  Widget build(BuildContext context) {
+    final suave = HomeEstilo.textoSuave(context);
+    return Expanded(
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Row(
-            mainAxisAlignment: MainAxisAlignment.spaceBetween,
-            children: [
-              Icon(icon, color: color, size: 24),
-              Text(
-                value,
-                style: TextStyle(
-                  fontSize: AppTextStyles.displaySmall(context).fontSize!,
-                  fontWeight: FontWeight.bold,
-                  color: color,
-                ),
-              ),
-            ],
-          ),
-          const SizedBox(height: 8),
           Text(
-            title,
+            _entero.format(valor),
             style: TextStyle(
-              color: Theme.of(context).textTheme.bodySmall?.color,
-              fontWeight: FontWeight.w500,
+              fontSize: 20,
+              fontWeight: FontWeight.w700,
+              color: valor == 0 ? suave : _tono(context, color),
             ),
+          ),
+          FittedBox(
+            fit: BoxFit.scaleDown,
+            child: Text(etiqueta, style: TextStyle(fontSize: 13, color: suave)),
           ),
         ],
       ),
     );
   }
+}
 
-  static Widget buildStatItem(
-    BuildContext context, {
-    required int count,
-    required String label,
-    required Color color,
-  }) {
+/// Los pedidos que tomó hoy, los que se entregan hoy y las ventas de hoy.
+class PreventistaPedidosHoy extends StatelessWidget {
+  final PreventistStats stats;
+
+  const PreventistaPedidosHoy(this.stats, {super.key});
+
+  @override
+  Widget build(BuildContext context) {
+    final separador = Divider(height: 24, color: HomeEstilo.borde(context));
+    return _Tarjeta(
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          ..._pedidos('Creados hoy', stats.proformasCredasHoy),
+          separador,
+          ..._pedidos('Para entregar hoy', stats.proformasEntregaSolicitadaHoy),
+          separador,
+          ..._grupo('Ventas de hoy', [
+            _Cantidad(stats.ventasAprobadas, 'Aprobadas', _verde),
+            _Cantidad(stats.ventasAnuladas, 'Anuladas', _rojo),
+            _Cantidad(stats.totalVentas, 'Total', HomeEstilo.acento(context)),
+          ]),
+        ],
+      ),
+    );
+  }
+
+  List<Widget> _pedidos(String titulo, ProformasHoy pedidos) => _grupo(titulo, [
+    _Cantidad(pedidos.pendientes, 'Pendientes', _ambar),
+    _Cantidad(pedidos.convertidas, 'Convertidos', _verde),
+    _Cantidad(pedidos.rechazadas, 'Rechazados', _rojo),
+  ]);
+
+  List<Widget> _grupo(String titulo, List<Widget> cantidades) => [
+    Text(
+      titulo,
+      style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w600),
+    ),
+    const SizedBox(height: 8),
+    Row(
+      children: [
+        for (final (i, cantidad) in cantidades.indexed) ...[
+          if (i > 0) const SizedBox(width: 8),
+          cantidad,
+        ],
+      ],
+    ),
+  ];
+}
+
+/// Avance de las visitas: el total y las localidades donde más falta.
+class PreventistaVisitas extends StatelessWidget {
+  static const _maximo = 4;
+
+  /// `{localidad: {total, completadas, pendientes}}`
+  final Map<String, dynamic> visitas;
+
+  const PreventistaVisitas(this.visitas, {super.key});
+
+  static int _leer(dynamic datos, String clave) =>
+      datos is Map ? int.tryParse('${datos[clave]}') ?? 0 : 0;
+
+  @override
+  Widget build(BuildContext context) {
+    final localidades = [
+      for (final MapEntry(key: nombre, value: datos) in visitas.entries)
+        (
+          nombre: nombre,
+          total: _leer(datos, 'total'),
+          hechas: _leer(datos, 'completadas'),
+        ),
+    ]..sort((a, b) => (b.total - b.hechas).compareTo(a.total - a.hechas));
+    final total = localidades.fold(0, (suma, l) => suma + l.total);
+    final hechas = localidades.fold(0, (suma, l) => suma + l.hechas);
+    final resto = localidades.length - _maximo;
+
+    return _Tarjeta(
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          _Avance(
+            nombre: 'Visitados',
+            hechas: hechas,
+            total: total,
+            principal: true,
+          ),
+          Divider(height: 24, color: HomeEstilo.borde(context)),
+          for (final (i, l) in localidades.take(_maximo).indexed) ...[
+            if (i > 0) const SizedBox(height: 12),
+            _Avance(nombre: l.nombre, hechas: l.hechas, total: l.total),
+          ],
+          if (resto > 0) ...[
+            const SizedBox(height: 12),
+            Text(
+              resto == 1 ? 'y 1 localidad más' : 'y $resto localidades más',
+              style: TextStyle(
+                fontSize: 13,
+                color: HomeEstilo.textoSuave(context),
+              ),
+            ),
+          ],
+        ],
+      ),
+    );
+  }
+}
+
+class _Avance extends StatelessWidget {
+  final String nombre;
+  final int hechas;
+  final int total;
+  final bool principal;
+
+  const _Avance({
+    required this.nombre,
+    required this.hechas,
+    required this.total,
+    this.principal = false,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final completo = total > 0 && hechas >= total;
+    final tamano = principal ? 15.0 : 14.0;
     return Column(
       children: [
-        Text(
-          count.toString(),
-          style: TextStyle(
-            fontSize: AppTextStyles.displaySmall(context).fontSize!,
-            fontWeight: FontWeight.bold,
-            color: color,
-          ),
+        Row(
+          children: [
+            Expanded(
+              child: Text(
+                nombre,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: TextStyle(
+                  fontSize: tamano,
+                  fontWeight: principal ? FontWeight.w700 : FontWeight.w500,
+                ),
+              ),
+            ),
+            const SizedBox(width: 8),
+            Text(
+              '$hechas de $total',
+              style: TextStyle(fontSize: tamano, fontWeight: FontWeight.w700),
+            ),
+          ],
         ),
-        const SizedBox(height: 4),
-        Text(
-          label,
-          style: TextStyle(
-            color: Colors.grey.shade600,
-            fontWeight: FontWeight.w500,
-          ),
+        const SizedBox(height: 6),
+        LinearProgressIndicator(
+          value: total == 0 ? 0 : (hechas / total).clamp(0, 1).toDouble(),
+          minHeight: principal ? 8 : 5,
+          borderRadius: BorderRadius.circular(4),
+          backgroundColor: HomeEstilo.fondoSuave(context),
+          color: completo ? _tono(context, _verde) : AppColors.secondaryLight,
         ),
       ],
     );
   }
+}
 
-  /// Card de Clientes con estadísticas dentro del componente
-  static Widget buildClientesCard(
-    BuildContext context, {
-    required int totalBd,
-    required int asignados,
-    required int sinAsignar,
-    required int activos,
-    required int inactivos,
-    required Color color,
-    required VoidCallback onTap,
-  }) {
-    return Material(
-      color: Colors.transparent,
-      child: InkWell(
-        onTap: onTap,
-        borderRadius: BorderRadius.circular(16),
-        splashColor: Colors.white.withOpacity(0.3),
-        child: Container(
-          decoration: BoxDecoration(
-            color: color,
-            borderRadius: BorderRadius.circular(16),
-          ),
-          padding: const EdgeInsets.all(14),
-          child: Column(
-            mainAxisAlignment: MainAxisAlignment.center,
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              Icon(Icons.people_outline, size: 28, color: Colors.white),
-              const SizedBox(height: 4),
-              Text(
-                'Clientes',
-                style: const TextStyle(
-                  fontWeight: FontWeight.bold,
-                  color: Colors.white,
-                  fontSize: 16,
-                ),
+/// Lo principal son las unidades; el monto acompaña.
+class PreventistaVentasMes extends StatelessWidget {
+  final PreventistStats stats;
+
+  const PreventistaVentasMes(this.stats, {super.key});
+
+  @override
+  Widget build(BuildContext context) {
+    final suave = HomeEstilo.textoSuave(context);
+    final productos = stats.cantidadProductosVendidos;
+
+    return _Tarjeta(
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          FittedBox(
+            fit: BoxFit.scaleDown,
+            child: Text(
+              '${_entero.format(stats.cantidadTotalItemsVendidos)} unidades',
+              style: TextStyle(
+                fontSize: 24,
+                fontWeight: FontWeight.w700,
+                color: HomeEstilo.acento(context),
               ),
-              const SizedBox(height: 10),
-              _buildStatLine('Total', totalBd.toString()),
-              _buildStatLine('Mis clientes', asignados.toString()),
-              // _buildStatLine('Sin Asignar', sinAsignar.toString()),
-              // _buildStatLine('Activos', activos.toString()),
-              // _buildStatLine('Inactivos', inactivos.toString()),
-            ],
+            ),
           ),
-        ),
-      ),
-    );
-  }
-
-  /// Card de Pedidos con estadísticas dentro del componente
-  static Widget buildPedidosCard(
-    BuildContext context, {
-    required int proformasPendientes,
-    required int proformasConvertidas,
-    required int proformasRechazadas,
-    required int entregaPendientes,
-    required int entregaConvertidas,
-    required int entregaRechazadas,
-    required int ventasAprobadas,
-    required int ventasAnuladas,
-    required int totalVentas,
-    required Color color,
-    required VoidCallback onTap,
-  }) {
-    return Material(
-      color: Colors.transparent,
-      child: InkWell(
-        onTap: onTap,
-        borderRadius: BorderRadius.circular(16),
-        splashColor: Colors.white.withOpacity(0.3),
-        child: Container(
-          decoration: BoxDecoration(
-            color: color,
-            borderRadius: BorderRadius.circular(16),
+          const SizedBox(height: 2),
+          Text(
+            productos == 1
+                ? 'de 1 producto distinto'
+                : 'de ${_entero.format(productos)} productos distintos',
+            style: TextStyle(fontSize: 14, color: suave),
           ),
-          padding: const EdgeInsets.all(10),
-          child: SingleChildScrollView(
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                Icon(
-                  Icons.receipt_long_outlined,
-                  size: 24,
-                  color: Colors.white,
-                ),
-                const SizedBox(height: 2),
-                Text(
-                  'Mis Pedidos',
-                  style: const TextStyle(
-                    fontWeight: FontWeight.bold,
-                    color: Colors.white,
+          Divider(height: 24, color: HomeEstilo.borde(context)),
+          Row(
+            children: [
+              Text(
+                'Monto vendido',
+                style: TextStyle(fontSize: 14, color: suave),
+              ),
+              const SizedBox(width: 8),
+              Expanded(
+                child: FittedBox(
+                  fit: BoxFit.scaleDown,
+                  alignment: Alignment.centerRight,
+                  child: Text(
+                    'Bs ${_monto.format(stats.montoVendido)}',
+                    style: const TextStyle(
+                      fontSize: 16,
+                      fontWeight: FontWeight.w700,
+                    ),
                   ),
                 ),
-                _buildMiniSection('Creadas Hoy', Colors.amber),
-                _buildCompactStatLine(
-                  'Pendientes',
-                  proformasPendientes.toString(),
-                ),
-                _buildCompactStatLine(
-                  'Convertidas',
-                  proformasConvertidas.toString(),
-                ),
-                _buildCompactStatLine(
-                  'Rechazadas',
-                  proformasRechazadas.toString(),
-                ),
-                const SizedBox(height: 4),
-                _buildMiniSection('Solicitadas Hoy', Colors.cyan),
-                _buildCompactStatLine(
-                  'Pendientes',
-                  entregaPendientes.toString(),
-                ),
-                _buildCompactStatLine(
-                  'Convertidas',
-                  entregaConvertidas.toString(),
-                ),
-                _buildCompactStatLine(
-                  'Rechazadas',
-                  entregaRechazadas.toString(),
-                ),
-                const SizedBox(height: 4),
-                _buildMiniSection('Ventas Hoy', Colors.lightGreen),
-                _buildCompactStatLine('Aprobadas', ventasAprobadas.toString()),
-                _buildCompactStatLine('Anuladas', ventasAnuladas.toString()),
-                _buildCompactStatLine('Total', totalVentas.toString()),
-              ],
-            ),
-          ),
-        ),
-      ),
-    );
-  }
-
-  static Widget _buildStatLine(String label, String value) {
-    return Padding(
-      padding: const EdgeInsets.symmetric(vertical: 2),
-      child: Row(
-        mainAxisAlignment: MainAxisAlignment.spaceBetween,
-        children: [
-          Text(label, style: TextStyle(color: Colors.white.withOpacity(0.85))),
-          Text(
-            value,
-            style: const TextStyle(
-              fontWeight: FontWeight.bold,
-              color: Colors.white,
-            ),
+              ),
+            ],
           ),
         ],
       ),
     );
   }
+}
 
-  static Widget _buildCompactStatLine(String label, String value) {
-    return Padding(
-      padding: const EdgeInsets.symmetric(vertical: 1.5),
-      child: Row(
-        mainAxisAlignment: MainAxisAlignment.spaceBetween,
+/// Su cartera, y cuántos clientes tiene la distribuidora.
+class PreventistaClientes extends StatelessWidget {
+  final PreventistStats stats;
+
+  const PreventistaClientes(this.stats, {super.key});
+
+  @override
+  Widget build(BuildContext context) {
+    return _Tarjeta(
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Text(label, style: TextStyle(color: Colors.white.withOpacity(0.85))),
+          Row(
+            children: [
+              _Cantidad(
+                stats.totalClientesAsignados,
+                'Asignados',
+                HomeEstilo.acento(context),
+              ),
+              const SizedBox(width: 8),
+              _Cantidad(stats.clientesActivos, 'Activos', _verde),
+              const SizedBox(width: 8),
+              _Cantidad(stats.clientesInactivos, 'Inactivos', _rojo),
+            ],
+          ),
+          const SizedBox(height: 10),
           Text(
-            value,
-            style: const TextStyle(
-              fontWeight: FontWeight.bold,
-              color: Colors.white,
+            'La distribuidora tiene ${_entero.format(stats.totalClientesBd)} '
+            'clientes en total',
+            style: TextStyle(
+              fontSize: 13,
+              color: HomeEstilo.textoSuave(context),
             ),
           ),
         ],
       ),
     );
-  }
-
-  static Widget _buildMiniSection(String title, [Color? color]) {
-    return Padding(
-      padding: const EdgeInsets.only(top: 2, bottom: 2),
-      child: Text(
-        title,
-        style: TextStyle(
-          color: color ?? Colors.white.withOpacity(0.7),
-          fontWeight: FontWeight.w600,
-        ),
-      ),
-    );
-  }
-
-  /// Card de Reporte de Ventas con estadísticas dentro del componente
-  static Widget buildReportVentasCard(
-    BuildContext context, {
-    required int cantidadProductos,
-    required int sumaProductos,
-    required int cantidadItems,
-    required Color color,
-    required VoidCallback onTap,
-  }) {
-    return Material(
-      color: Colors.transparent,
-      child: InkWell(
-        onTap: onTap,
-        borderRadius: BorderRadius.circular(16),
-        splashColor: Colors.white.withOpacity(0.3),
-        child: Container(
-          decoration: BoxDecoration(
-            color: color,
-            borderRadius: BorderRadius.circular(16),
-          ),
-          padding: const EdgeInsets.all(10),
-          child: Column(
-            mainAxisAlignment: MainAxisAlignment.center,
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              Icon(Icons.bar_chart_outlined, size: 24, color: Colors.white),
-              const SizedBox(height: 2),
-              Text(
-                'Reporte de Ventas',
-                style: const TextStyle(
-                  fontWeight: FontWeight.bold,
-                  color: Colors.white,
-                ),
-              ),
-              _buildCompactStatLine(
-                'Total Productos',
-                cantidadItems.toString(),
-              ),
-              const SizedBox(height: 6),
-              _buildCompactStatLine('Productos', cantidadProductos.toString()),
-              _buildCompactStatLine(
-                'Monto Total',
-                "${_formatMoney(sumaProductos)} Bs",
-              ),
-            ],
-          ),
-        ),
-      ),
-    );
-  }
-
-  /// ✅ NUEVO: Card de Visitas por Localidad
-  static Widget buildVisitasLocalidadesCard(
-    BuildContext context, {
-    required Map<String, dynamic>? visitasPorLocalidad,
-    required Color color,
-    required VoidCallback onTap,
-  }) {
-    if (visitasPorLocalidad == null || visitasPorLocalidad.isEmpty) {
-      return Material(
-        color: Colors.transparent,
-        child: InkWell(
-          onTap: onTap,
-          borderRadius: BorderRadius.circular(16),
-          splashColor: Colors.white.withOpacity(0.3),
-          child: Container(
-            decoration: BoxDecoration(
-              color: color,
-              borderRadius: BorderRadius.circular(16),
-            ),
-            padding: const EdgeInsets.all(14),
-            child: const Column(
-              mainAxisAlignment: MainAxisAlignment.center,
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                Icon(Icons.location_on_outlined, size: 28, color: Colors.white),
-                SizedBox(height: 8),
-                Text(
-                  'Visitas por Localidad',
-                  style: TextStyle(
-                    fontWeight: FontWeight.bold,
-                    color: Colors.white,
-                    fontSize: 16,
-                  ),
-                  textAlign: TextAlign.center,
-                ),
-                SizedBox(height: 8),
-                Text(
-                  'Sin datos',
-                  style: TextStyle(
-                    color: Colors.white70,
-                    fontSize: 13,
-                  ),
-                ),
-              ],
-            ),
-          ),
-        ),
-      );
-    }
-
-    // Construir lista de localidades
-    final localidadesList = visitasPorLocalidad.entries.toList();
-    final mostrarPrimeras = localidadesList.take(3).toList();
-
-    return Material(
-      color: Colors.transparent,
-      child: InkWell(
-        onTap: onTap,
-        borderRadius: BorderRadius.circular(16),
-        splashColor: Colors.white.withOpacity(0.3),
-        child: Container(
-          decoration: BoxDecoration(
-            color: color,
-            borderRadius: BorderRadius.circular(16),
-          ),
-          padding: const EdgeInsets.all(14),
-          child: Column(
-            mainAxisAlignment: MainAxisAlignment.start,
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              const Icon(Icons.location_on_outlined, size: 28, color: Colors.white),
-              const SizedBox(height: 4),
-              const Text(
-                'Visitas por Localidad',
-                style: TextStyle(
-                  fontWeight: FontWeight.bold,
-                  color: Colors.white,
-                  fontSize: 16,
-                ),
-              ),
-              const SizedBox(height: 10),
-              ...mostrarPrimeras.map((entry) {
-                final localidad = entry.key;
-                final stats = entry.value as Map<String, dynamic>;
-                final total = stats['total'] ?? 0;
-                final completadas = stats['completadas'] ?? 0;
-                final pendientes = stats['pendientes'] ?? 0;
-                final porcentaje = total > 0
-                    ? ((completadas / total) * 100).toStringAsFixed(0)
-                    : '0';
-
-                return Padding(
-                  padding: const EdgeInsets.only(bottom: 8),
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Row(
-                        mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                        children: [
-                          Expanded(
-                            child: Text(
-                              localidad,
-                              style: const TextStyle(
-                                color: Colors.white,
-                                fontSize: 12,
-                                fontWeight: FontWeight.w500,
-                              ),
-                              maxLines: 1,
-                              overflow: TextOverflow.ellipsis,
-                            ),
-                          ),
-                          Container(
-                            padding: const EdgeInsets.symmetric(
-                              horizontal: 6,
-                              vertical: 2,
-                            ),
-                            decoration: BoxDecoration(
-                              color: Colors.white.withOpacity(0.2),
-                              borderRadius: BorderRadius.circular(4),
-                            ),
-                            child: Text(
-                              '$completadas/$total',
-                              style: const TextStyle(
-                                color: Colors.white,
-                                fontSize: 11,
-                                fontWeight: FontWeight.bold,
-                              ),
-                            ),
-                          ),
-                        ],
-                      ),
-                      const SizedBox(height: 4),
-                      ClipRRect(
-                        borderRadius: BorderRadius.circular(2),
-                        child: LinearProgressIndicator(
-                          minHeight: 4,
-                          value: total > 0 ? completadas / total : 0,
-                          backgroundColor: Colors.white.withOpacity(0.2),
-                          valueColor:
-                              const AlwaysStoppedAnimation<Color>(Colors.white),
-                        ),
-                      ),
-                      const SizedBox(height: 3),
-                      Text(
-                        '$porcentaje% completado',
-                        style: const TextStyle(
-                          color: Colors.white70,
-                          fontSize: 10,
-                        ),
-                      ),
-                    ],
-                  ),
-                );
-              }),
-              if (localidadesList.length > 3) ...[
-                const SizedBox(height: 8),
-                Text(
-                  '+${localidadesList.length - 3} más',
-                  style: const TextStyle(
-                    color: Colors.white70,
-                    fontSize: 11,
-                    fontStyle: FontStyle.italic,
-                  ),
-                ),
-              ],
-            ],
-          ),
-        ),
-      ),
-    );
-  }
-
-  static String _formatMoney(int value) {
-    if (value >= 1000000) {
-      return '${(value / 1000000).toStringAsFixed(1)}M';
-    } else if (value >= 1000) {
-      return '${(value / 1000).toStringAsFixed(1)}K';
-    }
-    return value.toString();
   }
 }

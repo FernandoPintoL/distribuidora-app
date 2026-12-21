@@ -8,6 +8,9 @@ import android.net.Uri
 import androidx.core.content.FileProvider
 import java.io.File
 import android.util.Log
+import android.content.pm.PackageManager
+import android.os.Build
+import java.security.MessageDigest
 
 class MainActivity : FlutterFragmentActivity() {
     private val CHANNEL = "com.distribuidora.paucara/files"
@@ -44,6 +47,66 @@ class MainActivity : FlutterFragmentActivity() {
         } catch (e: Exception) {
             Log.e(TAG, "Error setting up MethodChannel: ${e.message}", e)
         }
+
+        // Huella SHA-1 del certificado con que está firmada la app. Las APIs web
+        // de Google Maps (imagen fija del mapa) la piden junto con el paquete,
+        // porque la clave está restringida a "Apps para Android". Cambia entre
+        // debug, release y la firma de Play: por eso se lee aquí y no se fija.
+        MethodChannel(
+            flutterEngine.dartExecutor.binaryMessenger,
+            "com.distribuidora.paucara/firma"
+        ).setMethodCallHandler { call, result ->
+            if (call.method != "sha1") {
+                result.notImplemented()
+                return@setMethodCallHandler
+            }
+            try {
+                result.success(huellaSha1())
+            } catch (e: Exception) {
+                Log.e("Firma", "No se pudo leer la firma", e)
+                result.success(null)
+            }
+        }
+
+        MethodChannel(
+            flutterEngine.dartExecutor.binaryMessenger,
+            "com.distribuidora.paucara/consumo_datos"
+        ).setMethodCallHandler { call, result ->
+            if (call.method != "consultar") {
+                result.notImplemented()
+                return@setMethodCallHandler
+            }
+            val desde = call.argument<Number>("desde")?.toLong() ?: 0L
+            // La consulta puede tardar: no bloquear el hilo de la interfaz
+            Thread {
+                try {
+                    val datos = ConsumoDatos.consultar(applicationContext, desde)
+                    runOnUiThread { result.success(datos) }
+                } catch (e: Exception) {
+                    Log.e("ConsumoDatos", "No se pudo leer el consumo", e)
+                    runOnUiThread { result.error("ERROR", e.message, null) }
+                }
+            }.start()
+        }
+    }
+
+    @Suppress("DEPRECATION")
+    private fun huellaSha1(): String? {
+        val firma = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+            val info = packageManager.getPackageInfo(
+                packageName,
+                PackageManager.GET_SIGNING_CERTIFICATES
+            ).signingInfo ?: return null
+            // Con rotación de clave, el historial termina en la firma actual
+            if (info.hasMultipleSigners()) info.apkContentsSigners?.firstOrNull()
+            else info.signingCertificateHistory?.lastOrNull()
+        } else {
+            packageManager.getPackageInfo(packageName, PackageManager.GET_SIGNATURES)
+                .signatures?.firstOrNull()
+        } ?: return null
+        return MessageDigest.getInstance("SHA-1")
+            .digest(firma.toByteArray())
+            .joinToString("") { "%02X".format(it) }
     }
 
     private fun openFilePDF(filePath: String): Boolean {

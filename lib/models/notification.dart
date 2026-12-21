@@ -18,6 +18,12 @@ class AppNotification {
   final int? proformaId;
   final int? ventaId;
   final int? entregaId;
+
+  /// Producto o combo que promociona el aviso.
+  final int? productoId;
+
+  /// Imagen del aviso tal como la manda el servidor (absoluta o /storage/…).
+  final String? imagenUrl;
   final bool read;
   final DateTime createdAt;
 
@@ -31,12 +37,15 @@ class AppNotification {
     this.proformaId,
     this.ventaId,
     this.entregaId,
+    this.productoId,
+    this.imagenUrl,
     required this.read,
     required this.createdAt,
   });
 
   factory AppNotification.fromJson(Map<String, dynamic> json) {
-    int? toInt(dynamic v) => v == null ? null : (v is int ? v : int.tryParse('$v'));
+    int? toInt(dynamic v) =>
+        v == null ? null : (v is int ? v : int.tryParse('$v'));
 
     return AppNotification(
       id: toInt(json['id']) ?? 0,
@@ -48,10 +57,21 @@ class AppNotification {
       proformaId: toInt(json['proforma_id']),
       ventaId: toInt(json['venta_id']),
       entregaId: toInt(json['entrega_id']),
+      productoId: toInt(json['producto_id']),
+      imagenUrl: json['imagen_url'] as String?,
       read: json['leida'] == true,
-      createdAt: DateTime.tryParse(json['created_at'] as String? ?? '')?.toLocal() ?? DateTime.now(),
+      createdAt:
+          DateTime.tryParse(json['created_at'] as String? ?? '')?.toLocal() ??
+          DateTime.now(),
     );
   }
+
+  /// El título sin el emoji que antepone el servidor: la lista ya muestra un
+  /// ícono.
+  String get titulo => title.replaceFirst(
+    RegExp(r'^[\p{So}\p{Sk}\u200D\uFE0F]+\s+', unicode: true),
+    '',
+  );
 
   /// Ícono según categoría (con algunos casos especiales por tipo).
   IconData get icon {
@@ -64,6 +84,9 @@ class AppNotification {
         return Icons.shopping_cart;
       case 'proforma.actualizada':
         return Icons.edit_note;
+    }
+    if (productoId != null || type == 'recurrente.promocion') {
+      return Icons.local_offer;
     }
     switch (categoria) {
       case 'proformas':
@@ -108,6 +131,8 @@ class AppNotification {
       proformaId: proformaId,
       ventaId: ventaId,
       entregaId: entregaId,
+      productoId: productoId,
+      imagenUrl: imagenUrl,
       read: read ?? this.read,
       createdAt: createdAt,
     );
@@ -135,10 +160,6 @@ class NotificationStats {
   }
 
   Map<String, dynamic> toJson() {
-    return {
-      'total': total,
-      'unread': unread,
-      'read': read,
-    };
+    return {'total': total, 'unread': unread, 'read': read};
   }
 }

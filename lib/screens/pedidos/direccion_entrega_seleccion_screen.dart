@@ -1,3 +1,4 @@
+import '../clients/direccion_form_screen_for_client.dart';
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 import '../../models/models.dart';
@@ -188,9 +189,13 @@ class _DireccionEntregaSeleccionScreenState
                           const SizedBox(height: 24),
                           ElevatedButton.icon(
                             onPressed: () {
-                              Navigator.pushNamed(
+                              Navigator.push(
                                 context,
-                                '/direccion-form',
+                                MaterialPageRoute(
+                                  builder: (_) => DireccionFormScreenForClient(
+                                    clientId: _cliente!.id,
+                                  ),
+                                ),
                               ).then((_) {
                                 _cargarDirecciones();
                               });

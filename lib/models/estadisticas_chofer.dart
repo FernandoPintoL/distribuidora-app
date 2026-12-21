@@ -14,6 +14,14 @@ class EstadisticasChofer {
   final int entregasEnRuta;              // EN_TRANSITO + EN_CAMINO + LLEGO
   final int entregasEntregadas;          // ENTREGADO
 
+  /// Las del último mes que siguen en curso, según el paso en que están.
+  final int porCargar;
+  final int listas;
+  final int enCamino;
+
+  /// Las de hace más de un mes que nunca se cerraron.
+  final int antiguas;
+
   final double tasaExito;
   final double kmEstimados;
   final int tiempoPromedioMinutos;
@@ -28,6 +36,10 @@ class EstadisticasChofer {
     required this.entregasListasEntrega,
     required this.entregasEnRuta,
     required this.entregasEntregadas,
+    required this.porCargar,
+    required this.listas,
+    required this.enCamino,
+    required this.antiguas,
     required this.tasaExito,
     required this.kmEstimados,
     required this.tiempoPromedioMinutos,
@@ -36,7 +48,14 @@ class EstadisticasChofer {
   });
 
   factory EstadisticasChofer.fromJson(Map<String, dynamic> json) {
+    // Un servidor sin actualizar no las separa: se cuentan todas
+    final recientes = json['recientes'] as Map<String, dynamic>? ?? const {};
     return EstadisticasChofer(
+      porCargar:
+          recientes['por_cargar'] ?? json['entregas_en_preparacion'] ?? 0,
+      listas: recientes['listas'] ?? json['entregas_listas_entrega'] ?? 0,
+      enCamino: recientes['en_camino'] ?? json['entregas_en_ruta'] ?? 0,
+      antiguas: recientes['antiguas'] ?? 0,
       totalEntregas: json['total_entregas'] ?? 0,
       entregasCompletadas: json['entregas_completadas'] ?? 0,
       entregasPendientes: json['entregas_pendientes'] ?? 0,
@@ -88,6 +107,10 @@ class EstadisticasChofer {
     DateTime? timestamp,
   }) {
     return EstadisticasChofer(
+      porCargar: porCargar,
+      listas: listas,
+      enCamino: enCamino,
+      antiguas: antiguas,
       totalEntregas: totalEntregas ?? this.totalEntregas,
       entregasCompletadas: entregasCompletadas ?? this.entregasCompletadas,
       entregasPendientes: entregasPendientes ?? this.entregasPendientes,

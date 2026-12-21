@@ -4,69 +4,57 @@ import 'package:url_launcher/url_launcher.dart';
 /// Utilidades para llamadas telefónicas y WhatsApp
 class PhoneUtils {
   /// Llamar a un teléfono usando la app nativa
-  static Future<void> llamarCliente(
-    BuildContext context,
-    String? telefono,
-  ) async {
-    if (telefono == null || telefono.isEmpty) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(
-          content: Text('No hay teléfono disponible'),
-          backgroundColor: Colors.orange,
-          duration: Duration(seconds: 2),
-        ),
+  static Future<void> llamarCliente(BuildContext context, String? telefono) =>
+      _abrir(
+        context,
+        telefono,
+        (numero) => Uri(scheme: 'tel', path: numero),
+        error: 'No se pudo realizar la llamada',
       );
-      return;
-    }
-
-    final Uri phoneUri = Uri(scheme: 'tel', path: telefono);
-    try {
-      if (await canLaunchUrl(phoneUri)) {
-        await launchUrl(phoneUri);
-      } else {
-        debugPrint('No se pudo abrir teléfono');
-      }
-    } catch (e) {
-      debugPrint('Error al llamar: $e');
-    }
-  }
 
   /// Enviar WhatsApp a un número
-  static Future<void> enviarWhatsApp(
+  static Future<void> enviarWhatsApp(BuildContext context, String? telefono) =>
+      _abrir(
+        context,
+        telefono,
+        (numero) => Uri.parse('https://wa.me/${numeroWhatsApp(numero)}'),
+        error: 'No se pudo abrir WhatsApp',
+      );
+
+  /// El número con código de país y sin signos, como lo pide WhatsApp.
+  static String numeroWhatsApp(String telefono) {
+    final numero = telefono.replaceAll(RegExp(r'\D'), '');
+    // Sin código de país es un número de Bolivia
+    return telefono.trim().startsWith('+') || numero.startsWith('591')
+        ? numero
+        : '591$numero';
+  }
+
+  static Future<void> _abrir(
     BuildContext context,
     String? telefono,
-  ) async {
-    if (telefono == null || telefono.isEmpty) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(
-          content: Text('No hay teléfono disponible'),
-          backgroundColor: Colors.orange,
-          duration: Duration(seconds: 2),
-        ),
-      );
+    Uri Function(String numero) enlace, {
+    required String error,
+  }) async {
+    // Al volver de la otra app, la pantalla puede haberse cerrado
+    final avisos = ScaffoldMessenger.of(context);
+    void avisar(String mensaje) =>
+        avisos.showSnackBar(SnackBar(content: Text(mensaje)));
+
+    final numero = telefono?.trim() ?? '';
+    if (numero.isEmpty) {
+      avisar('No hay teléfono disponible');
       return;
     }
-
-    // Limpiar teléfono (remover espacios, caracteres especiales)
-    final telefonoLimpio = telefono.replaceAll(RegExp(r'[^\d+]'), '');
-
-    final Uri whatsappUri = Uri.parse('https://wa.me/$telefonoLimpio');
-
+    var abierto = false;
     try {
-      if (await canLaunchUrl(whatsappUri)) {
-        await launchUrl(whatsappUri, mode: LaunchMode.externalApplication);
-      } else {
-        debugPrint('WhatsApp no disponible');
-        ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(
-            content: Text('WhatsApp no está instalado'),
-            backgroundColor: Colors.orange,
-            duration: Duration(seconds: 2),
-          ),
-        );
-      }
+      abierto = await launchUrl(
+        enlace(numero),
+        mode: LaunchMode.externalApplication,
+      );
     } catch (e) {
-      debugPrint('Error al enviar WhatsApp: $e');
+      debugPrint('❌ $error: $e');
     }
+    if (!abierto) avisar(error);
   }
 }

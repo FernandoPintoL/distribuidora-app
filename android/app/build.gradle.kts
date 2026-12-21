@@ -104,7 +104,8 @@ dependencies {
     // Firebase Cloud Messaging (notifications)
     implementation(platform("com.google.firebase:firebase-bom:34.18.0"))
     implementation("com.google.firebase:firebase-messaging")
-    implementation("com.google.firebase:firebase-analytics")
+    // Sin firebase-analytics: no se usa, y traía el permiso de ID de publicidad
+    // (AD_ID), que obliga a declararlo en Play Console.
 }
 
 flutter {

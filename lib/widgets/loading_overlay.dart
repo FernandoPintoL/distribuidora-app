@@ -155,7 +155,7 @@ class _LoadingWidgetState extends State<_LoadingWidget>
     debugPrint('═══════════════════════════════════════════════════════════');
     debugPrint('✅ LOADING_OVERLAY.DART - _LoadingWidgetState INICIALIZADO');
     debugPrint('📝 Mensaje: "${widget.message}"');
-    debugPrint('🎨 Modo Oscuro: ${Theme.of(context).brightness == Brightness.dark}');
+    // Theme.of(context) no se puede usar en initState
     debugPrint('═══════════════════════════════════════════════════════════');
 
     _scaleController = AnimationController(

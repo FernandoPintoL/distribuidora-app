@@ -20,6 +20,29 @@ class PedidosFormatters {
     return formatter.format(fecha);
   }
 
+  /// Día como se diría: "hoy", "mañana", "28/12" (con el año si es otro)
+  static String dia(DateTime fecha) {
+    final local = DateUtils.dateOnly(fecha.toLocal());
+    final hoy = DateUtils.dateOnly(DateTime.now());
+    if (local == hoy) return 'hoy';
+    if (local == DateTime(hoy.year, hoy.month, hoy.day + 1)) return 'mañana';
+    if (local == DateTime(hoy.year, hoy.month, hoy.day - 1)) return 'ayer';
+    return DateFormat(
+      local.year == hoy.year ? 'dd/MM' : 'dd/MM/yyyy',
+    ).format(local);
+  }
+
+  /// "Mañana, 15:00"
+  static String cuando(DateTime fecha, String? hora) =>
+      '${toBeginningOfSentenceCase(dia(fecha))}'
+      '${hora != null && hora.length >= 5 ? ', ${hora.substring(0, 5)}' : ''}';
+
+  /// "hoy", o "09/12 a hoy"
+  static String rango(DateTimeRange rango) =>
+      DateUtils.isSameDay(rango.start, rango.end)
+      ? dia(rango.start)
+      : '${dia(rango.start)} a ${dia(rango.end)}';
+
   /// Convertir hex string (#RRGGBB o RRGGBB) a Color
   static Color hexToColor(String hexString) {
     final buffer = StringBuffer();

@@ -1,469 +1,184 @@
 import 'package:flutter/material.dart';
-import 'package:intl/intl.dart';
-import '../../config/app_text_styles.dart';
 import '../../models/models.dart';
+import '../../utils/mapa_externo.dart';
+import '../../utils/utils.dart';
+import '../../widgets/widgets.dart';
+import '../clients/widgets/cliente_foto.dart';
+import '../clients/widgets/image_with_fallback.dart';
+import '../cliente/widgets/home/home_estilo.dart';
+import '../pedidos/widgets/entrega_piezas.dart';
+import '../pedidos/widgets/pedido_piezas.dart';
+import '../pedidos/widgets/resumen_piezas.dart';
+import '../products/widgets/rangos_precio.dart';
+import '../visitas/widgets/orden_piezas.dart';
+import 'mis_visitas_historial_screen.dart' show VisitaEstado;
+import 'widgets/prestamo_piezas.dart';
 
+/// Todo lo que se anotó de una visita.
 class VisitaDetalleScreen extends StatelessWidget {
   final VisitaPreventistaCliente visita;
 
   const VisitaDetalleScreen({super.key, required this.visita});
 
+  static String _cuando(DateTime fecha) =>
+      '${diaRelativo(fecha)}, ${horaDe(fecha)}';
+
   @override
   Widget build(BuildContext context) {
-    final colorScheme = Theme.of(context).colorScheme;
-    final dateFormat = DateFormat('dd/MM/yyyy HH:mm');
+    final observaciones = visita.observaciones?.trim() ?? '';
+    final foto = visita.fotoLocal ?? '';
+    final registrada = visita.createdAt;
+    final corregida = visita.updatedAt;
+    final tienePunto = visita.latitud != 0 || visita.longitud != 0;
 
     return Scaffold(
-      appBar: AppBar(
-        title: const Text('Detalle de Visita'),
-        backgroundColor: colorScheme.primary,
-      ),
+      appBar: const CustomGradientAppBar(title: 'Detalle de la visita'),
       body: SingleChildScrollView(
         padding: const EdgeInsets.all(16),
         child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            // Header con cliente y estado
-            _buildHeader(colorScheme),
-            const SizedBox(height: 24),
-
-            // Información básica
-            _buildInfoSection('Información Básica', [
-              {
-                'label': 'Cliente',
-                'value': visita.cliente?.nombre ?? 'N/A',
-                'icon': Icons.business,
-              },
-              {
-                'label': 'Fecha y Hora',
-                'value': dateFormat.format(visita.fechaHoraVisita),
-                'icon': Icons.calendar_today,
-              },
-              {
-                'label': 'Tipo de Visita',
-                'value': visita.tipoVisita.label,
-                'icon': Icons.local_offer,
-              },
-              {
-                'label': 'Estado',
-                'value': visita.estadoVisita.label,
-                'icon': Icons.check_circle,
-              },
+            _buildCliente(context),
+            if (visita.motivoNoAtencion case final motivo?) ...[
+              const SizedBox(height: 10),
+              PedidoAviso(
+                icono: Icons.cancel_outlined,
+                titulo: 'No atendida',
+                texto: motivo.label,
+                color: PedidoAviso.rojo(context),
+              ),
+            ],
+            const SizedBox(height: 10),
+            visita.dentroVentanaHoraria
+                ? PedidoAviso(
+                    icono: Icons.check_circle_outline,
+                    texto: 'Dentro del horario programado',
+                    color: RangoEnCarrito.verde(context),
+                  )
+                : PedidoAviso(
+                    icono: Icons.schedule,
+                    texto: 'Fuera del horario programado',
+                    color: PrestamoCuenta.naranja(context),
+                  ),
+            const ResumenTitulo('Datos de la visita'),
+            PedidoDatos([
+              for (final (nombre, valor) in [
+                ('Fecha y hora', _cuando(visita.fechaHoraVisita)),
+                ('Tipo', visita.tipoVisita.label),
+                ('Preventista', visita.preventistaNombre),
+                ('Registrada', registrada == null ? null : _cuando(registrada)),
+                (
+                  'Actualizada',
+                  corregida == null || corregida == registrada
+                      ? null
+                      : _cuando(corregida),
+                ),
+                if (tienePunto)
+                  (
+                    'Ubicación',
+                    '${visita.latitud.toStringAsFixed(6)}, '
+                        '${visita.longitud.toStringAsFixed(6)}',
+                  ),
+              ])
+                if (valor != null) (nombre, PedidoDatos.texto(valor)),
             ]),
-            const SizedBox(height: 24),
-
-            // Ubicación GPS
-            _buildLocationSection(colorScheme),
-            const SizedBox(height: 24),
-
-            // Estado de No Atención (si aplica)
-            if (visita.estadoVisita == EstadoVisitaPreventista.NO_ATENDIDO)
-              _buildNoAtencionSection(),
-            const SizedBox(height: 24),
-
-            // Validación de Horario
-            _buildHorarioSection(),
-            const SizedBox(height: 24),
-
-            // Observaciones (si existen)
-            if (visita.observaciones != null &&
-                visita.observaciones!.isNotEmpty)
-              _buildObservacionesSection(),
-            const SizedBox(height: 24),
-
-            // Foto (si existe)
-            if (visita.fotoLocal != null) _buildFotoSection(),
-            const SizedBox(height: 24),
-
-            // Información de timestamps
-            _buildTimestampsSection(dateFormat),
-          ],
-        ),
-      ),
-    );
-  }
-
-  Widget _buildHeader(ColorScheme colorScheme) {
-    return Card(
-      color: colorScheme.primaryContainer,
-      child: Padding(
-        padding: const EdgeInsets.all(16),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Row(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text(
-                        visita.cliente?.nombre ?? 'Cliente',
-                        style: TextStyle(
-                          fontSize: 20,
-                          fontWeight: FontWeight.bold,
-                        ),
-                      ),
-                      if (visita.cliente?.codigoCliente != null)
-                        Text(
-                          'Código: ${visita.cliente!.codigoCliente}',
-                          style: TextStyle(
-                            fontSize: 12,
-                            color: Colors.grey[700],
-                          ),
-                        ),
-                    ],
-                  ),
+            if (tienePunto) ...[
+              const SizedBox(height: 10),
+              BotonSuave(
+                Icons.map_outlined,
+                'Ver en el mapa',
+                onTap: () =>
+                    abrirEnMapa(context, visita.latitud, visita.longitud),
+              ),
+            ],
+            if (observaciones.isNotEmpty) ...[
+              const ResumenTitulo('Observaciones'),
+              Container(
+                padding: const EdgeInsets.all(14),
+                decoration: HomeEstilo.tarjeta(context),
+                child: Text(
+                  observaciones,
+                  style: const TextStyle(fontSize: 14, height: 1.4),
                 ),
-                _buildEstadoBadgeGrande(visita.estadoVisita),
-              ],
-            ),
+              ),
+            ],
+            if (foto.isNotEmpty) ...[
+              const ResumenTitulo('Foto del local'),
+              _buildFoto(context, foto),
+            ],
           ],
         ),
       ),
     );
   }
 
-  Widget _buildEstadoBadgeGrande(EstadoVisitaPreventista estado) {
-    final color = estado == EstadoVisitaPreventista.EXITOSA
-        ? Colors.green
-        : Colors.red;
-
+  Widget _buildCliente(BuildContext context) {
+    final cliente = visita.cliente;
+    final telefono = cliente?.telefono?.trim() ?? '';
     return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
-      decoration: BoxDecoration(
-        color: color.withOpacity(0.2),
-        borderRadius: BorderRadius.circular(12),
-        border: Border.all(color: color),
-      ),
-      child: Text(
-        estado.label,
-        style: TextStyle(
-          color: color,
-          fontSize: 14,
-          fontWeight: FontWeight.bold,
-        ),
-      ),
-    );
-  }
-
-  Widget _buildInfoSection(String title, List<Map<String, dynamic>> items) {
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        Text(
-          title,
-          style: TextStyle(
-            fontSize: 18,
-            fontWeight: FontWeight.bold,
-          ),
-        ),
-        const SizedBox(height: 12),
-        Card(
-          child: Column(
-            children: List.generate(items.length, (index) {
-              final item = items[index];
-              final isLast = index == items.length - 1;
-
-              return Column(
-                children: [
-                  Padding(
-                    padding: const EdgeInsets.all(12),
-                    child: Row(
-                      children: [
-                        Icon(item['icon'], color: Colors.grey[600], size: 20),
-                        const SizedBox(width: 12),
-                        Expanded(
-                          child: Column(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            children: [
-                              Text(
-                                item['label'],
-                                style: TextStyle(
-                                  fontSize: 12,
-                                  color: Colors.grey[600],
-                                ),
-                              ),
-                              const SizedBox(height: 2),
-                              Text(
-                                item['value'],
-                                style: TextStyle(
-                                  fontSize: 14,
-                                  fontWeight: FontWeight.w500,
-                                ),
-                              ),
-                            ],
-                          ),
-                        ),
-                      ],
-                    ),
-                  ),
-                  if (!isLast) Divider(height: 1, color: Colors.grey[300]),
-                ],
-              );
-            }),
-          ),
-        ),
-      ],
-    );
-  }
-
-  Widget _buildLocationSection(ColorScheme colorScheme) {
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        Text(
-          'Ubicación GPS',
-          style: TextStyle(
-            fontSize: 18,
-            fontWeight: FontWeight.bold,
-          ),
-        ),
-        const SizedBox(height: 12),
-        Card(
-          child: Padding(
-            padding: const EdgeInsets.all(16),
+      padding: const EdgeInsets.all(12),
+      decoration: HomeEstilo.tarjeta(context),
+      child: Row(
+        children: [
+          if (cliente != null) ...[
+            ClienteFoto(cliente, lado: 64),
+            const SizedBox(width: 12),
+          ],
+          Expanded(
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Row(
-                  children: [
-                    Icon(Icons.location_on, color: colorScheme.primary),
-                    const SizedBox(width: 12),
-                    Expanded(
-                      child: Text(
-                        '${visita.latitud.toStringAsFixed(6)}, ${visita.longitud.toStringAsFixed(6)}',
-                        style: TextStyle(
-                          fontSize: 14,
-                          fontWeight: FontWeight.w500,
-                        ),
-                      ),
+                Text(
+                  cliente?.nombre ?? 'Cliente eliminado',
+                  style: const TextStyle(
+                    fontSize: 16,
+                    fontWeight: FontWeight.w700,
+                  ),
+                ),
+                if (cliente?.codigoCliente case final codigo?)
+                  Text(
+                    codigo,
+                    style: TextStyle(
+                      fontSize: 13,
+                      color: HomeEstilo.textoSuave(context),
                     ),
-                  ],
-                ),
-                const SizedBox(height: 12),
-                OutlinedButton.icon(
-                  icon: const Icon(Icons.map),
-                  label: const Text('Ver en Mapa'),
-                  onPressed: () {
-                    // TODO: Implementar abrir en Google Maps
-                  },
-                ),
+                  ),
+                const SizedBox(height: 6),
+                VisitaEstado(visita),
+                if (telefono.isNotEmpty) PrestamoTelefono(telefono),
               ],
             ),
           ),
-        ),
-      ],
+        ],
+      ),
     );
   }
 
-  Widget _buildNoAtencionSection() {
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        Text(
-          'Motivo de No Atención',
-          style: TextStyle(
-            fontSize: 18,
-            fontWeight: FontWeight.bold,
-          ),
-        ),
-        const SizedBox(height: 12),
-        Container(
-          padding: const EdgeInsets.all(12),
-          decoration: BoxDecoration(
-            color: Colors.red.shade50,
-            border: Border.all(color: Colors.red),
-            borderRadius: BorderRadius.circular(8),
-          ),
-          child: Row(
-            children: [
-              Icon(Icons.info, color: Colors.red),
-              const SizedBox(width: 12),
-              Expanded(
-                child: Text(
-                  visita.motivoNoAtencion?.label ?? 'N/A',
-                  style: TextStyle(
-                    fontSize: 14,
-                    fontWeight: FontWeight.w500,
-                  ),
-                ),
-              ),
-            ],
-          ),
-        ),
-      ],
+  Widget _buildFoto(BuildContext context, String foto) {
+    const alto = 220.0;
+    Widget vacio(Widget centro) => Container(
+      height: alto,
+      color: HomeEstilo.fondoSuave(context),
+      child: Center(child: centro),
     );
-  }
 
-  Widget _buildHorarioSection() {
-    final color = visita.dentroVentanaHoraria ? Colors.green : Colors.orange;
-    final icon = visita.dentroVentanaHoraria
-        ? Icons.check_circle
-        : Icons.warning_rounded;
-    final label = visita.dentroVentanaHoraria
-        ? 'Dentro de horario programado'
-        : 'Fuera de horario programado';
-
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        Text(
-          'Validación de Horario',
-          style: TextStyle(
-            fontSize: 18,
-            fontWeight: FontWeight.bold,
-          ),
-        ),
-        const SizedBox(height: 12),
-        Container(
-          padding: const EdgeInsets.all(12),
-          decoration: BoxDecoration(
-            color: color.withOpacity(0.1),
-            border: Border.all(color: color),
-            borderRadius: BorderRadius.circular(8),
-          ),
-          child: Row(
-            children: [
-              Icon(icon, color: color),
-              const SizedBox(width: 12),
-              Expanded(
-                child: Text(
-                  label,
-                  style: TextStyle(
-                    fontSize: 14,
-                    fontWeight: FontWeight.w500,
-                    color: color,
-                  ),
-                ),
-              ),
-            ],
-          ),
-        ),
-      ],
-    );
-  }
-
-  Widget _buildObservacionesSection() {
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        Text(
-          'Observaciones',
-          style: TextStyle(
-            fontSize: 18,
-            fontWeight: FontWeight.bold,
-          ),
-        ),
-        const SizedBox(height: 12),
-        Card(
-          child: Padding(
-            padding: const EdgeInsets.all(16),
-            child: Text(
-              visita.observaciones!,
-              style: TextStyle(
-                fontSize: 14,
-                height: 1.5,
-              ),
-            ),
-          ),
-        ),
-      ],
-    );
-  }
-
-  Widget _buildFotoSection() {
-    if (visita.fotoLocal == null || visita.fotoLocal!.isEmpty) {
-      return const SizedBox.shrink();
-    }
-
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        Text(
-          'Foto del Local',
-          style: TextStyle(
-            fontSize: 18,
-            fontWeight: FontWeight.bold,
-          ),
-        ),
-        const SizedBox(height: 12),
-        ClipRRect(
-          borderRadius: BorderRadius.circular(8),
-          child: Image.network(
-            visita.fotoLocal ?? '',
-            fit: BoxFit.cover,
+    return Semantics(
+      button: true,
+      label: 'Ver la foto completa',
+      child: GestureDetector(
+        onTap: () => verFotoCompleta(context, foto),
+        child: ClipRRect(
+          borderRadius: BorderRadius.circular(HomeEstilo.radio),
+          child: ImageWithFallback(
+            urls: ImageUtils.buildMultipleImageUrls(foto),
             width: double.infinity,
-            errorBuilder: (context, error, stackTrace) {
-              return Container(
-                height: 200,
-                color: Colors.grey[300],
-                child: const Center(child: Icon(Icons.image_not_supported)),
-              );
-            },
-            loadingBuilder: (context, child, loadingProgress) {
-              if (loadingProgress == null) return child;
-              return SizedBox(
-                height: 200,
-                child: Center(
-                  child: CircularProgressIndicator(
-                    value: loadingProgress.expectedTotalBytes != null
-                        ? loadingProgress.cumulativeBytesLoaded /
-                              loadingProgress.expectedTotalBytes!
-                        : null,
-                  ),
-                ),
-              );
-            },
+            height: alto,
+            fit: BoxFit.cover,
+            fallbackWidget: vacio(const Text('No se pudo cargar la foto')),
+            loadingWidget: vacio(const CircularProgressIndicator()),
           ),
         ),
-      ],
-    );
-  }
-
-  Widget _buildTimestampsSection(DateFormat dateFormat) {
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        Text(
-          'Información de Sistema',
-          style: TextStyle(
-            fontSize: 18,
-            fontWeight: FontWeight.bold,
-          ),
-        ),
-        const SizedBox(height: 12),
-        Card(
-          color: Colors.grey.shade50,
-          child: Padding(
-            padding: const EdgeInsets.all(12),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                if (visita.createdAt != null)
-                  Text(
-                    'Registrado: ${dateFormat.format(visita.createdAt!)}',
-                    style: TextStyle(
-                      fontSize: 12,
-                      color: Colors.grey[600],
-                    ),
-                  ),
-                if (visita.updatedAt != null) ...[
-                  const SizedBox(height: 4),
-                  Text(
-                    'Actualizado: ${dateFormat.format(visita.updatedAt!)}',
-                    style: TextStyle(
-                      fontSize: 12,
-                      color: Colors.grey[600],
-                    ),
-                  ),
-                ],
-              ],
-            ),
-          ),
-        ),
-      ],
+      ),
     );
   }
 }

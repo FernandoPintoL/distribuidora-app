@@ -1,23 +1,27 @@
-import 'package:distribuidora/extensions/theme_extension.dart';
-import 'package:distribuidora/models/devolucion_prestamo_cliente.dart';
-import 'package:distribuidora/models/devolucion_prestamo_evento.dart';
-import 'package:distribuidora/models/devolucion_prestamo_proveedor.dart';
 import 'package:flutter/material.dart';
-import '../../config/app_text_styles.dart';
-import '../../config/app_urls.dart';
-import '../../models/prestamo_cliente.dart';
-import '../../models/prestamo_evento.dart';
-import '../../models/prestamo_proveedor.dart';
-import '../../widgets/map_location_selector.dart';
+import 'package:provider/provider.dart';
+import '../../models/prestamo_ubicacion.dart';
+import '../../providers/prestamos_provider.dart';
 import '../../services/print_service.dart';
-import 'package:url_launcher/url_launcher.dart';
+import '../../utils/mapa_externo.dart';
+import '../../widgets/widgets.dart';
+import '../cliente/widgets/home/home_estilo.dart';
+import '../clients/widgets/cliente_foto.dart';
+import '../pedidos/widgets/entrega_piezas.dart';
+import '../pedidos/widgets/pedido_estado_etiqueta.dart';
+import '../pedidos/widgets/pedido_piezas.dart';
+import '../pedidos/widgets/resumen_piezas.dart';
+import '../products/widgets/rangos_precio.dart';
 import 'registrar_devolucion_screen.dart';
+import 'widgets/prestamo_piezas.dart';
+import 'widgets/prestamo_vista.dart';
 
-/// Pantalla que muestra los detalles de un préstamo
-/// y permite registrar su devolución
+/// Un préstamo: qué falta devolver, a quién se prestó y sus devoluciones.
 class PrestamoDetalleScreen extends StatefulWidget {
   final dynamic prestamo;
-  final String tipo; // 'cliente', 'evento', 'proveedor'
+
+  /// 'cliente', 'evento' o 'proveedor'.
+  final String tipo;
 
   const PrestamoDetalleScreen({
     super.key,
@@ -30,1562 +34,600 @@ class PrestamoDetalleScreen extends StatefulWidget {
 }
 
 class _PrestamoDetalleScreenState extends State<PrestamoDetalleScreen> {
-  late dynamic prestamo;
-  late String tipo;
+  late final _prestamo = PrestamoVista(widget.prestamo, widget.tipo);
+  bool _imprimiendo = false;
+  bool _anulando = false;
 
-  @override
-  void initState() {
-    super.initState();
-    prestamo = widget.prestamo;
-    tipo = widget.tipo;
+  /// Pide el motivo (mínimo 10 letras). null si se canceló.
+  Future<String?> _pedirMotivo(String titulo, String texto) {
+    final controller = TextEditingController();
+    return showDialog<String>(
+      context: context,
+      builder: (context) => StatefulBuilder(
+        builder: (context, setDialog) {
+          final motivo = controller.text.trim();
+          final valido = motivo.length >= 10;
+          return AlertDialog(
+            title: Text(titulo),
+            content: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                Text(texto),
+                const SizedBox(height: 12),
+                TextField(
+                  controller: controller,
+                  autofocus: true,
+                  maxLines: 3,
+                  maxLength: 500,
+                  textCapitalization: TextCapitalization.sentences,
+                  onChanged: (_) => setDialog(() {}),
+                  decoration: InputDecoration(
+                    labelText: 'Motivo',
+                    helperText: valido ? null : 'Al menos 10 letras',
+                    border: const OutlineInputBorder(),
+                  ),
+                ),
+              ],
+            ),
+            actions: [
+              TextButton(
+                onPressed: () => Navigator.pop(context),
+                child: const Text('Cancelar'),
+              ),
+              FilledButton(
+                style: FilledButton.styleFrom(
+                  backgroundColor: const Color(0xFFB91C1C),
+                ),
+                onPressed: valido ? () => Navigator.pop(context, motivo) : null,
+                child: const Text('Anular'),
+              ),
+            ],
+          );
+        },
+      ),
+    );
+  }
+
+  Future<void> _anularPrestamo() async {
+    final motivo = await _pedirMotivo(
+      'Anular préstamo #${_prestamo.id}',
+      'Lo que falta devolver deja de contarse como deuda y el stock de '
+          'envases vuelve a como estaba. No se puede deshacer.',
+    );
+    if (motivo == null || !mounted) return;
+
+    setState(() => _anulando = true);
+    final prestamos = context.read<PrestamosProvider>();
+    final id = _prestamo.id;
+    final ok = await switch (widget.tipo) {
+      'evento' => prestamos.anularPrestamoEvento(id, razonAnulacion: motivo),
+      'proveedor' => prestamos.anularPrestamoProveedor(
+        id,
+        razonAnulacion: motivo,
+      ),
+      _ => prestamos.anularPrestamoCliente(id, razonAnulacion: motivo),
+    };
+    if (!mounted) return;
+    setState(() => _anulando = false);
+    avisarPrestamo(
+      context,
+      ok
+          ? 'Préstamo anulado'
+          : prestamos.error ?? 'No se pudo anular el préstamo',
+      error: !ok,
+    );
+    // Lo de esta pantalla ya no está al día: la lista se vuelve a cargar
+    if (ok) Navigator.pop(context, true);
+  }
+
+  Future<void> _anularDevolucion(
+    int numero,
+    PrestamoDevolucion devolucion,
+  ) async {
+    final motivo = await _pedirMotivo(
+      'Anular devolución $numero',
+      'Lo devuelto vuelve a quedar pendiente y se revierte el stock de '
+          'envases. No se puede deshacer.',
+    );
+    if (motivo == null || !mounted) return;
+
+    setState(() => _anulando = true);
+    final prestamos = context.read<PrestamosProvider>();
+    final ok = await prestamos.anularDevolucion(
+      widget.tipo,
+      _prestamo.id,
+      devolucion.id,
+      razonAnulacion: motivo,
+    );
+    if (!mounted) return;
+    setState(() => _anulando = false);
+    avisarPrestamo(
+      context,
+      ok
+          ? 'Devolución anulada'
+          : prestamos.error ?? 'No se pudo anular la devolución',
+      error: !ok,
+    );
+    if (ok) Navigator.pop(context, true);
+  }
+
+  Future<void> _devolver() async {
+    final registrada = await Navigator.push<bool>(
+      context,
+      MaterialPageRoute(
+        builder: (_) => RegistrarDevolucionScreen(
+          prestamo: widget.prestamo,
+          tipo: widget.tipo,
+        ),
+      ),
+    );
+    // Lo de esta pantalla ya no está al día: la lista se vuelve a cargar
+    if (registrada == true && mounted) Navigator.pop(context);
+  }
+
+  Future<void> _imprimir() async {
+    setState(() => _imprimiendo = true);
+    var listo = false;
+    try {
+      listo = await PrintService().downloadDocument(
+        documentoId: _prestamo.id,
+        documentType: switch (widget.tipo) {
+          'evento' => PrintDocumentType.prestamoEvento,
+          'proveedor' => PrintDocumentType.prestamoProveedor,
+          _ => PrintDocumentType.prestamoCliente,
+        },
+        format: PrintFormat.ticket80,
+      );
+    } catch (e) {
+      debugPrint('❌ Error imprimiendo préstamo: $e');
+    }
+    if (!mounted) return;
+    setState(() => _imprimiendo = false);
+    avisarPrestamo(
+      context,
+      listo ? 'Comprobante descargado' : 'No se pudo descargar el comprobante',
+      error: !listo,
+    );
   }
 
   @override
   Widget build(BuildContext context) {
+    final p = _prestamo;
+
     return Scaffold(
-      appBar: AppBar(
-        title: Text("${_getTitulo()} #${prestamo.id}"),
-        elevation: 0,
+      appBar: CustomGradientAppBar(
+        title: 'Préstamo #${p.id}',
         actions: [
-          // ✅ NUEVO: Botón de impresión
           IconButton(
-            icon: const Icon(Icons.print),
-            tooltip: 'Imprimir préstamo',
-            onPressed: _imprimirPrestamo,
-          ),
-        ],
-      ),
-      body: SingleChildScrollView(
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            // Información general
-            _buildSeccion(context, 'Información General', [
-              _buildItem(context, 'Folio', '#${prestamo.id}'),
-              _buildEstadoItem(context, prestamo.estado ?? 'N/A'),
-              _buildItem(
-                context,
-                'Fecha Préstamo',
-                _formatearFecha(prestamo.fechaPrestamo),
-              ),
-            ]),
-
-            // Información específica según tipo
-            if (tipo == 'cliente')
-              _buildClienteSection(context)
-            else if (tipo == 'evento')
-              _buildSeccion(context, 'Evento', [
-                _buildItem(
-                  context,
-                  'Nombre del Evento',
-                  prestamo.nombreEvento ?? 'N/A',
-                ),
-                _buildItem(
-                  context,
-                  'Encargado',
-                  prestamo.encargadoEvento ?? 'N/A',
-                ),
-                _buildItem(
-                  context,
-                  'Dirección',
-                  prestamo.direccionEvento ?? 'N/A',
-                ),
-                _buildItem(context, 'Teléfono', prestamo.telefonoUno ?? 'N/A'),
-              ])
-            else if (tipo == 'proveedor')
-              _buildSeccion(context, 'Proveedor', [
-                _buildItem(
-                  context,
-                  'Nombre',
-                  prestamo.proveedor?.nombre ?? 'N/A',
-                ),
-                _buildItem(
-                  context,
-                  'Teléfono',
-                  prestamo.proveedor?.telefono ?? 'N/A',
-                ),
-              ]),
-
-            // ✅ MEJORADO: Sección de Ubicaciones del préstamo
-            if (prestamo.ubicaciones != null &&
-                prestamo.ubicaciones!.isNotEmpty)
-              _buildUbicacionesSeccion(context),
-
-            // Detalles de items prestados
-            _buildDetallesItems(context),
-
-            // ✅ NUEVO: Sección de Devoluciones
-            if (_obtenerDevoluciones(prestamo).isNotEmpty)
-              _buildDevolucionesSeccion(context),
-
-            // Garantía
-            _buildSeccion(context, 'Garantía', [
-              _buildItem(
-                context,
-                'Monto',
-                'Bs ${(prestamo.montoGarantia ?? 0).toStringAsFixed(2)}',
-              ),
-            ]),
-
-            const SizedBox(height: 24),
-          ],
-        ),
-      ),
-      floatingActionButton: _buildFAB(context),
-    );
-  }
-
-  String _getTitulo() {
-    switch (tipo) {
-      case 'cliente':
-        return 'Préstamo a Cliente';
-      case 'evento':
-        return 'Préstamo a Evento';
-      case 'proveedor':
-        return 'Préstamo a Proveedor';
-      default:
-        return 'Detalle de Préstamo';
-    }
-  }
-
-  // ✅ NUEVO: Obtener devoluciones según tipo de préstamo
-  List<dynamic> _obtenerDevoluciones(dynamic prestamo) {
-    if (tipo == 'evento' && prestamo is PrestamoEvento) {
-      return prestamo.devoluciones ?? [];
-    }
-    // Para cliente
-    if (tipo == 'cliente' && prestamo is PrestamoCliente) {
-      return prestamo.devoluciones ?? [];
-    }
-    // Para proveedor
-    if (tipo == 'proveedor' && prestamo is PrestamoProveedor) {
-      return prestamo.devoluciones ?? [];
-    }
-    return [];
-  }
-
-  // ✅ NUEVO: Calcular total devuelto según tipo
-  int _calcularTotalDevuelto(dynamic detalle) {
-    final devoluciones = _obtenerDevoluciones(detalle);
-
-    if (tipo == 'evento') {
-      // Para eventos: usar DevolucionEventoDetalle
-      return (devoluciones).fold<int>(0, (sum, dev) {
-        if (dev is DevolucionEventoDetalle) {
-          return sum + dev.cantidadDevuelta;
-        }
-        return sum;
-      });
-    }
-
-    if (tipo == 'proveedor') {
-      // Para proveedor: usar DevolucionProveedorDetalle
-      return (devoluciones).fold<int>(0, (sum, dev) {
-        if (dev is DevolucionProveedorDetalle) {
-          return sum + dev.cantidadDevuelta;
-        }
-        return sum;
-      });
-    }
-
-    // Para cliente: usar DevolucionClienteDetalle
-    return (devoluciones).fold<int>(0, (sum, dev) {
-      if (dev is DevolucionClienteDetalle) {
-        return sum + dev.cantidadDevuelta;
-      }
-      return sum;
-    });
-  }
-
-  // ✅ NUEVO: Formatear fecha ISO a formato legible
-  String _formatearFecha(String? fechaIso) {
-    if (fechaIso == null || fechaIso.isEmpty) {
-      return 'N/A';
-    }
-
-    try {
-      final dateTime = DateTime.parse(fechaIso);
-      // Formato: "15 de Julio de 2026 - 14:30:45"
-      final meses = [
-        'Enero',
-        'Febrero',
-        'Marzo',
-        'Abril',
-        'Mayo',
-        'Junio',
-        'Julio',
-        'Agosto',
-        'Septiembre',
-        'Octubre',
-        'Noviembre',
-        'Diciembre',
-      ];
-
-      final dia = dateTime.day;
-      final mes = meses[dateTime.month - 1];
-      final anho = dateTime.year;
-      final hora = dateTime.hour.toString().padLeft(2, '0');
-      final minuto = dateTime.minute.toString().padLeft(2, '0');
-      final segundo = dateTime.second.toString().padLeft(2, '0');
-
-      return '$dia de $mes de $anho - $hora:$minuto:$segundo';
-    } catch (e) {
-      debugPrint('Error formateando fecha: $e');
-      return fechaIso;
-    }
-  }
-
-  Widget _buildSeccion(
-    BuildContext context, // ✅ Parámetro ahora es consistente
-    String titulo,
-    List<Widget> items,
-  ) {
-    final isDark = Theme.of(context).brightness == Brightness.dark;
-    return Padding(
-      padding: const EdgeInsets.all(16),
-      child: Card(
-        elevation: 0,
-        child: Padding(
-          padding: const EdgeInsets.all(16),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Text(
-                titulo,
-                style: TextStyle(
-                  color: context.colorScheme.secondary,
-                  fontWeight: FontWeight.bold,
-                ),
-              ),
-              const SizedBox(height: 12),
-              ...items,
-            ],
-          ),
-        ),
-      ),
-    );
-  }
-
-  Widget _buildItem(BuildContext context, String label, String value) {
-    // ✅ Agregar context
-    final isDark = Theme.of(context).brightness == Brightness.dark;
-    return Padding(
-      padding: const EdgeInsets.symmetric(vertical: 6),
-      child: Row(
-        children: [
-          Expanded(
-            flex: 2,
-            child: Text(
-              label,
-              style: TextStyle(
-                fontWeight: FontWeight.w500, // ✅ Modo oscuro
-              ),
-            ),
-          ),
-          Expanded(
-            flex: 3,
-            child: Text(value, style: TextStyle(fontWeight: FontWeight.bold)),
-          ),
-        ],
-      ),
-    );
-  }
-
-  Widget _buildEstadoItem(BuildContext context, String estado) {
-    final colorInfo = _getEstadoColor(estado);
-    final etiqueta = _getEstadoLabel(estado);
-
-    return Padding(
-      padding: const EdgeInsets.symmetric(vertical: 6),
-      child: Row(
-        children: [
-          Expanded(
-            flex: 2,
-            child: Text(
-              'Estado',
-              style: TextStyle(fontWeight: FontWeight.w500),
-            ),
-          ),
-          Expanded(
-            flex: 3,
-            child: Container(
-              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
-              decoration: BoxDecoration(
-                color: colorInfo['color'] as Color,
-                borderRadius: BorderRadius.circular(6),
-              ),
-              child: Row(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  Icon(
-                    colorInfo['icon'] as IconData,
-                    size: 18,
-                    color: Colors.white,
-                  ),
-                  const SizedBox(width: 6),
-                  Text(
-                    etiqueta,
-                    style: const TextStyle(
+            onPressed: _imprimiendo ? null : _imprimir,
+            tooltip: 'Imprimir',
+            icon: _imprimiendo
+                ? const SizedBox.square(
+                    dimension: 20,
+                    child: CircularProgressIndicator(
+                      strokeWidth: 2.5,
                       color: Colors.white,
-                      fontWeight: FontWeight.w600,
-                      fontSize: 13,
                     ),
-                  ),
-                ],
-              ),
-            ),
+                  )
+                : const Icon(Icons.print_outlined),
           ),
+          if (!p.cancelado)
+            PopupMenuButton<String>(
+              enabled: !_anulando,
+              tooltip: 'Más opciones',
+              onSelected: (_) => _anularPrestamo(),
+              itemBuilder: (_) => const [
+                PopupMenuItem(
+                  value: 'anular',
+                  child: ListTile(
+                    leading: Icon(Icons.block, color: Color(0xFFB91C1C)),
+                    title: Text('Anular préstamo'),
+                    contentPadding: EdgeInsets.zero,
+                  ),
+                ),
+              ],
+            ),
         ],
       ),
-    );
-  }
-
-  Map<String, dynamic> _getEstadoColor(String estado) {
-    switch (estado) {
-      case 'ACTIVO':
-        return {
-          'color': Colors.orange.shade600,
-          'icon': Icons.hourglass_bottom,
-        };
-      case 'PARCIALMENTE_DEVUELTO':
-        return {'color': Colors.amber.shade600, 'icon': Icons.schedule};
-      case 'COMPLETAMENTE_DEVUELTO':
-        return {'color': Colors.green.shade600, 'icon': Icons.check_circle};
-      case 'CANCELADO':
-        return {'color': Colors.red.shade600, 'icon': Icons.cancel};
-      default:
-        return {'color': Colors.grey.shade600, 'icon': Icons.help};
-    }
-  }
-
-  String _getEstadoLabel(String estado) {
-    switch (estado) {
-      case 'ACTIVO':
-        return 'Activo';
-      case 'PARCIALMENTE_DEVUELTO':
-        return 'Parcialmente Devuelto';
-      case 'COMPLETAMENTE_DEVUELTO':
-        return 'Terminado';
-      case 'CANCELADO':
-        return 'Cancelado';
-      default:
-        return estado;
-    }
-  }
-
-  // ✅ NUEVO: Sección de cliente con imagen
-  Widget _buildClienteSection(BuildContext context) {
-    final isDark = Theme.of(context).brightness == Brightness.dark;
-    final cliente = prestamo.cliente;
-
-    if (cliente == null) {
-      return _buildSeccion(context, 'Cliente', [
-        _buildItem(context, 'Nombre', 'N/A'),
-      ]);
-    }
-
-    return Padding(
-      padding: const EdgeInsets.symmetric(vertical: 8),
-      child: Card(
-        margin: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
-        elevation: 0,
-        child: Column(
-          children: [
-            // Imagen del cliente
-            if (cliente.fotoPerfil != null && cliente.fotoPerfil!.isNotEmpty)
-              _buildClienteImageWidget(cliente.fotoPerfil!)
-            else
-              _buildClienteAvatarWidget(cliente.nombre),
-            // Datos del cliente
-            Padding(
-              padding: const EdgeInsets.all(16),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(
-                    'Cliente',
-                    style: TextStyle(fontWeight: FontWeight.w500),
-                  ),
-                  const SizedBox(height: 8),
-                  _buildItem(context, 'Nombre', cliente.nombre),
-                  if (cliente.razonSocial != null &&
-                      cliente.razonSocial!.isNotEmpty)
-                    _buildItem(context, 'Razón Social', cliente.razonSocial!),
-                  if (cliente.telefono != null && cliente.telefono!.isNotEmpty)
-                    _buildItem(context, 'Teléfono', cliente.telefono!),
-                  if (cliente.nit != null && cliente.nit!.isNotEmpty)
-                    _buildItem(context, 'NIT', cliente.nit!),
-                ],
-              ),
+      body: ListView(
+        padding: EdgeInsets.fromLTRB(
+          16,
+          16,
+          16,
+          16 + (p.activo ? 0 : MediaQuery.paddingOf(context).bottom),
+        ),
+        children: [
+          _buildCabecera(),
+          if (p.vencido) ...[
+            const SizedBox(height: 12),
+            PedidoAviso(
+              icono: Icons.warning_amber_rounded,
+              color: PedidoAviso.rojo(context),
+              titulo: 'Devolución atrasada',
+              texto: 'Debía volver el ${fechaCorta(p.devolverEl)}',
             ),
           ],
-        ),
-      ),
-    );
-  }
-
-  // ✅ NUEVO: Widget para mostrar imagen de cliente
-  Widget _buildClienteImageWidget(String fotoPerfil) {
-    final imageUrl = AppUrls.buildImageUrl(fotoPerfil);
-
-    return ClipRRect(
-      borderRadius: const BorderRadius.only(
-        topLeft: Radius.circular(4),
-        topRight: Radius.circular(4),
-      ),
-      child: Container(
-        width: double.infinity,
-        height: 200,
-        color: Theme.of(context).primaryColor.withAlpha(50),
-        child: Image.network(
-          imageUrl,
-          fit: BoxFit.cover,
-          errorBuilder: (context, error, stackTrace) {
-            debugPrint('❌ Error cargando imagen: $imageUrl - $error');
-            return Container(
-              color: Theme.of(context).primaryColor.withAlpha(50),
-              child: Column(
-                mainAxisAlignment: MainAxisAlignment.center,
-                children: [
-                  Icon(
-                    Icons.image_not_supported,
-                    size: 48,
-                    color: Theme.of(context).primaryColor,
-                  ),
-                  const SizedBox(height: 8),
-                  Text(
-                    'Error cargando imagen',
-                    style: TextStyle(color: Theme.of(context).primaryColor),
-                  ),
-                ],
+          if (p.articulos.isNotEmpty) ...[
+            const ResumenTitulo('Artículos prestados'),
+            for (final (i, articulo) in p.articulos.indexed)
+              Padding(
+                padding: EdgeInsets.only(top: i == 0 ? 0 : 10),
+                child: _Articulo(articulo, activo: p.activo),
               ),
-            );
-          },
-          loadingBuilder: (context, child, loadingProgress) {
-            if (loadingProgress == null) return child;
-            return Center(
-              child: CircularProgressIndicator(
-                value: loadingProgress.expectedTotalBytes != null
-                    ? loadingProgress.cumulativeBytesLoaded /
-                          loadingProgress.expectedTotalBytes!
-                    : null,
-                valueColor: AlwaysStoppedAnimation<Color>(
-                  Theme.of(context).primaryColor,
+          ],
+          const ResumenTitulo('Datos'),
+          PedidoDatos([
+            for (final (nombre, valor) in [
+              ...p.datos,
+              ('Prestado el', fechaCorta(p.prestadoEl)),
+              if (p.devolverEl != null)
+                ('Devolver hasta', fechaCorta(p.devolverEl)),
+              ('Garantía', 'Bs ${p.garantia.toStringAsFixed(2)}'),
+              if ((p.almacen ?? '').isNotEmpty) ('Almacén', p.almacen!),
+              if ((p.chofer ?? '').isNotEmpty) ('Chofer', p.chofer!),
+              if ((p.vehiculo ?? '').isNotEmpty) ('Vehículo', p.vehiculo!),
+            ])
+              (nombre, PedidoDatos.texto(valor)),
+          ]),
+          if (p.observaciones.isNotEmpty) ...[
+            const ResumenTitulo('Observaciones'),
+            PedidoTexto(p.observaciones),
+          ],
+          if (p.ubicaciones.isNotEmpty) ...[
+            ResumenTitulo(
+              p.ubicaciones.length == 1 ? 'Ubicación' : 'Ubicaciones',
+            ),
+            for (final (i, ubicacion) in p.ubicaciones.indexed)
+              Padding(
+                padding: EdgeInsets.only(top: i == 0 ? 0 : 10),
+                child: _Ubicacion(ubicacion),
+              ),
+          ],
+          if (p.devoluciones.isNotEmpty) ...[
+            const ResumenTitulo('Devoluciones'),
+            for (final (i, devolucion) in p.devoluciones.indexed)
+              Padding(
+                padding: EdgeInsets.only(top: i == 0 ? 0 : 10),
+                child: _Devolucion(
+                  i + 1,
+                  devolucion,
+                  articulos: p.articulos,
+                  onAnular: !p.cancelado && !devolucion.anulada && !_anulando
+                      ? () => _anularDevolucion(i + 1, devolucion)
+                      : null,
                 ),
               ),
-            );
-          },
-        ),
+          ],
+        ],
       ),
+      bottomNavigationBar: p.activo
+          ? BarraAccion(texto: 'Registrar devolución', onTap: _devolver)
+          : null,
     );
   }
 
-  // ✅ NUEVO: Widget para mostrar avatar con iniciales
-  Widget _buildClienteAvatarWidget(String nombre) {
-    final iniciales = nombre
-        .split(' ')
-        .take(2)
-        .map((w) => w.isNotEmpty ? w[0].toUpperCase() : '')
-        .join();
+  Widget _buildCabecera() {
+    final p = _prestamo;
+    final (estado, color) = p.etiqueta;
+    final foto = p.foto ?? '';
+    final imagen = PrestamoFoto.de(p, lado: 64);
 
     return Container(
-      width: double.infinity,
-      height: 200,
-      decoration: BoxDecoration(
-        color: Theme.of(context).primaryColor,
-        borderRadius: const BorderRadius.only(
-          topLeft: Radius.circular(4),
-          topRight: Radius.circular(4),
-        ),
-      ),
-      child: Center(
-        child: Column(
-          mainAxisAlignment: MainAxisAlignment.center,
-          children: [
-            Text(
-              iniciales.isNotEmpty ? iniciales : '?',
-              style: const TextStyle(
-                color: Colors.white,
-                fontWeight: FontWeight.bold,
-                fontSize: 56,
+      padding: const EdgeInsets.all(14),
+      decoration: HomeEstilo.tarjeta(context),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Row(
+            children: [
+              if (foto.isEmpty)
+                imagen
+              else
+                Semantics(
+                  button: true,
+                  label: 'Ver foto',
+                  child: GestureDetector(
+                    onTap: () => verFotoCompleta(context, foto),
+                    child: imagen,
+                  ),
+                ),
+              const SizedBox(width: 14),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      p.titulo,
+                      style: TextStyle(
+                        fontSize: 13,
+                        color: HomeEstilo.textoSuave(context),
+                      ),
+                    ),
+                    Text(
+                      p.nombre,
+                      style: const TextStyle(
+                        fontSize: 17,
+                        fontWeight: FontWeight.w700,
+                      ),
+                    ),
+                    const SizedBox(height: 6),
+                    EstadoEtiqueta(estado, color),
+                  ],
+                ),
               ),
-            ),
+            ],
+          ),
+          if (p.telefonos.isNotEmpty) ...[
             const SizedBox(height: 8),
-            Text(
-              nombre,
-              textAlign: TextAlign.center,
-              style: const TextStyle(
-                color: Colors.white,
-                fontWeight: FontWeight.w500,
-                fontSize: 14,
+            for (final telefono in p.telefonos) PrestamoTelefono(telefono),
+          ],
+        ],
+      ),
+    );
+  }
+}
+
+/// Cuánto se prestó de un artículo, cuánto volvió y cuánto falta.
+class _Articulo extends StatelessWidget {
+  final PrestamoArticulo articulo;
+
+  /// Si no, ya no se espera que vuelva nada.
+  final bool activo;
+
+  const _Articulo(this.articulo, {required this.activo});
+
+  @override
+  Widget build(BuildContext context) {
+    final a = articulo;
+    final volvieron = a.prestadas - a.faltan;
+
+    return Container(
+      padding: const EdgeInsets.all(14),
+      decoration: HomeEstilo.tarjeta(context),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      a.nombre,
+                      style: const TextStyle(
+                        fontSize: 15,
+                        fontWeight: FontWeight.w700,
+                      ),
+                    ),
+                    Text(
+                      a.tipo,
+                      style: TextStyle(
+                        fontSize: 13,
+                        color: HomeEstilo.textoSuave(context),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+              if (activo) ...[
+                const SizedBox(width: 12),
+                Text(
+                  a.faltan == 0 ? 'Todo devuelto' : 'Faltan ${a.faltan}',
+                  style: TextStyle(
+                    fontSize: 17,
+                    fontWeight: FontWeight.w700,
+                    color: a.faltan == 0
+                        ? RangoEnCarrito.verde(context)
+                        : HomeEstilo.acento(context),
+                  ),
+                ),
+              ],
+            ],
+          ),
+          const SizedBox(height: 12),
+          ClipRRect(
+            borderRadius: BorderRadius.circular(4),
+            child: LinearProgressIndicator(
+              value: a.prestadas == 0 ? 0 : volvieron / a.prestadas,
+              minHeight: 8,
+              backgroundColor: HomeEstilo.fondoSuave(context),
+              color: const Color(0xFF16A34A),
+              semanticsLabel: 'Devuelto',
+            ),
+          ),
+          const SizedBox(height: 12),
+          PrestamoCuenta([
+            ('Prestado', a.prestadas, null),
+            ('En buen estado', a.buenas, RangoEnCarrito.verde(context)),
+            (
+              'Dañado',
+              a.danadas,
+              a.danadas > 0 ? PrestamoCuenta.naranja(context) : null,
+            ),
+          ]),
+        ],
+      ),
+    );
+  }
+}
+
+class _Ubicacion extends StatelessWidget {
+  final PrestamoUbicacion ubicacion;
+
+  const _Ubicacion(this.ubicacion);
+
+  @override
+  Widget build(BuildContext context) {
+    final u = ubicacion;
+    final latitud =
+        double.tryParse(u.latitud ?? '') ?? u.direccionCliente?.latitud ?? 0;
+    final longitud =
+        double.tryParse(u.longitud ?? '') ?? u.direccionCliente?.longitud ?? 0;
+    final localidad = u.localidad?.nombre ?? '';
+    // Cada dato una vez: a veces las observaciones repiten la dirección
+    final lineas = <String>{
+      for (final t in [
+        u.direccion,
+        u.direccionCliente?.direccion,
+        u.direccionCliente?.observaciones,
+        localidad,
+      ])
+        if ((t ?? '').trim().isNotEmpty) t!.trim(),
+    }.toList();
+    if (lineas.isEmpty) lineas.add('Punto en el mapa');
+
+    return Container(
+      padding: const EdgeInsets.all(14),
+      decoration: HomeEstilo.tarjeta(context),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Icon(
+                Icons.location_on_outlined,
+                color: HomeEstilo.acento(context),
+              ),
+              const SizedBox(width: 12),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    for (final (i, linea) in lineas.indexed)
+                      Text(
+                        linea,
+                        style: i == 0
+                            ? const TextStyle(
+                                fontSize: 15,
+                                fontWeight: FontWeight.w600,
+                              )
+                            : TextStyle(
+                                fontSize: 14,
+                                color: HomeEstilo.textoSuave(context),
+                              ),
+                      ),
+                  ],
+                ),
+              ),
+            ],
+          ),
+          // 0, 0 es que no hay punto
+          if (latitud != 0 || longitud != 0) ...[
+            const SizedBox(height: 12),
+            BotonSuave(
+              Icons.map_outlined,
+              'Ver en el mapa',
+              onTap: () => abrirEnMapa(context, latitud, longitud),
+            ),
+          ],
+        ],
+      ),
+    );
+  }
+}
+
+class _Devolucion extends StatelessWidget {
+  final int numero;
+  final PrestamoDevolucion devolucion;
+  final List<PrestamoArticulo> articulos;
+
+  /// null: no se puede anular (ya anulada o préstamo anulado).
+  final VoidCallback? onAnular;
+
+  const _Devolucion(
+    this.numero,
+    this.devolucion, {
+    required this.articulos,
+    this.onAnular,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final d = devolucion;
+    final suave = TextStyle(
+      fontSize: 13,
+      height: 1.4,
+      color: HomeEstilo.textoSuave(context),
+    );
+
+    return Container(
+      padding: const EdgeInsets.all(14),
+      decoration: HomeEstilo.tarjeta(context),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Row(
+            children: [
+              Expanded(
+                child: Text(
+                  'Devolución $numero',
+                  style: const TextStyle(
+                    fontSize: 15,
+                    fontWeight: FontWeight.w700,
+                  ),
+                ),
+              ),
+              if (d.anulada) ...[
+                const EstadoEtiqueta('Anulada', '#DC2626'),
+                const SizedBox(width: 8),
+              ],
+              Text(fechaCorta(fechaPrestamo(d.fecha)), style: suave),
+            ],
+          ),
+          if (d.anulada) Text('No cuenta en lo devuelto', style: suave),
+          for (final articulo in articulos)
+            if (d.cantidades[articulo.id] case (
+              final buenas,
+              final danadas,
+            ) when buenas + danadas > 0) ...[
+              const SizedBox(height: 12),
+              Text(
+                articulo.nombre,
+                style: const TextStyle(
+                  fontSize: 14,
+                  fontWeight: FontWeight.w600,
+                ),
+              ),
+              const SizedBox(height: 4),
+              PrestamoCuenta([
+                ('En buen estado', buenas, RangoEnCarrito.verde(context)),
+                (
+                  'Dañado',
+                  danadas,
+                  danadas > 0 ? PrestamoCuenta.naranja(context) : null,
+                ),
+              ]),
+            ],
+          const SizedBox(height: 12),
+          Text(
+            [
+              'Garantía devuelta: Bs ${d.garantia.toStringAsFixed(2)}',
+              if (d.cobrado > 0)
+                'Cobrado por daños: Bs ${d.cobrado.toStringAsFixed(2)}',
+              if (d.observaciones.isNotEmpty) d.observaciones,
+            ].join('\n'),
+            style: suave,
+          ),
+          if (onAnular != null) ...[
+            const SizedBox(height: 8),
+            Align(
+              alignment: Alignment.centerRight,
+              child: TextButton.icon(
+                onPressed: onAnular,
+                style: TextButton.styleFrom(
+                  foregroundColor: const Color(0xFFB91C1C),
+                ),
+                icon: const Icon(Icons.block, size: 18),
+                label: const Text('Anular devolución'),
               ),
             ),
           ],
-        ),
-      ),
-    );
-  }
-
-  // ✅ MEJORADO: Sección de ubicaciones del préstamo (múltiples)
-  Widget _buildUbicacionesSeccion(BuildContext context) {
-    final isDark = Theme.of(context).brightness == Brightness.dark;
-    final ubicaciones = prestamo.ubicaciones ?? [];
-
-    List<Widget> allItems = [];
-
-    for (int i = 0; i < ubicaciones.length; i++) {
-      final ubicacion = ubicaciones[i];
-      final items = <Widget>[];
-      // Localidad
-      if (ubicacion.localidad != null) {
-        items.add(
-          Padding(
-            padding: const EdgeInsets.symmetric(vertical: 6),
-            child: Row(
-              crossAxisAlignment: CrossAxisAlignment.center,
-              mainAxisAlignment: MainAxisAlignment.spaceBetween,
-              children: [
-                Expanded(
-                  flex: 2,
-                  child: Text(
-                    'Localidad',
-                    style: TextStyle(fontWeight: FontWeight.w500),
-                  ),
-                ),
-                Flexible(
-                  child: Text(
-                    "📍 " + ubicacion.localidad!.nombre ?? 'N/A',
-                    style: TextStyle(fontWeight: FontWeight.bold),
-                  ),
-                ),
-              ],
-            ),
-          ),
-        );
-      }
-
-      // Dirección
-      if (ubicacion.direccion != null && ubicacion.direccion!.isNotEmpty) {
-        items.add(
-          Padding(
-            padding: const EdgeInsets.symmetric(vertical: 6),
-            child: Row(
-              crossAxisAlignment: CrossAxisAlignment.center,
-              mainAxisAlignment: MainAxisAlignment.spaceBetween,
-              children: [
-                const Icon(Icons.location_on, size: 16, color: Colors.blue),
-                const SizedBox(width: 8),
-                Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text(
-                        'Dirección',
-                        style: TextStyle(fontWeight: FontWeight.w500),
-                      ),
-                      Text(
-                        ubicacion.direccion!,
-                        style: TextStyle(fontWeight: FontWeight.bold),
-                      ),
-                    ],
-                  ),
-                ),
-                if (ubicacion.direccionCliente?.latitud != null &&
-                    ubicacion.direccionCliente!.longitud != null)
-                  SizedBox(
-                    width: 48,
-                    height: 48,
-                    child: IconButton(
-                      icon: Icon(
-                        Icons.map,
-                        size: 18,
-                        color: context.colorScheme.secondary,
-                      ),
-                      onPressed: () => _abrirMapa(ubicacion),
-                      padding: EdgeInsets.zero,
-                      tooltip: 'Ver en mapa',
-                    ),
-                  ),
-              ],
-            ),
-          ),
-        );
-      }
-
-      // Observaciones
-      /*if (ubicacion.observaciones != null &&
-          ubicacion.observaciones!.isNotEmpty) {
-        items.add(
-          Padding(
-            padding: const EdgeInsets.symmetric(vertical: 6),
-            child: Row(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                const Icon(Icons.notes, size: 16, color: Colors.orange),
-                const SizedBox(width: 8),
-                Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text(
-                        'Observaciones',
-                        style: TextStyle(fontWeight: FontWeight.w500),
-                      ),
-                      Text(
-                        ubicacion.observaciones!,
-                        style: TextStyle(fontStyle: FontStyle.italic),
-                      ),
-                    ],
-                  ),
-                ),
-              ],
-            ),
-          ),
-        );
-      }*/
-
-      allItems.addAll(items);
-      if (i < ubicaciones.length - 1) {
-        allItems.add(const Divider(height: 12));
-      }
-    }
-
-    if (allItems.isEmpty) {
-      return const SizedBox.shrink();
-    }
-
-    return _buildSeccion(context, 'Ubicaciones', allItems);
-  }
-
-  // ✅ NUEVO: Sección de Devoluciones
-  Widget _buildDevolucionesSeccion(BuildContext context) {
-    final isDark = Theme.of(context).brightness == Brightness.dark;
-    final devoluciones = _obtenerDevoluciones(prestamo);
-
-    if (devoluciones.isEmpty) {
-      return const SizedBox.shrink();
-    }
-
-    // Calcular totales
-    int totalPrestado = 0;
-    int totalDevuelto = 0;
-
-    if (prestamo.detalles != null) {
-      for (var detalle in prestamo.detalles!) {
-        final cantidad = detalle.cantidadPrestada;
-        if (cantidad is num) {
-          totalPrestado += cantidad.toInt();
-        } else if (cantidad != null) {
-          totalPrestado += cantidad as int;
-        }
-      }
-    }
-
-    for (var devolucion in devoluciones) {
-      if (devolucion is DevolucionCliente) {
-        if (devolucion.detalles != null) {
-          for (var detalle in devolucion.detalles!) {
-            totalDevuelto += detalle.cantidadDevuelta;
-          }
-        }
-      } else if (devolucion is DevolucionEvento) {
-        totalDevuelto += devolucion.cantidadTotalDevuelta ?? 0;
-      } else if (devolucion is DevolucionProveedor) {
-        totalDevuelto += devolucion.cantidadTotalDevuelta ?? 0;
-      }
-    }
-
-    List<Widget> items = [];
-
-    // Detalles de cada devolución
-    for (int i = 0; i < devoluciones.length; i++) {
-      final devolucion = devoluciones[i];
-      items.add(_buildDevolucionItem(context, devolucion, i + 1));
-
-      if (i < devoluciones.length - 1) {
-        items.add(const Divider(height: 16));
-      }
-    }
-
-    return _buildSeccion(context, 'Devoluciones', items);
-  }
-
-  // ✅ NUEVO: Calcular sumatoria por tipo de prestable
-  Map<String, Map<String, int>> _calcularSumatoriaPorTipo(dynamic devolucion) {
-    Map<String, Map<String, int>> resultado = {};
-
-    if (devolucion.detalles == null) return resultado;
-
-    print(
-      '🔍 [SUMATORIA] Iniciando cálculo de sumatorias por tipo para ${devolucion.runtimeType}',
-    );
-
-    // Cliente
-    if (devolucion is DevolucionCliente) {
-      print('📦 [CLIENTE] Procesando ${devolucion.detalles!.length} detalles');
-      for (var detalle in devolucion.detalles!) {
-        final prestamoDetalle = detalle.detallePrestamoCliente;
-        if (prestamoDetalle?.prestable == null) continue;
-
-        final tipo = prestamoDetalle!.prestable!.tipo;
-        final nombre = prestamoDetalle.prestable!.nombre;
-        final key = '$tipo|$nombre';
-
-        if (!resultado.containsKey(key)) {
-          resultado[key] = {
-            'prestado': prestamoDetalle.cantidadPrestada,
-            'devuelto_buen_estado': 0,
-            'devuelto_danado': 0,
-          };
-          print(
-            '  ➕ Nuevo tipo: "$key" - Prestado: ${prestamoDetalle.cantidadPrestada}',
-          );
-        }
-
-        final devBuen = detalle.cantidadDevuelta;
-        final devDanado = detalle.cantidadDaniadaTotal ?? 0;
-        resultado[key]!['devuelto_buen_estado'] =
-            resultado[key]!['devuelto_buen_estado']! + devBuen;
-        resultado[key]!['devuelto_danado'] =
-            resultado[key]!['devuelto_danado']! + devDanado;
-        print(
-          '  ✓ "$key" actualizado - Buen estado: +$devBuen, Dañado: +$devDanado',
-        );
-      }
-    }
-    // Evento
-    else if (devolucion is DevolucionEvento) {
-      print('📦 [EVENTO] Procesando ${devolucion.detalles!.length} detalles');
-      for (int i = 0; i < devolucion.detalles!.length; i++) {
-        final detalle = devolucion.detalles![i];
-        final prestamoDetalle = detalle.detallePrestamoEvento;
-
-        print('  📋 Detalle $i: tipo=${prestamoDetalle.runtimeType}');
-
-        if (prestamoDetalle == null) {
-          print('    ⚠️ FALTA: detallePrestamoEvento es NULL');
-          continue;
-        }
-
-        // Handle tanto PrestamoEventoDetalle como Map
-        dynamic prestable;
-        dynamic cantidadPrestada;
-
-        if (prestamoDetalle is Map) {
-          final mapDetalle = prestamoDetalle as Map<String, dynamic>;
-          prestable = mapDetalle['prestable'];
-          cantidadPrestada = mapDetalle['cantidad_prestada'];
-          print('    ✓ Es Map<String, dynamic>');
-          print('      - prestable: $prestable');
-          print('      - cantidadPrestada: $cantidadPrestada');
-        } else {
-          final objDetalle = prestamoDetalle as PrestamoEventoDetalle;
-          prestable = objDetalle.prestable;
-          cantidadPrestada = objDetalle.cantidadPrestada;
-          print('    ✓ Es objeto PrestamoEventoDetalle');
-          print('      - prestable: ${prestable?.runtimeType}');
-          print('      - cantidadPrestada: $cantidadPrestada');
-        }
-
-        if (prestable == null) {
-          print(
-            '    ⚠️ FALTA: prestable es NULL - Necesito que el backend envíe objeto prestable completo',
-          );
-          continue;
-        }
-
-        String tipo = 'Sin tipo';
-        String nombre = 'Sin nombre';
-
-        if (prestable is Map<String, dynamic>) {
-          tipo = prestable['tipo'] as String? ?? 'Sin tipo';
-          nombre = prestable['nombre'] as String? ?? 'Sin nombre';
-        } else {
-          tipo = prestable.tipo ?? 'Sin tipo';
-          nombre = prestable.nombre ?? 'Sin nombre';
-        }
-
-        final key = '$tipo|$nombre';
-
-        if (!resultado.containsKey(key)) {
-          resultado[key] = {
-            'prestado': cantidadPrestada ?? 0,
-            'devuelto_buen_estado': 0,
-            'devuelto_danado': 0,
-          };
-          print('  ➕ Nuevo tipo: "$key" - Prestado: ${cantidadPrestada ?? 0}');
-        }
-
-        final devBuen = detalle.cantidadDevuelta;
-        final devDanado = detalle.cantidadDaniadaTotal ?? 0;
-        resultado[key]!['devuelto_buen_estado'] =
-            resultado[key]!['devuelto_buen_estado']! + devBuen;
-        resultado[key]!['devuelto_danado'] =
-            resultado[key]!['devuelto_danado']! + devDanado;
-        print(
-          '  ✓ "$key" actualizado - Buen estado: +$devBuen, Dañado: +$devDanado',
-        );
-      }
-    }
-    // Proveedor
-    else if (devolucion is DevolucionProveedor) {
-      print(
-        '📦 [PROVEEDOR] Procesando ${devolucion.detalles!.length} detalles',
-      );
-      for (int i = 0; i < devolucion.detalles!.length; i++) {
-        final detalle = devolucion.detalles![i];
-        final prestamoDetalle = detalle.detallePrestamoProveedor;
-
-        print('  📋 Detalle $i: tipo=${prestamoDetalle.runtimeType}');
-
-        if (prestamoDetalle == null) {
-          print('    ⚠️ FALTA: detallePrestamoProveedor es NULL');
-          continue;
-        }
-
-        // Handle tanto PrestamoProveedorDetalle como Map
-        dynamic prestable;
-        dynamic cantidadPrestada;
-
-        if (prestamoDetalle is Map) {
-          final mapDetalle = prestamoDetalle as Map<String, dynamic>;
-          prestable = mapDetalle['prestable'];
-          cantidadPrestada = mapDetalle['cantidad_prestada'];
-          print('    ✓ Es Map<String, dynamic>');
-          print('      - prestable: $prestable');
-          print('      - cantidadPrestada: $cantidadPrestada');
-        } else {
-          final objDetalle = prestamoDetalle as PrestamoProveedorDetalle;
-          prestable = objDetalle.prestable;
-          cantidadPrestada = objDetalle.cantidadPrestada;
-          print('    ✓ Es objeto PrestamoProveedorDetalle');
-          print('      - prestable: ${prestable?.runtimeType}');
-          print('      - cantidadPrestada: $cantidadPrestada');
-        }
-
-        if (prestable == null) {
-          print(
-            '    ⚠️ FALTA: prestable es NULL - Necesito que el backend envíe objeto prestable completo',
-          );
-          continue;
-        }
-
-        String tipo = 'Sin tipo';
-        String nombre = 'Sin nombre';
-
-        if (prestable is Map<String, dynamic>) {
-          tipo = prestable['tipo'] as String? ?? 'Sin tipo';
-          nombre = prestable['nombre'] as String? ?? 'Sin nombre';
-        } else {
-          tipo = prestable.tipo ?? 'Sin tipo';
-          nombre = prestable.nombre ?? 'Sin nombre';
-        }
-
-        final key = '$tipo|$nombre';
-        final prestado = cantidadPrestada ?? 0;
-
-        if (!resultado.containsKey(key)) {
-          resultado[key] = {
-            'prestado': prestado,
-            'devuelto_buen_estado': 0,
-            'devuelto_danado': 0,
-          };
-          print('  ➕ Nuevo tipo: "$key" - Prestado: $prestado');
-        }
-
-        final devBuen = detalle.cantidadDevuelta;
-        final devDanado = detalle.cantidadDaniadaTotal ?? 0;
-        resultado[key]!['devuelto_buen_estado'] =
-            resultado[key]!['devuelto_buen_estado']! + devBuen;
-        resultado[key]!['devuelto_danado'] =
-            resultado[key]!['devuelto_danado']! + devDanado;
-        print(
-          '  ✓ "$key" actualizado - Buen estado: +$devBuen, Dañado: +$devDanado',
-        );
-      }
-    }
-
-    print(
-      '✅ [SUMATORIA] Cálculo completado: ${resultado.length} tipos encontrados\n',
-    );
-    resultado.forEach((key, stats) {
-      print(
-        '  📊 $key: Prestado=${stats['prestado']}, BuenEstado=${stats['devuelto_buen_estado']}, Dañado=${stats['devuelto_danado']}',
-      );
-    });
-
-    return resultado;
-  }
-
-  // ✅ NUEVO: Construir item de devolución
-  Widget _buildDevolucionItem(
-    BuildContext context,
-    dynamic devolucion,
-    int numero,
-  ) {
-    final isDark = Theme.of(context).brightness == Brightness.dark;
-
-    String fechaDevolucion = 'N/A';
-    String cantidadDevuelta = '0';
-    String montoGarantia = '0.00';
-    List<Widget> detalles = [];
-    List<Widget> sumatorias = [];
-
-    // Log del modelo cargado
-    print('\n═══════════════════════════════════════════════════════');
-    print('📥 [DEVOLUCIÓN #$numero] Modelo cargado: ${devolucion.runtimeType}');
-    print('═══════════════════════════════════════════════════════');
-    print('  ID: ${devolucion.id}');
-    print('  Fecha: ${devolucion.fechaDevolucion ?? "N/A"}');
-    print(
-      '  Cantidad Total: ${(devolucion is DevolucionCliente ? 'N/A' : devolucion.cantidadTotalDevuelta) ?? '0'}',
-    );
-    print(
-      '  Monto Garantía: ${devolucion.montoGarantiaDevueltaTotal ?? '0.00'}',
-    );
-    print('  Detalles: ${devolucion.detalles?.length ?? 0}');
-    if (devolucion.detalles != null && devolucion.detalles!.isNotEmpty) {
-      for (int i = 0; i < devolucion.detalles!.length; i++) {
-        final det = devolucion.detalles![i];
-        print(
-          '    ├─ Detalle $i: Devuelto=${det.cantidadDevuelta}, Dañado=${det.cantidadDaniadaTotal ?? 0}',
-        );
-      }
-    }
-    print('═══════════════════════════════════════════════════════\n');
-
-    if (devolucion is DevolucionCliente) {
-      fechaDevolucion = devolucion.fechaDevolucion ?? 'N/A';
-      montoGarantia = devolucion.montoGarantiaDevueltaTotal ?? '0.00';
-
-      // Calcular cantidad devuelta total
-      int totalDevuelto = 0;
-      if (devolucion.detalles != null) {
-        for (var det in devolucion.detalles!) {
-          totalDevuelto += det.cantidadDevuelta;
-        }
-      }
-      cantidadDevuelta = totalDevuelto.toString();
-
-      // Calcular sumatoria por tipo de prestable
-      final sumatoriaPorTipo = _calcularSumatoriaPorTipo(devolucion);
-      if (sumatoriaPorTipo.isNotEmpty) {
-        sumatorias.add(
-          Padding(
-            padding: const EdgeInsets.symmetric(vertical: 8),
-            child: Text(
-              'Resumen por Tipo:',
-              style: TextStyle(
-                fontSize: 12,
-                fontWeight: FontWeight.w600,
-                color: isDark ? Colors.grey.shade400 : Colors.grey.shade700,
-              ),
-            ),
-          ),
-        );
-
-        sumatoriaPorTipo.forEach((key, stats) {
-          final tipoPrestable = key.split('|')[0];
-          final nombrePrestable = key.split('|')[1];
-          final prestado = stats['prestado'] ?? 0;
-          final devueltoBuenEstado = stats['devuelto_buen_estado'] ?? 0;
-          final devueltoDanado = stats['devuelto_danado'] ?? 0;
-          final faltante = prestado - (devueltoBuenEstado + devueltoDanado);
-
-          print(
-            '📋 [MOSTRAR] $tipoPrestable - $nombrePrestable: Prestado=$prestado, BuenEstado=$devueltoBuenEstado, Dañado=$devueltoDanado, Faltante=$faltante',
-          );
-
-          sumatorias.add(
-            Padding(
-              padding: const EdgeInsets.symmetric(vertical: 8),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(
-                    '$tipoPrestable - $nombrePrestable',
-                    style: TextStyle(
-                      fontWeight: FontWeight.w600,
-                      color: Theme.of(context).primaryColor,
-                    ),
-                  ),
-                  const SizedBox(height: 6),
-                  Text('Prestado: $prestado'),
-                  const SizedBox(height: 4),
-                  Text(
-                    'Devuelto (Buen Estado): $devueltoBuenEstado',
-                    style: const TextStyle(
-                      color: Colors.green,
-                      fontWeight: FontWeight.w600,
-                    ),
-                  ),
-                  const SizedBox(height: 4),
-                  if (devueltoDanado > 0)
-                    Text(
-                      'Devuelto (Dañado): $devueltoDanado',
-                      style: const TextStyle(
-                        color: Colors.orange,
-                        fontWeight: FontWeight.w600,
-                      ),
-                    ),
-                  const SizedBox(height: 4),
-                  Text(
-                    'Faltante: $faltante',
-                    style: TextStyle(
-                      color: faltante > 0 ? Colors.red : Colors.green,
-                      fontWeight: FontWeight.w600,
-                    ),
-                  ),
-                ],
-              ),
-            ),
-          );
-        });
-      }
-
-      // Detalles de devolución
-      /*if (devolucion.detalles != null && devolucion.detalles!.isNotEmpty) {
-        for (var detalle in devolucion.detalles!) {
-          detalles.add(
-            Padding(
-              padding: const EdgeInsets.only(top: 8),
-              child: Row(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Expanded(
-                    child: Text(
-                      '• Devuelto: ${detalle.cantidadDevuelta} unidades',
-                    ),
-                  ),
-                ],
-              ),
-            ),
-          );
-          if (detalle.cantidadDaniadaTotal != null &&
-              detalle.cantidadDaniadaTotal! > 0) {
-            detalles.add(
-              Padding(
-                padding: const EdgeInsets.only(top: 4),
-                child: Row(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Expanded(
-                      child: Text(
-                        '• Dañadas: ${detalle.cantidadDaniadaTotal} unidades',
-                        style: TextStyle(color: Colors.red),
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-            );
-          }
-        }
-      }*/
-    } else if (devolucion is DevolucionEvento) {
-      fechaDevolucion = devolucion.fechaDevolucion ?? 'N/A';
-      cantidadDevuelta = devolucion.cantidadTotalDevuelta?.toString() ?? '0';
-      montoGarantia = devolucion.montoGarantiaDevueltaTotal ?? '0.00';
-
-      // Calcular sumatoria por tipo de prestable
-      final sumatoriaPorTipo = _calcularSumatoriaPorTipo(devolucion);
-      if (sumatoriaPorTipo.isNotEmpty) {
-        sumatorias.add(
-          Padding(
-            padding: const EdgeInsets.symmetric(vertical: 8),
-            child: Text(
-              'Resumen por Tipo:',
-              style: TextStyle(
-                fontWeight: FontWeight.bold,
-                color: context.colorScheme.secondary,
-              ),
-            ),
-          ),
-        );
-
-        sumatoriaPorTipo.forEach((key, stats) {
-          final tipoPrestable = key.split('|')[0];
-          final nombrePrestable = key.split('|')[1];
-          final prestado = stats['prestado'] ?? 0;
-          final devueltoBuenEstado = stats['devuelto_buen_estado'] ?? 0;
-          final devueltoDanado = stats['devuelto_danado'] ?? 0;
-          final faltante = prestado - (devueltoBuenEstado + devueltoDanado);
-
-          print(
-            '📋 [MOSTRAR] $tipoPrestable - $nombrePrestable: Prestado=$prestado, BuenEstado=$devueltoBuenEstado, Dañado=$devueltoDanado, Faltante=$faltante',
-          );
-
-          sumatorias.add(
-            Padding(
-              padding: const EdgeInsets.symmetric(vertical: 8),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(
-                    '$tipoPrestable - $nombrePrestable',
-                    style: TextStyle(
-                      fontWeight: FontWeight.bold,
-                      color: context.colorScheme.secondary,
-                    ),
-                  ),
-                  const SizedBox(height: 6),
-                  Text(
-                    'Prestado: $prestado',
-                    style: TextStyle(
-                      fontWeight: FontWeight.bold,
-                      color: context.colorScheme.secondary,
-                    ),
-                  ),
-                  const SizedBox(height: 4),
-                  Text(
-                    'Devuelto (Buen Estado): $devueltoBuenEstado',
-                    style: TextStyle(
-                      color: Colors.green,
-                      fontWeight: FontWeight.bold,
-                    ),
-                  ),
-                  const SizedBox(height: 4),
-                  if (devueltoDanado > 0)
-                    Text(
-                      'Devuelto (Dañado): $devueltoDanado',
-                      style: const TextStyle(
-                        color: Colors.orange,
-                        fontWeight: FontWeight.w600,
-                      ),
-                    ),
-                  const SizedBox(height: 4),
-                  Text(
-                    'Faltante: $faltante',
-                    style: TextStyle(
-                      color: faltante > 0 ? Colors.red : Colors.green,
-                      fontWeight: FontWeight.w600,
-                    ),
-                  ),
-                ],
-              ),
-            ),
-          );
-        });
-      }
-
-      /*if (devolucion.detalles != null && devolucion.detalles!.isNotEmpty) {
-        for (var detalle in devolucion.detalles!) {
-          detalles.add(
-            Padding(
-              padding: const EdgeInsets.only(top: 8),
-              child: Row(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Expanded(
-                    child: Text(
-                      '• Devuelto: ${detalle.cantidadDevuelta} unidades',
-                    ),
-                  ),
-                ],
-              ),
-            ),
-          );
-          if (detalle.cantidadDaniadaTotal != null &&
-              detalle.cantidadDaniadaTotal! > 0) {
-            detalles.add(
-              Padding(
-                padding: const EdgeInsets.only(top: 4),
-                child: Row(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Expanded(
-                      child: Text(
-                        '• Dañadas: ${detalle.cantidadDaniadaTotal} unidades',
-                        style: TextStyle(color: Colors.red),
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-            );
-          }
-        }
-      }*/
-    } else if (devolucion is DevolucionProveedor) {
-      fechaDevolucion = devolucion.fechaDevolucion ?? 'N/A';
-      cantidadDevuelta = devolucion.cantidadTotalDevuelta?.toString() ?? '0';
-      montoGarantia = devolucion.montoGarantiaDevueltaTotal ?? '0.00';
-
-      // Calcular sumatoria por tipo de prestable
-      final sumatoriaPorTipo = _calcularSumatoriaPorTipo(devolucion);
-      if (sumatoriaPorTipo.isNotEmpty) {
-        sumatorias.add(
-          Padding(
-            padding: const EdgeInsets.symmetric(vertical: 8),
-            child: Text(
-              'Resumen por Tipo:',
-              style: TextStyle(
-                fontWeight: FontWeight.bold,
-                color: context.colorScheme.secondary,
-              ),
-            ),
-          ),
-        );
-
-        sumatoriaPorTipo.forEach((key, stats) {
-          final tipoPrestable = key.split('|')[0];
-          final nombrePrestable = key.split('|')[1];
-          final prestado = stats['prestado'] ?? 0;
-          final devueltoBuenEstado = stats['devuelto_buen_estado'] ?? 0;
-          final devueltoDanado = stats['devuelto_danado'] ?? 0;
-          final faltante = prestado - (devueltoBuenEstado + devueltoDanado);
-
-          print(
-            '📋 [MOSTRAR] $tipoPrestable - $nombrePrestable: Prestado=$prestado, BuenEstado=$devueltoBuenEstado, Dañado=$devueltoDanado, Faltante=$faltante',
-          );
-
-          sumatorias.add(
-            Padding(
-              padding: const EdgeInsets.symmetric(vertical: 8),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(
-                    '$tipoPrestable - $nombrePrestable',
-                    style: TextStyle(
-                      fontWeight: FontWeight.bold,
-                      color: context.colorScheme.secondary,
-                    ),
-                  ),
-                  const SizedBox(height: 6),
-                  Text('Prestado: $prestado'),
-                  const SizedBox(height: 4),
-                  Text(
-                    'Devuelto (Buen Estado): $devueltoBuenEstado',
-                    style: const TextStyle(
-                      color: Colors.green,
-                      fontWeight: FontWeight.w600,
-                    ),
-                  ),
-                  const SizedBox(height: 4),
-                  if (devueltoDanado > 0)
-                    Text(
-                      'Devuelto (Dañado): $devueltoDanado',
-                      style: const TextStyle(
-                        color: Colors.orange,
-                        fontWeight: FontWeight.w600,
-                      ),
-                    ),
-                  const SizedBox(height: 4),
-                  Text(
-                    'Faltante: $faltante',
-                    style: TextStyle(
-                      color: faltante > 0 ? Colors.red : Colors.green,
-                      fontWeight: FontWeight.w600,
-                    ),
-                  ),
-                ],
-              ),
-            ),
-          );
-        });
-      }
-
-      /*if (devolucion.detalles != null && devolucion.detalles!.isNotEmpty) {
-        for (var detalle in devolucion.detalles!) {
-          detalles.add(
-            Padding(
-              padding: const EdgeInsets.only(top: 8),
-              child: Row(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Expanded(
-                    child: Text(
-                      '• Devuelto: ${detalle.cantidadDevuelta} unidades',
-                    ),
-                  ),
-                ],
-              ),
-            ),
-          );
-          if (detalle.cantidadDaniadaTotal != null &&
-              detalle.cantidadDaniadaTotal! > 0) {
-            detalles.add(
-              Padding(
-                padding: const EdgeInsets.only(top: 4),
-                child: Row(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Expanded(
-                      child: Text(
-                        '• Dañadas: ${detalle.cantidadDaniadaTotal} unidades',
-                        style: TextStyle(color: Colors.red),
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-            );
-          }
-        }
-      }*/
-    }
-
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        // Número de devolución
-        Text(
-          'Devolución #$numero',
-          style: TextStyle(
-            fontWeight: FontWeight.w600,
-            color: context.colorScheme.secondary,
-          ),
-        ),
-        // Fecha
-        _buildItem(context, 'Fecha', _formatearFecha(fechaDevolucion)),
-        // Monto garantía
-        _buildItem(context, 'Monto Garantía Devuelto', 'Bs $montoGarantia'),
-        // Sumatorias por tipo
-        if (sumatorias.isNotEmpty) ...[
-          const SizedBox(height: 12),
-          const Divider(height: 8),
-          const SizedBox(height: 8),
-          ...sumatorias,
         ],
-        // Detalles
-        /*if (detalles.isNotEmpty) ...[
-          const SizedBox(height: 8),
-          Padding(
-            padding: const EdgeInsets.symmetric(vertical: 4),
-            child: Text(
-              'Detalle por Almacén:',
-              style: TextStyle(fontWeight: FontWeight.w600),
-            ),
-          ),
-          ...detalles,
-        ],*/
-      ],
-    );
-  }
-
-  Widget _buildDetallesItems(BuildContext context) {
-    final detalles = prestamo.detalles ?? [];
-    final isDark = Theme.of(context).brightness == Brightness.dark;
-
-    if (detalles.isEmpty) {
-      return const SizedBox.shrink();
-    }
-
-    return Padding(
-      padding: const EdgeInsets.all(16),
-      child: Card(
-        elevation: 0,
-        child: Padding(
-          padding: const EdgeInsets.all(16),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Text(
-                'Items Prestados',
-                style: TextStyle(
-                  color: context.colorScheme.secondary,
-                  fontWeight: FontWeight.bold,
-                ),
-              ),
-              const SizedBox(height: 12),
-              ...detalles.map((detalle) {
-                final cantidadPrestada = detalle.cantidadPrestada;
-                final prestableName = detalle.prestable?.nombre ?? 'N/A';
-
-                return Padding(
-                  padding: const EdgeInsets.symmetric(vertical: 8),
-                  child: Row(
-                    children: [
-                      Expanded(
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            Text(
-                              prestableName,
-                              style: TextStyle(fontWeight: FontWeight.bold),
-                            ),
-                            Text(
-                              'Prestado: $cantidadPrestada unidades',
-                              style: TextStyle(color: Colors.green.shade700),
-                            ),
-                            // ✅ NUEVO: Obtener devoluciones según tipo de préstamo
-                            if (_obtenerDevoluciones(detalle).isNotEmpty)
-                              Text(
-                                'Devuelto: ${_calcularTotalDevuelto(detalle)} unidades',
-                                style: TextStyle(color: Colors.green.shade600),
-                              ),
-                          ],
-                        ),
-                      ),
-                    ],
-                  ),
-                );
-              }).toList(),
-            ],
-          ),
-        ),
       ),
     );
-  }
-
-  Widget? _buildFAB(BuildContext context) {
-    return FloatingActionButton.extended(
-      onPressed: () {
-        Navigator.of(context).push(
-          MaterialPageRoute(
-            builder: (context) =>
-                RegistrarDevolucionScreen(prestamo: prestamo, tipo: tipo),
-          ),
-        );
-      },
-      icon: const Icon(Icons.check_circle),
-      label: const Text('Registrar Devolución'),
-      backgroundColor: Colors.green,
-    );
-  }
-
-  // ✅ NUEVO: Abrir ubicación en mapa interactivo
-  Future<void> _abrirMapa(dynamic ubicacion) async {
-    try {
-      if (mounted) {
-        final ubicacionMapa = MapLocation(
-          latitude: ubicacion.direccionCliente?.latitud ?? 0.0,
-          longitude: ubicacion.direccionCliente?.longitud ?? 0.0,
-          title: _getTituloPrestamo(),
-          subtitle: 'Préstamo #${prestamo.id}',
-          isSelected: false,
-          markerColor: 'blue',
-        );
-
-        showDialog(
-          context: context,
-          barrierDismissible: true,
-          builder: (BuildContext context) {
-            return Scaffold(
-              body: MapLocationSelector(
-                initialLatitude: ubicacion.direccionCliente!.latitud!,
-                initialLongitude: ubicacion.direccionCliente!.longitud!,
-                additionalLocations: [ubicacionMapa],
-                onLocationSelected: (lat, lng, address) {
-                  Navigator.pop(context);
-                  ScaffoldMessenger.of(context).showSnackBar(
-                    SnackBar(
-                      content: Text('📍 ${address ?? "Ubicación: $lat, $lng"}'),
-                      duration: const Duration(seconds: 2),
-                    ),
-                  );
-                },
-              ),
-            );
-          },
-        );
-      }
-    } catch (e) {
-      debugPrint('⚠️ Error abriendo mapa interactivo: $e');
-      if (ubicacion.direccionCliente?.latitud != null &&
-          ubicacion.direccionCliente?.longitud != null) {
-        _abrirGoogleMaps(
-          double.parse(ubicacion.direccionCliente!.latitud!),
-          double.parse(ubicacion.direccionCliente!.longitud!),
-        );
-      }
-    }
-  }
-
-  // ✅ NUEVO: Fallback a Google Maps externo
-  Future<void> _abrirGoogleMaps(double latitud, double longitud) async {
-    try {
-      final googleMapsUrl = Uri.parse(
-        'https://www.google.com/maps/search/?api=1&query=$latitud,$longitud',
-      );
-
-      if (await canLaunchUrl(googleMapsUrl)) {
-        await launchUrl(googleMapsUrl, mode: LaunchMode.externalApplication);
-      } else {
-        debugPrint('No se pudo abrir Google Maps');
-      }
-    } catch (e) {
-      debugPrint('Error abriendo Google Maps: $e');
-    }
-  }
-
-  // ✅ NUEVO: Obtener título descriptivo del préstamo
-  String _getTituloPrestamo() {
-    switch (tipo) {
-      case 'cliente':
-        return prestamo.cliente?.nombre ?? 'Préstamo Cliente';
-      case 'evento':
-        return prestamo.nombreEvento ?? 'Préstamo Evento';
-      case 'proveedor':
-        return prestamo.proveedor?.nombre ?? 'Préstamo Proveedor';
-      default:
-        return 'Préstamo';
-    }
-  }
-
-  // ✅ NUEVO: Imprimir préstamo (cliente, evento o proveedor)
-  Future<void> _imprimirPrestamo() async {
-    try {
-      final printService = PrintService();
-
-      // Determinar tipo de documento según tipo de préstamo
-      PrintDocumentType documentType;
-      switch (tipo) {
-        case 'cliente':
-          documentType = PrintDocumentType.prestamoCliente;
-          break;
-        case 'evento':
-          documentType = PrintDocumentType.prestamoEvento;
-          break;
-        case 'proveedor':
-          documentType = PrintDocumentType.prestamoProveedor;
-          break;
-        default:
-          if (mounted) {
-            ScaffoldMessenger.of(context).showSnackBar(
-              const SnackBar(content: Text('❌ Tipo de préstamo no reconocido')),
-            );
-          }
-          return;
-      }
-
-      debugPrint('🖨️ Descargando impresión de ${_getTitulo()}...');
-
-      final success = await printService.downloadDocument(
-        documentoId: prestamo.id,
-        documentType: documentType,
-        format: PrintFormat.ticket80,
-      );
-
-      if (!success && mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(
-            content: Text('❌ No se pudo descargar el PDF'),
-            duration: Duration(seconds: 3),
-            backgroundColor: Colors.red,
-          ),
-        );
-      } else if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(
-            content: Text('✅ ${_getTitulo()} descargado'),
-            duration: const Duration(seconds: 2),
-            backgroundColor: Colors.green,
-          ),
-        );
-      }
-    } catch (e) {
-      debugPrint('❌ Error imprimiendo préstamo: $e');
-      if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(
-            content: Text('❌ Error: $e'),
-            duration: const Duration(seconds: 3),
-            backgroundColor: Colors.red,
-          ),
-        );
-      }
-    }
   }
 }

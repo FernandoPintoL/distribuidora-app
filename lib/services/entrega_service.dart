@@ -4,8 +4,10 @@ import '../models/api_response.dart';
 import '../models/entrega.dart';
 import '../models/estadisticas_chofer.dart';
 import '../models/ubicacion_tracking.dart';
+import '../models/venta.dart';
 import '../models/producto_agrupado.dart';
 import 'api_service.dart';
+import 'pedido_service.dart' show PersonasParaFiltrar, leerPersonasParaFiltrar;
 
 class EntregaService {
   final ApiService _apiService = ApiService();
@@ -50,69 +52,51 @@ class EntregaService {
     }
   }
 
-  // ✅ ACTUALIZADO: Obtener entregas + envios asignados al chofer - Filtra por created_at (fecha de creación)
-  Future<ApiResponse<List<Entrega>>> obtenerEntregasAsignadas({
-    String? estado,
-    String?
-    createdDesde, // ✅ ACTUALIZADO: Rango de fechas de creación (created_at)
-    String?
-    createdHasta, // ✅ ACTUALIZADO: Rango de fechas de creación (created_at)
-    String? search, // ✅ NUEVO: búsqueda case-insensitive
-    int? localidadId, // ✅ NUEVO: filtro por localidad
-    String? entregaId, // ✅ NUEVO: búsqueda por ID de entrega
-    String?
-    searchVenta, // ✅ NUEVO: búsqueda por venta (ID o nombre del cliente)
-  }) async {
+  /// Una página de las entregas del chofer, la última primero. A un
+  /// administrador el servidor le da las de todos.
+  Future<ApiResponse<PaginaEntregas>> obtenerEntregas(
+    FiltroEntregas filtro,
+  ) async {
     try {
-      final params = {
-        if (estado != null) 'estado': estado,
-        if (createdDesde != null)
-          'created_desde':
-              createdDesde, // ✅ ACTUALIZADO: Parámetro de created_at
-        if (createdHasta != null)
-          'created_hasta':
-              createdHasta, // ✅ ACTUALIZADO: Parámetro de created_at
-        if (search != null && search.isNotEmpty) 'search': search, // ✅ NUEVO
-        if (localidadId != null) 'localidad_id': localidadId, // ✅ NUEVO
-        if (entregaId != null && entregaId.isNotEmpty)
-          'entrega_id': entregaId, // ✅ NUEVO
-        if (searchVenta != null && searchVenta.isNotEmpty)
-          'search_venta': searchVenta, // ✅ NUEVO
-      };
-
-      // Nuevo endpoint que devuelve entregas + envios
       final response = await _apiService.get(
         '/chofer/trabajos',
-        queryParameters: params,
+        queryParameters: filtro.parametros,
       );
-
-      final data = response.data as Map<String, dynamic>;
-      final trabajos = (data['data'] as List).map((trabajo) {
-        // El backend envía directamente la entrega completa en el array
-        final trabajoMap = trabajo as Map<String, dynamic>;
-
-        debugPrint(
-          '[ENTREGA_SERVICE] Parseando entrega: ${trabajoMap['numero_entrega']} con ${(trabajoMap['ventas'] as List?)?.length ?? 0} ventas',
+      final datos = response.data as Map<String, dynamic>;
+      if (datos['success'] == true) {
+        final pagina = datos['pagination'] as Map<String, dynamic>;
+        return ApiResponse(
+          success: true,
+          message: '',
+          data: (
+            entregas: [
+              for (final entrega in datos['data'] as List)
+                Entrega.fromJson(entrega),
+            ],
+            total: pagina['total'] as int,
+            hayMas: (pagina['last_page'] as int) > filtro.pagina,
+          ),
         );
-
-        return Entrega.fromJson(trabajoMap);
-      }).toList();
-
-      return ApiResponse(
-        success: true,
-        data: trabajos,
-        message: 'Trabajos obtenidos exitosamente',
-      );
-    } on DioException catch (e) {
-      return ApiResponse(
-        success: false,
-        message: 'Error al obtener trabajos: ${e.message}',
-      );
+      }
     } catch (e) {
-      return ApiResponse(
-        success: false,
-        message: 'Error inesperado: ${e.toString()}',
+      debugPrint('Error al obtener las entregas: $e');
+    }
+    return ApiResponse(
+      success: false,
+      message: 'Revisa tu conexión e intenta de nuevo',
+    );
+  }
+
+  /// Preventistas y quienes crearon entregas, para filtrar. null si falló.
+  Future<PersonasParaFiltrar?> getPersonasFiltro() async {
+    try {
+      final response = await _apiService.get(
+        '/chofer/trabajos/filtros/personas',
       );
+      return leerPersonasParaFiltrar(response.statusCode, response.data);
+    } catch (e) {
+      debugPrint('⚠️ No se pudieron cargar las personas para filtrar: $e');
+      return null;
     }
   }
 
@@ -121,7 +105,7 @@ class EntregaService {
     try {
       final response = await _apiService.get('/chofer/entregas/$entregaId');
 
-      final responseData = response.data as Map<String, dynamic>;
+      final responseData = _cuerpo(response);
 
       try {
         // ✅ NUEVO: Obtener datos de entrega
@@ -154,10 +138,7 @@ class EntregaService {
         );
       }
     } on DioException catch (e) {
-      return ApiResponse(
-        success: false,
-        message: 'Error al obtener entrega: ${e.message}',
-      );
+      return ApiResponse(success: false, message: _mensaje(e));
     } catch (e) {
       return ApiResponse(
         success: false,
@@ -180,7 +161,7 @@ class EntregaService {
         data: data,
       );
 
-      final responseData = response.data as Map<String, dynamic>;
+      final responseData = _cuerpo(response);
       final entrega = Entrega.fromJson(
         responseData['data'] as Map<String, dynamic>,
       );
@@ -191,10 +172,7 @@ class EntregaService {
         message: 'Ruta iniciada exitosamente',
       );
     } on DioException catch (e) {
-      return ApiResponse(
-        success: false,
-        message: 'Error al iniciar ruta: ${e.message}',
-      );
+      return ApiResponse(success: false, message: _mensaje(e));
     } catch (e) {
       return ApiResponse(
         success: false,
@@ -220,7 +198,7 @@ class EntregaService {
         data: data,
       );
 
-      final responseData = response.data as Map<String, dynamic>;
+      final responseData = _cuerpo(response);
       final entrega = Entrega.fromJson(
         responseData['data'] as Map<String, dynamic>,
       );
@@ -231,10 +209,7 @@ class EntregaService {
         message: 'Estado actualizado exitosamente',
       );
     } on DioException catch (e) {
-      return ApiResponse(
-        success: false,
-        message: 'Error al actualizar estado: ${e.message}',
-      );
+      return ApiResponse(success: false, message: _mensaje(e));
     } catch (e) {
       return ApiResponse(
         success: false,
@@ -737,65 +712,27 @@ class EntregaService {
     }
   }
 
-  /// Confirmar que la carga está lista (transición de EN_CARGA a LISTO_PARA_ENTREGA)
+  /// La carga está completa: la entrega y sus ventas pasan a EN_TRANSITO.
   Future<ApiResponse<Entrega>> confirmarCargoCompleto(int entregaId) async {
     try {
-      debugPrint('🔹 [CONFIRMAR_CARGA] Iniciando solicitud');
-      debugPrint('🔹 [CONFIRMAR_CARGA] URL: /entregas/$entregaId/listo-para-entrega');
-      debugPrint('🔹 [CONFIRMAR_CARGA] Método: POST');
-      debugPrint('🔹 [CONFIRMAR_CARGA] Body: {}');
-      debugPrint('🔹 [CONFIRMAR_CARGA] ApiService inicializado: $_apiService');
-
-      debugPrint('🔹 [CONFIRMAR_CARGA] Realizando POST...');
       final response = await _apiService.post(
         '/entregas/$entregaId/listo-para-entrega',
         data: {},
       );
-
-      debugPrint('🔹 [CONFIRMAR_CARGA] POST completado exitosamente');
-      debugPrint('🟢 [CONFIRMAR_CARGA] Respuesta recibida - Status: ${response.statusCode}');
-
-      if (response.statusCode == 200 || response.statusCode == 201) {
-        debugPrint('🟢 [CONFIRMAR_CARGA] ✅ Éxito');
-        final entrega = Entrega.fromJson(
-          response.data['data'] as Map<String, dynamic>,
-        );
-        return ApiResponse(
-          success: true,
-          data: entrega,
-          message: 'Carga confirmada - Entrega lista para entrega',
-        );
-      } else {
-        debugPrint('🔴 [CONFIRMAR_CARGA] Status no esperado: ${response.statusCode}');
-        return ApiResponse(
-          success: false,
-          message: response.data['message'] ?? 'Error al confirmar carga',
-        );
-      }
-    } on DioException catch (e) {
-      debugPrint('🔴 [CONFIRMAR_CARGA] DioException lanzada');
-      debugPrint('🔴 [CONFIRMAR_CARGA] Type: ${e.type}');
-      debugPrint('🔴 [CONFIRMAR_CARGA] Message: ${e.message}');
-      debugPrint('🔴 [CONFIRMAR_CARGA] Status Code: ${e.response?.statusCode}');
-      debugPrint('🔴 [CONFIRMAR_CARGA] Response Data: ${e.response?.data}');
-      debugPrint('🔴 [CONFIRMAR_CARGA] Error: ${e.error}');
-      debugPrint('🔴 [CONFIRMAR_CARGA] Stack: ${e.stackTrace}');
-
-      final errorMessage = e.response?.data['message'] ??
-                          e.message ??
-                          'Error DioException: ${e.type}';
       return ApiResponse(
-        success: false,
-        message: 'Error al confirmar carga: $errorMessage',
+        success: true,
+        data: Entrega.fromJson(
+          _cuerpo(response)['data'] as Map<String, dynamic>,
+        ),
+        message: 'Carga confirmada',
       );
+    } on DioException catch (e) {
+      return ApiResponse(success: false, message: _mensaje(e));
     } catch (e) {
-      debugPrint('🔴 [CONFIRMAR_CARGA] Exception genérica lanzada');
-      debugPrint('🔴 [CONFIRMAR_CARGA] Tipo: ${e.runtimeType}');
-      debugPrint('🔴 [CONFIRMAR_CARGA] Detalles: $e');
-      debugPrint('🔴 [CONFIRMAR_CARGA] Stack trace: ${StackTrace.current}');
+      debugPrint('❌ Error confirmando la carga: $e');
       return ApiResponse(
         success: false,
-        message: 'Error inesperado: ${e.toString()}',
+        message: 'No se pudo confirmar la carga',
       );
     }
   }
@@ -851,166 +788,29 @@ class EntregaService {
     }
   }
 
-  /// Confirmar que una venta fue entregada (FASE 3: Entrega Individual)
-  ///
-  /// POST /api/chofer/entregas/{id}/ventas/{venta_id}/confirmar-entrega
-  ///
-  /// Parámetros:
-  /// - fotos: List<String> (opcional) - Fotos en base64
-  /// - observaciones: String (opcional) - Observaciones sobre la entrega (max 500 chars)
-  ///
-  /// Respuesta:
-  /// - Venta actualizada con estado_logistico_id = ENTREGADA
-  Future<ApiResponse<Map<String, dynamic>>> confirmarVentaEntregada(
-    int entregaId,
-    int ventaId, {
-    List<String>? fotosBase64,
-    String? observaciones,
-    String?
-    observacionesLogistica, // ✅ NUEVO: Observaciones logísticas (estado entrega, incidentes)
-    double?
-    montoRecibido, // ✅ NUEVO: Monto que pagó el cliente (backward compatible)
-    int? tipoPagoId, // ✅ NUEVO: ID del tipo de pago (backward compatible)
-    // ✅ NUEVA 2026-02-12: Múltiples pagos
-    List<Map<String, dynamic>>?
-    pagos, // Array de {tipo_pago_id, monto, referencia}
-    bool? esCredito, // ✅ CAMBIO: Si es promesa de pago (no dinero real)
-    String? tipoConfirmacion, // COMPLETA o CON_NOVEDAD
-    // ✅ NUEVA 2026-02-15: Productos rechazados en devolución parcial
-    List<Map<String, dynamic>>?
-    productosRechazados, // Array de {detalle_venta_id, nombre_producto, cantidad, precio_unitario, subtotal}
-    // ✅ NUEVA 2026-03-05: Campos de novedad
-    String?
-    tipoNovedad, // CLIENTE_CERRADO, DEVOLUCION_PARCIAL, RECHAZADO, NO_CONTACTADO
-    bool? tiendaAbierta,
-    bool? clientePresente,
-    String? motivoRechazo,
+  /// Registra cómo fue la visita a una venta o, con [visitaId], corrige una ya
+  /// registrada.
+  Future<ApiResponse<void>> guardarVisita({
+    required int entregaId,
+    required int ventaId,
+    int? visitaId,
+    required Map<String, dynamic> datos,
   }) async {
     try {
-      final data = <String, dynamic>{
-        if (fotosBase64 != null && fotosBase64.isNotEmpty) 'fotos': fotosBase64,
-        if (observaciones != null && observaciones.isNotEmpty)
-          'observaciones': observaciones,
-        if (observacionesLogistica != null && observacionesLogistica.isNotEmpty)
-          'observaciones_logistica':
-              observacionesLogistica, // ✅ NUEVO: Pasar al backend
-        if (montoRecibido != null)
-          'monto_recibido':
-              montoRecibido, // ✅ NUEVO: Pasar monto (backward compatible)
-        if (tipoPagoId != null)
-          'tipo_pago_id':
-              tipoPagoId, // ✅ NUEVO: Pasar tipo de pago (backward compatible)
-        // ✅ NUEVA 2026-02-12: Múltiples pagos
-        if (pagos != null && pagos.isNotEmpty)
-          'pagos': pagos, // Array de pagos múltiples
-        if (esCredito != null && esCredito)
-          'es_credito': esCredito, // ✅ CAMBIO: Promesa de pago
-        if (tipoConfirmacion != null)
-          'tipo_confirmacion': tipoConfirmacion, // COMPLETA o CON_NOVEDAD
-        // ✅ NUEVA 2026-02-15: Productos rechazados en devolución parcial
-        if (productosRechazados != null && productosRechazados.isNotEmpty)
-          'productos_rechazados':
-              productosRechazados, // Array de productos rechazados
-        // ✅ NUEVA 2026-03-05: Campos de novedad
-        if (tipoNovedad != null) 'tipo_novedad': tipoNovedad,
-        if (tiendaAbierta != null) 'tienda_abierta': tiendaAbierta,
-        if (clientePresente != null) 'cliente_presente': clientePresente,
-        if (motivoRechazo != null) 'motivo_rechazo': motivoRechazo,
-      };
-
-      final response = await _apiService.post(
-        '/chofer/entregas/$entregaId/ventas/$ventaId/crear-confirmacion',
-        data: data,
+      _cuerpo(
+        visitaId == null
+            ? await _apiService.post(
+                '/chofer/entregas/$entregaId/ventas/$ventaId/crear-confirmacion',
+                data: datos,
+              )
+            : await _apiService.put(
+                '/chofer/confirmaciones/$visitaId',
+                data: datos,
+              ),
       );
-
-      if (response.statusCode == 200 || response.statusCode == 201) {
-        final responseData = response.data as Map<String, dynamic>;
-        return ApiResponse(
-          success: true,
-          data: responseData['data'] as Map<String, dynamic>?,
-          message: responseData['message'] ?? 'Venta entregada correctamente',
-        );
-      } else {
-        return ApiResponse(
-          success: false,
-          message:
-              response.data['message'] ?? 'Error al confirmar entrega de venta',
-        );
-      }
+      return ApiResponse(success: true, message: '');
     } on DioException catch (e) {
-      return ApiResponse(
-        success: false,
-        message: 'Error al confirmar entrega: ${e.message}',
-      );
-    } catch (e) {
-      return ApiResponse(
-        success: false,
-        message: 'Error inesperado: ${e.toString()}',
-      );
-    }
-  }
-
-  /// ✅ NUEVO 2026-06-13: Editar confirmación de entrega existente
-  /// PUT /api/confirmaciones/{confirmacion_id}
-  ///
-  /// Parámetros (todos opcionales):
-  /// - fotos: List<String> - Fotos en base64 (nuevas)
-  /// - observaciones_logistica: String - Observaciones
-  /// - tipo_confirmacion: String - COMPLETA | CLIENTE_CERRADO | DEVOLUCION_PARCIAL | RECHAZADO
-  /// - tipo_novedad: String - CLIENTE_CERRADO | DEVOLUCION_PARCIAL | RECHAZADO | NO_CONTACTADO
-  /// - tienda_abierta: bool
-  /// - cliente_presente: bool
-  /// - motivo_rechazo: String
-  Future<ApiResponse<Map<String, dynamic>>> editarConfirmacionEntrega(
-    int confirmacionId, {
-    List<String>? fotosBase64,
-    String? observacionesLogistica,
-    String? tipoConfirmacion,
-    String? tipoNovedad,
-    bool? tiendaAbierta,
-    bool? clientePresente,
-    String? motivoRechazo,
-  }) async {
-    try {
-      final data = <String, dynamic>{
-        if (fotosBase64 != null && fotosBase64.isNotEmpty) 'fotos': fotosBase64,
-        if (observacionesLogistica != null && observacionesLogistica.isNotEmpty)
-          'observaciones_logistica': observacionesLogistica,
-        if (tipoConfirmacion != null) 'tipo_confirmacion': tipoConfirmacion,
-        if (tipoNovedad != null) 'tipo_novedad': tipoNovedad,
-        if (tiendaAbierta != null) 'tienda_abierta': tiendaAbierta,
-        if (clientePresente != null) 'cliente_presente': clientePresente,
-        if (motivoRechazo != null) 'motivo_rechazo': motivoRechazo,
-      };
-
-      final response = await _apiService.put(
-        '/chofer/confirmaciones/$confirmacionId',
-        data: data,
-      );
-
-      if (response.statusCode == 200 || response.statusCode == 201) {
-        final responseData = response.data as Map<String, dynamic>;
-        return ApiResponse(
-          success: true,
-          data: responseData['data'] as Map<String, dynamic>?,
-          message: responseData['message'] ?? 'Confirmación actualizada correctamente',
-        );
-      } else {
-        return ApiResponse(
-          success: false,
-          message: response.data['message'] ?? 'Error al actualizar confirmación',
-        );
-      }
-    } on DioException catch (e) {
-      return ApiResponse(
-        success: false,
-        message: 'Error al editar confirmación: ${e.message}',
-      );
-    } catch (e) {
-      return ApiResponse(
-        success: false,
-        message: 'Error inesperado: ${e.toString()}',
-      );
+      return ApiResponse(success: false, message: _mensaje(e));
     }
   }
 
@@ -1071,48 +871,6 @@ class EntregaService {
         message: 'Error al finalizar entrega: ${e.message}',
       );
     } catch (e) {
-      return ApiResponse(
-        success: false,
-        message: 'Error inesperado: ${e.toString()}',
-      );
-    }
-  }
-
-  /// Obtener resumen de pagos registrados en una entrega
-  ///
-  /// GET /api/chofer/entregas/{id}/resumen-pagos
-  Future<ApiResponse<Map<String, dynamic>>> obtenerResumenPagos(
-    int entregaId,
-  ) async {
-    try {
-      final response = await _apiService.get(
-        '/chofer/entregas/$entregaId/resumen-pagos',
-      );
-
-      final data = response.data as Map<String, dynamic>;
-
-      if (data['success'] == false) {
-        return ApiResponse(
-          success: false,
-          message: data['message'] ?? 'Error al obtener resumen',
-        );
-      }
-
-      final resumen = data['data'] as Map<String, dynamic>;
-
-      return ApiResponse(
-        success: true,
-        data: resumen,
-        message: 'Resumen obtenido exitosamente',
-      );
-    } on DioException catch (e) {
-      debugPrint('Error al obtener resumen de pagos: ${e.message}');
-      return ApiResponse(
-        success: false,
-        message: 'Error al obtener resumen: ${e.message}',
-      );
-    } catch (e) {
-      debugPrint('Error inesperado: $e');
       return ApiResponse(
         success: false,
         message: 'Error inesperado: ${e.toString()}',
@@ -1188,7 +946,7 @@ class EntregaService {
         '/entregas/$entregaId/productos-agrupados',
       );
 
-      final data = response.data as Map<String, dynamic>;
+      final data = _cuerpo(response);
 
       if (!data['success'] as bool) {
         return ApiResponse(
@@ -1211,119 +969,9 @@ class EntregaService {
       );
     } on DioException catch (e) {
       debugPrint('❌ Error obteniendo productos agrupados: ${e.message}');
-      return ApiResponse(
-        success: false,
-        message: 'Error al obtener productos: ${e.message}',
-      );
+      return ApiResponse(success: false, message: _mensaje(e));
     } catch (e) {
       debugPrint('❌ Error inesperado: $e');
-      return ApiResponse(
-        success: false,
-        message: 'Error inesperado: ${e.toString()}',
-      );
-    }
-  }
-
-  // ✅ NUEVO 2026-02-15: Corregir pagos de una venta en una entrega
-  Future<ApiResponse<Map<String, dynamic>>> corregirPagoVenta({
-    required int entregaId,
-    required int ventaId,
-    required List<Map<String, dynamic>> desglosePagos,
-  }) async {
-    try {
-      debugPrint(
-        '💳 [ENTREGA_SERVICE] Corrigiendo pagos - Entrega #$entregaId, Venta #$ventaId',
-      );
-
-      final response = await _apiService.patch(
-        '/entregas/$entregaId/ventas/$ventaId/corregir-pago',
-        data: {'desglose_pagos': desglosePagos},
-      );
-
-      final responseData = response.data as Map<String, dynamic>;
-      final isSuccess = responseData['success'] as bool? ?? false;
-
-      if (isSuccess) {
-        debugPrint('✅ [ENTREGA_SERVICE] Pagos corregidos exitosamente');
-        return ApiResponse(
-          success: true,
-          data: responseData['data'] as Map<String, dynamic>? ?? {},
-          message:
-              responseData['message'] as String? ??
-              'Pagos corregidos exitosamente',
-        );
-      } else {
-        final errorMessage =
-            responseData['message'] as String? ?? 'Error al corregir pagos';
-        debugPrint('❌ [ENTREGA_SERVICE] Error: $errorMessage');
-        return ApiResponse(success: false, message: errorMessage);
-      }
-    } on DioException catch (e) {
-      debugPrint('❌ Error en corregirPagoVenta: ${e.message}');
-      return ApiResponse(
-        success: false,
-        message: 'Error al corregir pagos: ${e.message}',
-      );
-    } catch (e) {
-      debugPrint('❌ Error inesperado en corregirPagoVenta: $e');
-      return ApiResponse(
-        success: false,
-        message: 'Error inesperado: ${e.toString()}',
-      );
-    }
-  }
-
-  // ✅ NUEVO 2026-02-21: Cambiar tipo de entrega de una venta
-  Future<ApiResponse<Map<String, dynamic>>> cambiarTipoEntrega({
-    required int entregaId,
-    required int ventaId,
-    required String tipoEntrega, // COMPLETA o CON_NOVEDAD
-    String?
-    tipoNovedad, // DEVOLUCION_PARCIAL, RECHAZADA, etc (requerido si tipoEntrega es CON_NOVEDAD)
-  }) async {
-    try {
-      debugPrint(
-        '📦 [ENTREGA_SERVICE] Cambiando tipo de entrega - Entrega #$entregaId, Venta #$ventaId a $tipoEntrega',
-      );
-
-      final data = {'tipo_entrega': tipoEntrega};
-
-      if (tipoEntrega == 'CON_NOVEDAD' && tipoNovedad != null) {
-        data['tipo_novedad'] = tipoNovedad;
-      }
-
-      final response = await _apiService.patch(
-        '/entregas/$entregaId/ventas/$ventaId/cambiar-tipo-entrega',
-        data: data,
-      );
-
-      final responseData = response.data as Map<String, dynamic>;
-      final isSuccess = responseData['success'] as bool? ?? false;
-
-      if (isSuccess) {
-        debugPrint('✅ [ENTREGA_SERVICE] Tipo de entrega cambiado exitosamente');
-        return ApiResponse(
-          success: true,
-          data: responseData['data'] as Map<String, dynamic>? ?? {},
-          message:
-              responseData['message'] as String? ??
-              'Tipo de entrega actualizado',
-        );
-      } else {
-        final errorMessage =
-            responseData['message'] as String? ??
-            'Error al cambiar tipo de entrega';
-        debugPrint('❌ [ENTREGA_SERVICE] Error: $errorMessage');
-        return ApiResponse(success: false, message: errorMessage);
-      }
-    } on DioException catch (e) {
-      debugPrint('❌ Error en cambiarTipoEntrega: ${e.message}');
-      return ApiResponse(
-        success: false,
-        message: 'Error al cambiar tipo de entrega: ${e.message}',
-      );
-    } catch (e) {
-      debugPrint('❌ Error inesperado en cambiarTipoEntrega: $e');
       return ApiResponse(
         success: false,
         message: 'Error inesperado: ${e.toString()}',
@@ -1336,133 +984,64 @@ class EntregaService {
   /// Trae: Información básica de ventas + mini-resumen de pagos + historial de confirmaciones
   ///
   /// GET /api/entregas/{id}/ventas-resumidas
-  Future<ApiResponse<Map<String, dynamic>>> obtenerVentasResumidas(
+  Future<ApiResponse<VentasEntrega>> obtenerVentasResumidas(
     int entregaId,
   ) async {
     try {
-      debugPrint(
-        '📋 [ENTREGA_SERVICE] Obteniendo ventas resumidas para entrega #$entregaId',
-      );
-
       final response = await _apiService.get(
         '/entregas/$entregaId/ventas-resumidas',
       );
-
-      final data = response.data as Map<String, dynamic>;
-
-      if (!data['success'] as bool) {
-        return ApiResponse(
-          success: false,
-          message: data['message'] as String? ?? 'Error al obtener ventas',
-        );
-      }
-
-      final ventasData = data['data'] as Map<String, dynamic>;
-
-      debugPrint(
-        '✅ [ENTREGA_SERVICE] Ventas resumidas obtenidas: ${(ventasData['ventas'] as List?)?.length ?? 0} ventas',
-      );
+      final data = _cuerpo(response)['data'] as Map<String, dynamic>;
+      final resumen = data['resumen_total'] as Map<String, dynamic>? ?? {};
+      double monto(String campo) => double.tryParse('${resumen[campo]}') ?? 0;
 
       return ApiResponse(
         success: true,
-        data: ventasData,
-        message: 'Ventas resumidas obtenidas exitosamente',
+        message: '',
+        data: (
+          ventas: [
+            for (final venta in data['ventas'] as List? ?? const [])
+              Venta.fromJson({
+                ...venta as Map<String, dynamic>,
+                'entrega_id': entregaId,
+              }),
+          ],
+          cobros: (
+            efectivo: monto('efectivo_registrado'),
+            qr: monto('qr_registrado'),
+            pendiente: monto('total_pendiente'),
+            rechazado: monto('total_rechazado'),
+          ),
+        ),
       );
     } on DioException catch (e) {
-      debugPrint('❌ Error obteniendo ventas resumidas: ${e.message}');
-      return ApiResponse(
-        success: false,
-        message: 'Error al obtener ventas: ${e.message}',
-      );
+      return ApiResponse(success: false, message: _mensaje(e));
     } catch (e) {
-      debugPrint('❌ Error inesperado: $e');
+      debugPrint('❌ Error leyendo las ventas de la entrega: $e');
       return ApiResponse(
         success: false,
-        message: 'Error inesperado: ${e.toString()}',
+        message: 'No se pudieron leer las ventas',
       );
     }
   }
 
-  // ✅ NUEVO 2026-03-12: Actualizar confirmación de entrega/pago existente
-  /// Permite editar una confirmación ya registrada (cambiar estado, pagos, observaciones, etc)
-  ///
-  /// PUT /api/chofer/entregas/{id}/ventas/{venta_id}/confirmaciones/{confirmacion_id}
-  Future<ApiResponse<Map<String, dynamic>>> actualizarConfirmacion({
-    required int entregaId,
-    required int ventaId,
-    required int confirmacionId,
-    String? estado, // PAGADO, RECHAZADO, PARCIAL, PENDIENTE
-    double? efectivo,
-    double? qr,
-    double? pendiente,
-    String? motivoRechazo,
-    String? observacionesPago,
-    bool? clientePresente,
-    bool? tiendaAbierta,
-    bool? tuvoProblema,
-    String? tipoNovedad, // CLIENTE_CERRADO, DEVOLUCION_PARCIAL, etc
-    double? montoAceptado,
-    double? montoDevuelto,
-    List<Map<String, dynamic>>? productosDevueltos,
-  }) async {
-    try {
-      debugPrint(
-        '📝 [ENTREGA_SERVICE] Actualizando confirmación #$confirmacionId - Entrega #$entregaId, Venta #$ventaId',
-      );
-
-      final data = <String, dynamic>{
-        if (estado != null) 'estado': estado,
-        if (efectivo != null) 'efectivo': efectivo,
-        if (qr != null) 'qr': qr,
-        if (pendiente != null) 'pendiente': pendiente,
-        if (motivoRechazo != null) 'motivo_rechazo': motivoRechazo,
-        if (observacionesPago != null) 'observaciones_pago': observacionesPago,
-        if (clientePresente != null) 'cliente_presente': clientePresente,
-        if (tiendaAbierta != null) 'tienda_abierta': tiendaAbierta,
-        if (tuvoProblema != null) 'tuvo_problema': tuvoProblema,
-        if (tipoNovedad != null) 'tipo_novedad': tipoNovedad,
-        if (montoAceptado != null) 'monto_aceptado': montoAceptado,
-        if (montoDevuelto != null) 'monto_devuelto': montoDevuelto,
-        if (productosDevueltos != null && productosDevueltos.isNotEmpty)
-          'productos_devueltos': productosDevueltos,
-      };
-
-      final response = await _apiService.put(
-        '/chofer/entregas/$entregaId/ventas/$ventaId/confirmaciones/$confirmacionId',
-        data: data,
-      );
-
-      final responseData = response.data as Map<String, dynamic>;
-      final isSuccess = responseData['success'] as bool? ?? false;
-
-      if (isSuccess) {
-        debugPrint('✅ [ENTREGA_SERVICE] Confirmación actualizada exitosamente');
-        return ApiResponse(
-          success: true,
-          data: responseData['data'] as Map<String, dynamic>? ?? {},
-          message:
-              responseData['message'] as String? ??
-              'Confirmación actualizada exitosamente',
-        );
-      } else {
-        final errorMessage =
-            responseData['message'] as String? ??
-            'Error al actualizar confirmación';
-        debugPrint('❌ [ENTREGA_SERVICE] Error: $errorMessage');
-        return ApiResponse(success: false, message: errorMessage);
-      }
-    } on DioException catch (e) {
-      debugPrint('❌ Error en actualizarConfirmacion: ${e.message}');
-      return ApiResponse(
-        success: false,
-        message: 'Error al actualizar confirmación: ${e.message}',
-      );
-    } catch (e) {
-      debugPrint('❌ Error inesperado en actualizarConfirmacion: $e');
-      return ApiResponse(
-        success: false,
-        message: 'Error inesperado: ${e.toString()}',
-      );
+  /// Lo que respondió el servidor. Dio no falla con los 4xx: se revisa aquí.
+  Map<String, dynamic> _cuerpo(Response<dynamic> respuesta) {
+    if (respuesta.data case final Map<String, dynamic> cuerpo
+        when cuerpo['success'] == true) {
+      return cuerpo;
     }
+    throw DioException.badResponse(
+      statusCode: respuesta.statusCode ?? 0,
+      requestOptions: respuesta.requestOptions,
+      response: respuesta,
+    );
   }
+
+  /// Lo que dijo el servidor o, si no contestó, que falló la conexión.
+  String _mensaje(DioException e) => switch (e.response?.data) {
+    {'message': final String mensaje} when mensaje.isNotEmpty => mensaje,
+    null => 'Revisa tu conexión e intenta de nuevo',
+    _ => 'El servidor no pudo responder',
+  };
 }

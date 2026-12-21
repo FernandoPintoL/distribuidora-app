@@ -3,6 +3,7 @@ import 'package:provider/provider.dart';
 import '../providers/providers.dart';
 import '../services/role_based_router.dart';
 import 'realtime_notifications_listener.dart';
+import 'splash_carga.dart';
 import '../screens/screens.dart';
 
 class AuthWrapper extends StatefulWidget {
@@ -15,6 +16,11 @@ class AuthWrapper extends StatefulWidget {
 class _AuthWrapperState extends State<AuthWrapper> with WidgetsBindingObserver {
   late final AuthProvider _authProvider;
   int? _ultimoUsuarioId;
+
+  /// Solo al abrir la app, mientras se restaura la sesión guardada.
+  /// No se usa authProvider.isLoading: también se activa al iniciar y cerrar
+  /// sesión, y eso reemplazaba el login por la pantalla de carga.
+  bool _restaurandoSesion = true;
 
   @override
   void initState() {
@@ -66,6 +72,8 @@ class _AuthWrapperState extends State<AuthWrapper> with WidgetsBindingObserver {
     } catch (e) {
       // If there's an error loading user, ensure loading state is cleared
       debugPrint('❌ Error loading user: $e');
+    } finally {
+      if (mounted) setState(() => _restaurandoSesion = false);
     }
   }
 
@@ -80,146 +88,8 @@ class _AuthWrapperState extends State<AuthWrapper> with WidgetsBindingObserver {
         // Build the appropriate screen
         late Widget screen;
 
-        if (authProvider.isLoading) {
-          // debugPrint('⏳ Loading...');
-          // ✅ MEJORADO: Usar el loading profesional mejorado en lugar del CircularProgressIndicator
-          final theme = Theme.of(context);
-          final isDark = theme.brightness == Brightness.dark;
-          final colorScheme = theme.colorScheme;
-
-          screen = Scaffold(
-            body: Center(
-              child: Card(
-                elevation: 0,
-                shape: RoundedRectangleBorder(
-                  borderRadius: BorderRadius.circular(24),
-                ),
-                child: Padding(
-                  padding: const EdgeInsets.all(40.0),
-                  child: Column(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      // ✅ MEJORADO: Logo cuadrado con bordes curvos (no circular)
-                      SizedBox(
-                        width: 120,
-                        height: 120,
-                        child: Stack(
-                          alignment: Alignment.center,
-                          children: [
-                            // Borde giratorio cuadrado con bordes redondeados
-                            TweenAnimationBuilder<double>(
-                              tween: Tween<double>(begin: 0, end: 1),
-                              duration: const Duration(seconds: 3),
-                              builder: (context, value, child) {
-                                return Transform.rotate(
-                                  angle: value * 2 * 3.141592653589793,
-                                  child: Container(
-                                    width: 120,
-                                    height: 120,
-                                    decoration: BoxDecoration(
-                                      borderRadius: BorderRadius.circular(28),
-                                      border: Border.all(
-                                        color: colorScheme.secondary.withAlpha(
-                                          (0.6 * 255).toInt(),
-                                        ),
-                                        width: 3,
-                                      ),
-                                    ),
-                                  ),
-                                );
-                              },
-                            ),
-                            // Logo imagen
-                            Container(
-                              width: 85,
-                              height: 85,
-                              decoration: BoxDecoration(
-                                borderRadius: BorderRadius.circular(18),
-                              ),
-                              child: ClipRRect(
-                                borderRadius: BorderRadius.circular(18),
-                                child: Image.asset(
-                                  'assets/icons/icon.jpg',
-                                  fit: BoxFit.contain,
-                                  errorBuilder: (context, error, stackTrace) {
-                                    return Container(
-                                      decoration: BoxDecoration(
-                                        borderRadius: BorderRadius.circular(18),
-                                        color: colorScheme.secondaryContainer,
-                                      ),
-                                      child: Icon(
-                                        Icons.shopping_bag,
-                                        size: 50,
-                                        color: colorScheme.secondary,
-                                      ),
-                                    );
-                                  },
-                                ),
-                              ),
-                            ),
-                          ],
-                        ),
-                      ),
-                      const SizedBox(height: 32),
-                      // Barra de progreso
-                      TweenAnimationBuilder<double>(
-                        tween: Tween<double>(begin: 0, end: 1),
-                        duration: const Duration(milliseconds: 1600),
-                        builder: (context, value, child) {
-                          return ClipRRect(
-                            borderRadius: BorderRadius.circular(6),
-                            child: SizedBox(
-                              width: 180,
-                              height: 8,
-                              child: Container(
-                                color: isDark
-                                    ? Colors.grey[700]
-                                    : Colors.grey[200],
-                                child: Align(
-                                  alignment: Alignment.centerLeft,
-                                  child: FractionallySizedBox(
-                                    widthFactor: value,
-                                    child: Container(
-                                      decoration: BoxDecoration(
-                                        color: colorScheme.secondary.withAlpha(
-                                              (0.6 * 255).toInt(),
-                                            ),
-                                      ),
-                                    ),
-                                  ),
-                                ),
-                              ),
-                            ),
-                          );
-                        },
-                      ),
-                      const SizedBox(height: 28),
-                      // Mensaje
-                      Text(
-                        'Cargando aplicación...',
-                        style: TextStyle(
-                          fontSize: 18,
-                          fontWeight: FontWeight.w600,
-                          letterSpacing: 0.3,
-                        ),
-                        textAlign: TextAlign.center,
-                      ),
-                      const SizedBox(height: 8),
-                      Text(
-                        'Por favor espera...',
-                        style: TextStyle(
-                          fontSize: 13,
-                          fontWeight: FontWeight.w400,
-                          letterSpacing: 0.2,
-                        ),
-                        textAlign: TextAlign.center,
-                      ),
-                    ],
-                  ),
-                ),
-              ),
-            ),
-          );
+        if (_restaurandoSesion) {
+          screen = const SplashCarga();
         } else if (authProvider.isLoggedIn) {
           // Use RoleBasedRouter to determine appropriate home screen
           final user = authProvider.user;
@@ -236,8 +106,22 @@ class _AuthWrapperState extends State<AuthWrapper> with WidgetsBindingObserver {
           screen = const LoginScreen();
         }
 
-        // Wrap with Material and ensure it renders
-        return Scaffold(body: screen);
+        // Fundido corto al pasar de la carga al login o al inicio
+        return Scaffold(
+          body: AnimatedSwitcher(
+            duration: const Duration(milliseconds: 300),
+            child: KeyedSubtree(
+              key: ValueKey(
+                _restaurandoSesion
+                    ? 'carga'
+                    : authProvider.isLoggedIn
+                    ? 'inicio'
+                    : 'login',
+              ),
+              child: screen,
+            ),
+          ),
+        );
       },
     );
   }

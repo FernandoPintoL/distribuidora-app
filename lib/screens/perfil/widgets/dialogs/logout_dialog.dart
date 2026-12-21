@@ -1,41 +1,41 @@
 import 'package:flutter/material.dart';
-import '../../../../extensions/theme_extension.dart';
-import '../../../../providers/providers.dart';
 import 'package:provider/provider.dart';
+import '../../../../providers/providers.dart';
+import '../../../cliente/widgets/home/home_estilo.dart';
 
 class LogoutDialog {
-  static void show(BuildContext context) {
-    showDialog(
+  LogoutDialog._();
+
+  static Future<void> show(BuildContext context) async {
+    final auth = context.read<AuthProvider>();
+    final navegador = Navigator.of(context);
+    final confirmado = await showDialog<bool>(
       context: context,
-      builder: (BuildContext context) {
-        bool isDark = context.isDark;
-        return AlertDialog(
-          title: const Text('Cerrar Sesión'),
-          content: const Text('¿Está seguro de que desea cerrar sesión?'),
-          actions: [
-            TextButton(
-              onPressed: () => Navigator.of(context).pop(),
-              child: Text(
-                'Cancelar',
-                style: TextStyle(
-                  color: isDark ? Colors.white : Colors.black,
-                ),
-              ),
+      builder: (dialogo) => AlertDialog(
+        title: const Text('Cerrar sesión'),
+        content: const Text('¿Quieres salir de tu cuenta en este teléfono?'),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(dialogo),
+            style: TextButton.styleFrom(
+              foregroundColor: HomeEstilo.acento(dialogo),
             ),
-            ElevatedButton(
-              onPressed: () {
-                Navigator.of(context).pop();
-                context.read<AuthProvider>().logout();
-              },
-              style: ElevatedButton.styleFrom(
-                backgroundColor: Colors.red,
-                foregroundColor: Colors.white,
-              ),
-              child: const Text('Cerrar Sesión'),
+            child: const Text('Cancelar'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.pop(dialogo, true),
+            style: FilledButton.styleFrom(
+              backgroundColor: const Color(0xFFDC2626),
+              foregroundColor: Colors.white,
             ),
-          ],
-        );
-      },
+            child: const Text('Cerrar sesión'),
+          ),
+        ],
+      ),
     );
+    if (confirmado != true) return;
+    // El login aparece en la primera pantalla: nada debe quedar encima
+    navegador.popUntil((ruta) => ruta.isFirst);
+    await auth.logout();
   }
 }

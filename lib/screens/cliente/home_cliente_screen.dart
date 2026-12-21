@@ -1,22 +1,32 @@
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
-import '../../config/app_text_styles.dart';
 import '../base/base_home_screen.dart';
 import '../../models/navigation_item.dart';
 import '../../models/models.dart';
 import '../../providers/providers.dart';
 import '../screens.dart';
 import '../perfil/perfil_screen.dart';
+import '../../utils/navegacion_carrito.dart';
 import '../../widgets/widgets.dart';
+import '../../services/firebase_messaging_service.dart';
+import '../../services/promocion_navegacion.dart';
+import '../../providers/promociones_provider.dart';
+import '../../services/pedido_service.dart';
+import '../../services/product_service.dart';
 import 'widgets/banners_carrusel.dart';
+import 'widgets/home/home_accesos.dart';
+import 'widgets/home/home_cabecera.dart';
+import 'widgets/home/home_estilo.dart';
+import 'widgets/home/home_pedidos_recientes.dart';
+import 'widgets/home/home_productos.dart';
 
 /// Pantalla principal para usuarios con rol CLIENTE
 ///
 /// Muestra:
-/// - Dashboard con acceso rápido
-/// - Productos destacados
-/// - Mis pedidos recientes
-/// - Estado de envíos activos
+/// - Saludo, buscador y resumen de pedidos
+/// - Accesos rápidos, banners y categorías
+/// - Productos para agregar al carrito
+/// - Pedidos recientes
 class HomeClienteScreen extends BaseHomeScreen {
   const HomeClienteScreen({super.key});
 
@@ -24,7 +34,68 @@ class HomeClienteScreen extends BaseHomeScreen {
   State<HomeClienteScreen> createState() => _HomeClienteScreenState();
 }
 
-class _HomeClienteScreenState extends BaseHomeScreenState<HomeClienteScreen> {
+class _HomeClienteScreenState extends BaseHomeScreenState<HomeClienteScreen>
+    with WidgetsBindingObserver {
+  static const int _tabInicio = 0;
+  static const int _tabProductos = 1;
+  static const int _tabPedidos = 2;
+
+  DateTime? _ultimoRefrescoBanners;
+
+  // Buscador del catálogo: el inicio lo enfoca o lo limpia al llevar allí
+  final _busquedaController = TextEditingController();
+  final _busquedaFocus = FocusNode();
+
+  // Datos propios del inicio (null = cargando). No usan ProductProvider ni
+  // PedidoProvider.pedidos: esas listas cambian con los filtros de otros tabs.
+  List<Producto>? _productos;
+  List<Pedido>? _pedidosRecientes;
+  bool _errorProductos = false;
+  bool _errorPedidos = false;
+
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addObserver(this);
+    FirebaseMessagingService.bannersActualizados.addListener(_refrescarBanners);
+    // App abierta desde una notificación de promoción: abrir el producto
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) PromocionNavegacion.abrirPendiente(context);
+    });
+  }
+
+  @override
+  void dispose() {
+    FirebaseMessagingService.bannersActualizados.removeListener(
+      _refrescarBanners,
+    );
+    WidgetsBinding.instance.removeObserver(this);
+    _busquedaController.dispose();
+    _busquedaFocus.dispose();
+    super.dispose();
+  }
+
+  /// Al volver la app al primer plano, recargar banners y pedidos (máximo 1 vez por minuto)
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state != AppLifecycleState.resumed) return;
+    final ahora = DateTime.now();
+    if (_ultimoRefrescoBanners != null &&
+        ahora.difference(_ultimoRefrescoBanners!) <
+            const Duration(minutes: 1)) {
+      return;
+    }
+    _refrescarBanners();
+    _refrescarPedidos();
+  }
+
+  void _refrescarBanners() {
+    if (!mounted) return;
+    _ultimoRefrescoBanners = DateTime.now();
+    context.read<BannerPublicitarioProvider>().refrescar();
+    context.read<PromocionesProvider>().cargar();
+  }
+
   @override
   List<NavigationItem> get navigationItems => [
     NavigationItem(icon: Icons.home, label: 'Inicio'),
@@ -35,625 +106,284 @@ class _HomeClienteScreenState extends BaseHomeScreenState<HomeClienteScreen> {
 
   @override
   List<Widget> get screens => [
-    const _DashboardTab(),
-    const ProductListScreen(),
-    const PedidosHistorialScreen(),
-    const PerfilScreen(),
+    _buildInicio(),
+    ProductListScreen(
+      enTab: true,
+      searchController: _busquedaController,
+      searchFocusNode: _busquedaFocus,
+    ),
+    const PedidosHistorialScreen(enTab: true),
+    const PerfilScreen(enTab: true),
   ];
 
+  /// El inicio trae su propia cabecera; los demás tabs usan la barra común.
   @override
-  PreferredSizeWidget get appBar => CustomGradientAppBar(
-    title: 'Distribuidora Paucara',
-    actions: [CartBadgeAction(), NotificationBadgeAction()],
-  );
+  PreferredSizeWidget? get appBar => currentIndex == _tabInicio
+      ? null
+      : CustomGradientAppBar(
+          title: switch (currentIndex) {
+            _tabProductos => 'Productos',
+            _tabPedidos => 'Mis pedidos',
+            _ => 'Mi perfil',
+          },
+          actions: const [NotificationBadgeAction(), CartBadgeAction()],
+        );
+
+  @override
+  void onNavigationItemTapped(int index) {
+    final volvioAlInicio = index == _tabInicio && currentIndex != _tabInicio;
+    super.onNavigationItemTapped(index);
+    if (volvioAlInicio) _refrescarPedidos();
+  }
 
   @override
   Future<void> loadInitialData() async {
-    debugPrint('🚀 [HOME] Iniciando carga de datos iniciales...');
+    if (!mounted) return;
+    final filtros = context.read<FiltrosProductoProvider>();
+    final reportes = context.read<ReporteProductoDanadoProvider>();
+    await Future.wait([
+      _intentar(context.read<NotificationProvider>().loadStats),
+      _intentar(context.read<PedidoProvider>().loadStats),
+      _intentar(context.read<ClientProvider>().getClientPerfil),
+      _intentar(() => reportes.cargarReportes(refresh: true)),
+      _intentar(context.read<BannerPublicitarioProvider>().cargarBanners),
+      _intentar(context.read<PromocionesProvider>().cargar),
+      // El tab de productos también las pide al arrancar
+      if (filtros.categorias.isEmpty && !filtros.isLoading)
+        _intentar(filtros.loadFiltros),
+      _cargarProductos(),
+      _cargarPedidosRecientes(),
+    ]);
+  }
 
-    if (!mounted) {
-      debugPrint('❌ [HOME] Widget no está montado, abortando carga');
-      return;
-    }
-
+  /// Una sección que falla no impide cargar las demás.
+  Future<void> _intentar(Future<void> Function() carga) async {
     try {
-      debugPrint('📦 [HOME] Obteniendo providers...');
-      final pedidoProvider = context.read<PedidoProvider>();
-      final notificationProvider = context.read<NotificationProvider>();
-      final clientProvider = context.read<ClientProvider>();
-      final reportesProvider = context.read<ReporteProductoDanadoProvider>();
-      final bannerProvider = context.read<BannerPublicitarioProvider>();
-      debugPrint('✅ [HOME] Providers obtenidos correctamente');
-
-      debugPrint('📊 [HOME] Cargando estadísticas de notificaciones...');
-      await notificationProvider.loadStats();
-      debugPrint('✅ [HOME] Notificaciones cargadas');
-
-      debugPrint('📋 [HOME] Cargando estadísticas de pedidos...');
-      await pedidoProvider.loadStats();
-      debugPrint('✅ [HOME] Pedidos cargados');
-
-      debugPrint('👤 [HOME] Cargando perfil del cliente...');
-      await clientProvider.getClientPerfil();
-      debugPrint('✅ [HOME] Perfil cargado');
-
-      debugPrint('📝 [HOME] Cargando reportes dañados...');
-      await reportesProvider.cargarReportes(refresh: true);
-      debugPrint('✅ [HOME] Reportes cargados');
-
-      debugPrint('🎨 [HOME] Cargando banners publicitarios...');
-      await bannerProvider.cargarBanners();
-      debugPrint('✅ [HOME] Banners cargados: ${bannerProvider.banners.length}');
-      if (bannerProvider.errorMessage != null) {
-        debugPrint('⚠️ [HOME] Error banners: ${bannerProvider.errorMessage}');
-      }
-
-      debugPrint('✅ [HOME] Todos los datos cargados exitosamente');
+      await carga();
     } catch (e) {
-      debugPrint('❌ [HOME] ERROR en loadInitialData: $e');
-      debugPrint('📍 Stack: $e');
+      debugPrint('❌ [HOME] Error cargando datos: $e');
     }
   }
-}
 
-class _DashboardTab extends StatelessWidget {
-  const _DashboardTab();
+  Future<void> _cargarProductos() async {
+    if (_errorProductos) setState(() => _errorProductos = false);
+    final respuesta = await ProductService().getProducts(perPage: 8);
+    if (!mounted) return;
+    setState(() {
+      if (respuesta.success && respuesta.data != null) {
+        _productos = respuesta.data!.data;
+      } else {
+        // Si ya había productos en pantalla, se conservan
+        _errorProductos = _productos == null;
+      }
+    });
+  }
 
-  @override
-  Widget build(BuildContext context) {
-    final authProvider = context.watch<AuthProvider>();
-    final pedidoProvider = context.watch<PedidoProvider>();
+  Future<void> _cargarPedidosRecientes() async {
+    if (_errorPedidos) setState(() => _errorPedidos = false);
+    final respuesta = await PedidoService().getPedidosCliente(perPage: 3);
+    if (!mounted) return;
+    setState(() {
+      if (respuesta.success && respuesta.data != null) {
+        _pedidosRecientes = respuesta.data!.data;
+      } else {
+        _errorPedidos = _pedidosRecientes == null;
+      }
+    });
+  }
+
+  Future<void> _refrescarPedidos() async {
+    if (!mounted) return;
+    final pedidos = context.read<PedidoProvider>();
+    await Future.wait([
+      _intentar(() => pedidos.loadStats(refresh: true)),
+      _cargarPedidosRecientes(),
+    ]);
+  }
+
+  Future<void> _refrescarTodo() async {
+    await Future.wait([
+      _refrescarPedidos(),
+      _cargarProductos(),
+      _intentar(context.read<BannerPublicitarioProvider>().refrescar),
+      _intentar(context.read<PromocionesProvider>().cargar),
+      _intentar(context.read<FiltrosProductoProvider>().loadFiltros),
+    ]);
+  }
+
+  void _abrirBuscador() {
+    // Desde el inicio se busca en todo el catálogo, no en el último filtro
+    if (context.read<FiltrosProductoProvider>().hayFiltrosActivos) {
+      _abrirCatalogo();
+    } else {
+      navigateToIndex(_tabProductos);
+    }
+    // El campo recién acepta el foco cuando su tab ya es visible
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) _busquedaFocus.requestFocus();
+    });
+  }
+
+  /// Abre el catálogo en una categoría (null = todas), sin filtros anteriores.
+  void _abrirCatalogo([int? categoriaId]) {
+    final filtros = context.read<FiltrosProductoProvider>();
+    _busquedaController.clear();
+    filtros.seleccionarMarca(null);
+    filtros.seleccionarCategoria(categoriaId);
+    context.read<ProductProvider>().loadProducts(categoryId: categoriaId);
+    navigateToIndex(_tabProductos);
+  }
+
+  Future<void> _abrirPedido(Pedido pedido) async {
+    await Navigator.pushNamed(context, '/pedido-detalle', arguments: pedido.id);
+    _refrescarPedidos();
+  }
+
+  Widget _buildInicio() {
+    final pedidos = context.watch<PedidoProvider>();
+    final categorias = context.watch<FiltrosProductoProvider>().categorias;
+    final nombre = context.watch<AuthProvider>().user?.name.trim() ?? '';
 
     return RefreshIndicator(
-      onRefresh: () async {
-        await pedidoProvider.loadPedidos(refresh: true);
-      },
-      child: SingleChildScrollView(
+      onRefresh: _refrescarTodo,
+      // El indicador sale por debajo de la barra fija
+      edgeOffset: MediaQuery.paddingOf(context).top + HomeBarraSuperior.alto,
+      child: CustomScrollView(
         physics: const AlwaysScrollableScrollPhysics(),
-        padding: const EdgeInsets.all(16),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            // Bienvenida
-            _buildWelcomeBanner(
-              context,
-              authProvider.user?.name.toUpperCase() ?? 'Cliente',
+        slivers: [
+          HomeBarraSuperior(onBuscar: _abrirBuscador),
+          SliverToBoxAdapter(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                HomeCabecera(
+                  nombre: nombre.isEmpty ? 'Cliente' : nombre,
+                  stats: pedidos.stats,
+                  cargandoStats: pedidos.isLoadingStats,
+                  onVerPedidos: () => navigateToIndex(_tabPedidos),
+                ),
+                HomeAccesosRapidos(
+                  accesos: [
+                    HomeAcceso(
+                      Icons.storefront_outlined,
+                      'Catálogo',
+                      _abrirCatalogo,
+                    ),
+                    HomeAcceso(
+                      Icons.receipt_long_outlined,
+                      'Pedidos',
+                      () => navigateToIndex(_tabPedidos),
+                    ),
+                    HomeAcceso(
+                      Icons.shopping_cart_outlined,
+                      'Carrito',
+                      () => NavegacionCarrito.abrir(context),
+                    ),
+                    HomeAcceso(
+                      Icons.location_on_outlined,
+                      'Direcciones',
+                      () => Navigator.pushNamed(context, '/mis-direcciones'),
+                    ),
+                  ],
+                ),
+                _buildBanners(),
+                if (categorias.isNotEmpty) ...[
+                  const SizedBox(height: 12),
+                  HomeTituloSeccion(
+                    titulo: 'Categorías',
+                    accion: 'Ver todas',
+                    onAccion: _abrirCatalogo,
+                  ),
+                  HomeCategorias(
+                    categorias: categorias,
+                    onSeleccionar: _abrirCatalogo,
+                  ),
+                ],
+                const SizedBox(height: 12),
+                HomeTituloSeccion(
+                  titulo: 'Nuestros productos',
+                  accion: 'Ver todos',
+                  onAccion: _abrirCatalogo,
+                ),
+                _buildProductos(),
+                const SizedBox(height: 12),
+                HomeTituloSeccion(
+                  titulo: 'Pedidos recientes',
+                  accion: 'Ver todos',
+                  onAccion: () => navigateToIndex(_tabPedidos),
+                ),
+                _buildPedidosRecientes(),
+                const SizedBox(height: 24),
+              ],
             ),
-            const SizedBox(height: 24),
-            // Acciones rápidas
-            _buildQuickActions(context),
-            const SizedBox(height: 24),
-
-            // ✅ NUEVO: Carrusel de Banners Publicitarios
-            _buildBannersCarrusel(context),
-            const SizedBox(height: 24),
-
-            // Estadísticas de mis pedidos
-            _buildProformasStats(context, pedidoProvider),
-            const SizedBox(height: 24),
-          ],
-        ),
-      ),
-    );
-  }
-
-  Widget _buildWelcomeBanner(BuildContext context, String userName) {
-    final theme = Theme.of(context);
-    final isDark = theme.brightness == Brightness.dark;
-
-    return Container(
-      width: MediaQuery.of(context).size.width,
-      padding: const EdgeInsets.all(20),
-      decoration: BoxDecoration(
-        color: isDark ? Colors.teal.shade700 : Colors.teal.shade600,
-        borderRadius: BorderRadius.circular(16),
-      ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Text(
-            '¡Hola, $userName!',
-            style: TextStyle(
-              color: Colors.white,
-              fontWeight: FontWeight.bold,
-              fontSize: 18,
-            ),
-          ),
-          const SizedBox(height: 8),
-          const Text(
-            'Bienvenido a tu tienda de distribución',
-            style: TextStyle(color: Colors.white70, fontSize: 14),
           ),
         ],
       ),
     );
   }
 
-  Widget _buildQuickActions(BuildContext context) {
-    // Obtener acceso al estado del BaseHomeScreen para navegar entre tabs
-    final homeState = context
-        .findAncestorStateOfType<_HomeClienteScreenState>();
-    final pedidoProvider = context.watch<PedidoProvider>();
-
-    // Calcular cantidad de pedidos en ruta (EN_RUTA + LLEGO)
-    // ✅ ACTUALIZADO: Usar códigos de estado String en lugar de enum
-    final pedidosEnRuta = pedidoProvider.pedidosEnProceso
-        .where((p) => p.estadoCodigo == 'EN_RUTA' || p.estadoCodigo == 'LLEGO')
-        .length;
-
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        Text('Acciones Rápidas'),
-        const SizedBox(height: 12),
-        Row(
-          children: [
-            Expanded(
-              child: _QuickActionCard(
-                icon: Icons.inventory_2,
-                title: 'Ver Productos',
-                color: Colors.blue,
-                onTap: () {
-                  // Navegar al tab de Productos (índice 1)
-                  homeState?.navigateToIndex(1);
-                },
+  Widget _buildBanners() {
+    final provider = context.watch<BannerPublicitarioProvider>();
+    // Sin banners (o si fallan) la sección no aparece: al cliente no le sirve
+    // un error de publicidad
+    if (provider.banners.isEmpty && !provider.isLoading) {
+      return const SizedBox.shrink();
+    }
+    return Padding(
+      padding: const EdgeInsets.only(top: 20),
+      child: provider.banners.isEmpty
+          ? Container(
+              height: 170,
+              margin: const EdgeInsets.symmetric(horizontal: HomeEstilo.margen),
+              decoration: BoxDecoration(
+                color: HomeEstilo.fondoSuave(context),
+                borderRadius: BorderRadius.circular(16),
               ),
-            ),
-            const SizedBox(width: 12),
-            Expanded(
-              child: _QuickActionCard(
-                icon: Icons.receipt_long,
-                title: 'Mis Pedidos',
-                color: Colors.blue,
-                onTap: () {
-                  // Navegar al tab de Mis Pedidos (índice 2)
-                  homeState?.navigateToIndex(2);
-                },
-              ),
-            ),
-            /*Expanded(
-              child: _QuickActionCard(
-                icon: Icons.shopping_cart,
-                title: 'Mi Carrito',
-                color: Colors.orange,
-                onTap: () {
-                  // El carrito sí navega a otra página
-                  Navigator.pushNamed(context, '/carrito');
-                },
-              ),
-            ),*/
-          ],
-        ),
-      ],
+            )
+          : BannersCarrusel(banners: provider.banners, height: 170),
     );
   }
 
-  /// ✅ NUEVO: Widget para mostrar carrusel de banners publicitarios
-  Widget _buildBannersCarrusel(BuildContext context) {
-    final bannerProvider = context.watch<BannerPublicitarioProvider>();
-
-    // Mostrar loader mientras carga
-    if (bannerProvider.isLoading) {
-      return Container(
-        height: 180,
-        decoration: BoxDecoration(
-          color: Colors.grey.shade100,
-          borderRadius: BorderRadius.circular(12),
-        ),
-        child: const Center(
-          child: Column(
-            mainAxisAlignment: MainAxisAlignment.center,
-            children: [
-              CircularProgressIndicator(),
-              SizedBox(height: 12),
-              Text(
-                'Cargando banners publicitarios...',
-                style: TextStyle(color: Colors.grey, fontSize: 14),
-              ),
-            ],
-          ),
-        ),
+  Widget _buildProductos() {
+    if (_errorProductos) {
+      return HomeAviso(
+        icono: Icons.cloud_off_outlined,
+        mensaje: 'No se pudieron cargar los productos',
+        accion: 'Reintentar',
+        onAccion: _cargarProductos,
       );
     }
-
-    // Mostrar error si existe
-    if (bannerProvider.errorMessage != null && bannerProvider.banners.isEmpty) {
-      return Container(
-        height: 180,
-        decoration: BoxDecoration(
-          color: Colors.red.shade50,
-          borderRadius: BorderRadius.circular(12),
-          border: Border.all(color: Colors.red.shade200),
-        ),
-        child: Center(
-          child: Column(
-            mainAxisAlignment: MainAxisAlignment.center,
-            children: [
-              Icon(Icons.error_outline, color: Colors.red.shade700, size: 32),
-              const SizedBox(height: 8),
-              Text(
-                'Error cargando banners',
-                style: TextStyle(color: Colors.red.shade700, fontSize: 14),
-              ),
-            ],
-          ),
-        ),
+    if (_productos?.isEmpty ?? false) {
+      return HomeAviso(
+        icono: Icons.inventory_2_outlined,
+        mensaje: 'No hay productos disponibles por ahora',
+        accion: 'Actualizar',
+        onAccion: _cargarProductos,
       );
     }
+    return HomeProductos(productos: _productos);
+  }
 
-    // Si no hay banners
-    if (bannerProvider.banners.isEmpty) {
-      return const SizedBox.shrink();
+  Widget _buildPedidosRecientes() {
+    if (_errorPedidos) {
+      return HomeAviso(
+        icono: Icons.cloud_off_outlined,
+        mensaje: 'No se pudieron cargar tus pedidos',
+        accion: 'Reintentar',
+        onAccion: _cargarPedidosRecientes,
+      );
     }
-
-    // Mostrar carrusel
-    return BannersCarrusel(banners: bannerProvider.banners, height: 180);
-  }
-
-  /// ✅ NUEVO: Widget para mostrar resumen de crédito
-  Widget _buildCreditoResumenSection(
-    BuildContext context,
-    AuthProvider authProvider,
-  ) {
-    final clientProvider = context.watch<ClientProvider>();
-    final clienteActual = clientProvider.clientePerfil;
-
-    // Solo mostrar si el cliente está disponible
-    if (clienteActual == null) {
-      debugPrint('❌ [Crédito] ClientePerfil es null');
-      return const SizedBox.shrink();
+    if (_pedidosRecientes?.isEmpty ?? false) {
+      return HomeAviso(
+        icono: Icons.receipt_long_outlined,
+        mensaje: 'Todavía no hiciste pedidos',
+        accion: 'Ver catálogo',
+        onAccion: _abrirCatalogo,
+      );
     }
-
-    // Solo mostrar si el cliente tiene crédito habilitado
-    if (!clienteActual.puedeTenerCredito) {
-      debugPrint('❌ [Crédito] Cliente no puede tener crédito');
-      return const SizedBox.shrink();
-    }
-
-    debugPrint(
-      '✅ [Crédito] Mostrando widget de crédito para ${clienteActual.nombre}',
-    );
-
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        Text('Mi Crédito'),
-        const SizedBox(height: 12),
-        Container(
-          decoration: BoxDecoration(
-            color: Colors.teal.shade600,
-            borderRadius: BorderRadius.circular(16),
-          ),
-          child: Material(
-            color: Colors.transparent,
-            child: InkWell(
-              onTap: () {
-                if (clienteActual != null) {
-                  Navigator.pushNamed(
-                    context,
-                    '/credito',
-                    arguments: {
-                      'clienteId': clienteActual.id,
-                      'clienteNombre': clienteActual.nombre,
-                    },
-                  );
-                }
-              },
-              borderRadius: BorderRadius.circular(16),
-              splashColor: Colors.white.withOpacity(0.2),
-              child: Padding(
-                padding: const EdgeInsets.all(16),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Row(
-                      mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                      children: [
-                        Expanded(
-                          child: Column(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            children: [
-                              Text('Ver detalles de mi crédito'),
-                              const SizedBox(height: 4),
-                              Text(
-                                'Saldo, pagos y cuentas vencidas',
-                                style: TextStyle(
-                                  color: Colors.white.withOpacity(0.8),
-                                ),
-                              ),
-                            ],
-                          ),
-                        ),
-                        Container(
-                          padding: const EdgeInsets.all(8),
-                          decoration: BoxDecoration(
-                            color: Colors.white.withOpacity(0.2),
-                            shape: BoxShape.circle,
-                          ),
-                          child: const Icon(
-                            Icons.credit_card,
-                            color: Colors.white,
-                          ),
-                        ),
-                      ],
-                    ),
-                    const SizedBox(height: 12),
-                    Row(
-                      mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                      children: [
-                        Text(
-                          'Límite: Bs. ${(clienteActual.limiteCredito ?? 0).toStringAsFixed(2)}',
-                          style: TextStyle(color: Colors.white70),
-                        ),
-                        if (clienteActual.creditoUtilizado != null)
-                          Text(
-                            'Utilizado: Bs. ${clienteActual.creditoUtilizado!.toStringAsFixed(2)}',
-                            style: TextStyle(color: Colors.white70),
-                          ),
-                      ],
-                    ),
-                  ],
-                ),
-              ),
-            ),
-          ),
-        ),
-      ],
-    );
-  }
-
-  Widget _buildProformasStats(BuildContext context, PedidoProvider provider) {
-    final stats = provider.stats;
-
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        Text(
-          'Mis Pedidos',
-          style: TextStyle(
-            fontSize: AppTextStyles.headlineSmall(context).fontSize!,
-            fontWeight: FontWeight.bold,
-          ),
-        ),
-        const SizedBox(height: 12),
-        if (provider.isLoadingStats)
-          const Center(
-            child: Padding(
-              padding: EdgeInsets.all(32.0),
-              child: CircularProgressIndicator(),
-            ),
-          )
-        else if (stats == null)
-          const Center(
-            child: Padding(
-              padding: EdgeInsets.all(32.0),
-              child: Column(
-                children: [
-                  Icon(Icons.error_outline, size: 64, color: Colors.grey),
-                  SizedBox(height: 16),
-                  Text(
-                    'Error al cargar estadísticas',
-                    style: TextStyle(color: Colors.grey),
-                  ),
-                ],
-              ),
-            ),
-          )
-        else if (stats.total == 0)
-          const Center(
-            child: Padding(
-              padding: EdgeInsets.all(32.0),
-              child: Column(
-                children: [
-                  Icon(Icons.receipt_long, size: 64, color: Colors.grey),
-                  SizedBox(height: 16),
-                  Text(
-                    'No tienes pedidos aún',
-                    style: TextStyle(color: Colors.grey),
-                  ),
-                ],
-              ),
-            ),
-          )
-        else
-          Column(
-            children: [
-              // Cards de estadísticas
-              Row(
-                children: [
-                  Expanded(
-                    child: _StatCard(
-                      icon: Icons.pending_actions,
-                      label: 'Pendientes',
-                      value: '${stats.porEstado.pendiente}',
-                      color: Colors.orange,
-                    ),
-                  ),
-                  const SizedBox(width: 12),
-                  Expanded(
-                    child: _StatCard(
-                      icon: Icons.local_shipping,
-                      label: 'Convertidos/Aprobados',
-                      value: '${stats.porEstado.convertida}',
-                      color: Colors.teal,
-                    ),
-                  ),
-                ],
-              ),
-              const SizedBox(height: 12),
-
-              // Alerta si hay vencidas o por vencer
-              if (stats.alertas.tieneAlertas) ...[
-                const SizedBox(height: 16),
-                Container(
-                  width: double.infinity,
-                  padding: const EdgeInsets.all(12),
-                  decoration: BoxDecoration(
-                    color: Colors.orange.shade50,
-                    borderRadius: BorderRadius.circular(8),
-                    border: Border.all(color: Colors.orange.shade200),
-                  ),
-                  child: Row(
-                    children: [
-                      Icon(
-                        Icons.warning,
-                        color: Colors.orange.shade700,
-                        size: 20,
-                      ),
-                      const SizedBox(width: 8),
-                      Expanded(
-                        child: Text(
-                          stats.alertas.vencidas > 0
-                              ? '${stats.alertas.vencidas} pedido(s) vencido(s)'
-                              : '${stats.alertas.porVencer} pedido(s) por vencer',
-                          style: TextStyle(
-                            color: Colors.orange.shade900,
-                            fontSize: AppTextStyles.bodySmall(
-                              context,
-                            ).fontSize!,
-                            fontWeight: FontWeight.w500,
-                          ),
-                        ),
-                      ),
-                    ],
-                  ),
-                ),
-              ],
-            ],
-          ),
-      ],
-    );
-  }
-}
-
-/// Tarjeta de acción rápida
-class _QuickActionCard extends StatelessWidget {
-  final IconData icon;
-  final String title;
-  final Color color;
-  final VoidCallback onTap;
-  final int? badgeCount; // Contador opcional para mostrar badge
-
-  const _QuickActionCard({
-    required this.icon,
-    required this.title,
-    required this.color,
-    required this.onTap,
-    this.badgeCount,
-  });
-
-  @override
-  Widget build(BuildContext context) {
-    return Card(
-      elevation: 0,
-      child: InkWell(
-        onTap: onTap,
-        borderRadius: BorderRadius.circular(12),
-        child: Padding(
-          padding: const EdgeInsets.all(16),
-          child: Column(
-            children: [
-              // Icono con badge opcional
-              Stack(
-                clipBehavior: Clip.none,
-                children: [
-                  Icon(icon, size: 32, color: color),
-                  if (badgeCount != null && badgeCount! > 0)
-                    Positioned(
-                      right: -8,
-                      top: -8,
-                      child: Container(
-                        padding: const EdgeInsets.all(4),
-                        decoration: BoxDecoration(
-                          color: Colors.red,
-                          shape: BoxShape.circle,
-                          border: Border.all(color: Colors.white, width: 2),
-                        ),
-                        constraints: const BoxConstraints(
-                          minWidth: 20,
-                          minHeight: 20,
-                        ),
-                        child: Center(
-                          child: Text(
-                            badgeCount! > 9 ? '9+' : '$badgeCount',
-                            style: TextStyle(
-                              color: Colors.white,
-                              fontWeight: FontWeight.bold,
-                            ),
-                          ),
-                        ),
-                      ),
-                    ),
-                ],
-              ),
-              const SizedBox(height: 8),
-              Text(
-                title,
-                textAlign: TextAlign.center,
-                style: TextStyle(fontWeight: FontWeight.w500),
-              ),
-            ],
-          ),
-        ),
-      ),
-    );
-  }
-}
-
-/// Tarjeta de estadística
-class _StatCard extends StatelessWidget {
-  final IconData icon;
-  final String label;
-  final String value;
-  final Color color;
-
-  const _StatCard({
-    required this.icon,
-    required this.label,
-    required this.value,
-    required this.color,
-  });
-
-  @override
-  Widget build(BuildContext context) {
-    return Card(
-      elevation: 0,
-      child: Container(
-        padding: const EdgeInsets.all(16),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Row(
-              crossAxisAlignment: CrossAxisAlignment.center,
-              mainAxisAlignment: MainAxisAlignment.spaceBetween,
-              children: [
-                Icon(icon, color: color, size: 20),
-                const SizedBox(width: 8),
-                Expanded(
-                  child: Text(
-                    label,
-                    style: TextStyle(
-                      fontSize: 14,
-                      color: Colors.grey,
-                      fontWeight: FontWeight.w500,
-                      overflow: TextOverflow.ellipsis,
-                    ),
-                  ),
-                ),
-              ],
-            ),
-            const SizedBox(height: 8),
-            Text(
-              value,
-              style: TextStyle(
-                fontWeight: FontWeight.bold,
-                color: color,
-                fontSize: 18,
-              ),
-            ),
-          ],
-        ),
-      ),
+    return HomePedidosRecientes(
+      pedidos: _pedidosRecientes,
+      onAbrir: _abrirPedido,
     );
   }
 }

@@ -1,7 +1,8 @@
 import 'package:flutter/material.dart';
 import '../../extensions/carrito_theme_extension.dart';
+import '../../screens/cliente/widgets/home/home_estilo.dart';
 
-/// Widget que muestra banner de error en el carrito
+/// Aviso de error del carrito, que se puede cerrar.
 class CarritoErrorBanner extends StatelessWidget {
   final String message;
   final VoidCallback onClose;
@@ -15,14 +16,12 @@ class CarritoErrorBanner extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return Container(
-      width: double.infinity,
+      padding: const EdgeInsets.only(left: 12),
       decoration: BoxDecoration(
         color: context.carritoWarningBg,
-        border: Border(
-          bottom: BorderSide(color: context.carritoWarningBorder, width: 1),
-        ),
+        borderRadius: BorderRadius.circular(HomeEstilo.radio),
+        border: Border.all(color: context.carritoWarningBorder),
       ),
-      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
       child: Row(
         children: [
           Icon(
@@ -30,26 +29,25 @@ class CarritoErrorBanner extends StatelessWidget {
             color: context.carritoWarningIcon,
             size: 20,
           ),
-          const SizedBox(width: 12),
+          const SizedBox(width: 10),
           Expanded(
-            child: Text(
-              message,
-              style: TextStyle(
-                color: context.carritoWarningText,
-                fontWeight: FontWeight.w500,
+            child: Padding(
+              padding: const EdgeInsets.symmetric(vertical: 10),
+              child: Text(
+                message,
+                style: TextStyle(
+                  fontSize: 13,
+                  fontWeight: FontWeight.w500,
+                  color: context.carritoWarningText,
+                ),
               ),
-              maxLines: 2,
-              overflow: TextOverflow.ellipsis,
             ),
           ),
-          const SizedBox(width: 8),
-          GestureDetector(
-            onTap: onClose,
-            child: Icon(
-              Icons.close,
-              color: context.carritoWarningIcon,
-              size: 18,
-            ),
+          IconButton(
+            onPressed: onClose,
+            tooltip: 'Cerrar aviso',
+            icon: const Icon(Icons.close, size: 18),
+            color: context.carritoWarningIcon,
           ),
         ],
       ),

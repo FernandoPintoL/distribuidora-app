@@ -59,7 +59,8 @@ class VisitaPreventistaCliente {
       clienteId: json['cliente_id'] is int
           ? json['cliente_id']
           : int.parse(json['cliente_id'].toString()),
-      fechaHoraVisita: DateTime.parse(json['fecha_hora_visita']),
+      // El servidor la manda en UTC
+      fechaHoraVisita: DateTime.parse(json['fecha_hora_visita']).toLocal(),
       tipoVisita: _parseTipoVisita(json['tipo_visita']),
       estadoVisita: _parseEstadoVisita(json['estado_visita']),
       motivoNoAtencion: json['motivo_no_atencion'] != null
@@ -80,10 +81,10 @@ class VisitaPreventistaCliente {
           : null,
       preventistaNombre: json['preventista']?['nombre'],
       createdAt: json['created_at'] != null
-          ? DateTime.parse(json['created_at'])
+          ? DateTime.parse(json['created_at']).toLocal()
           : null,
       updatedAt: json['updated_at'] != null
-          ? DateTime.parse(json['updated_at'])
+          ? DateTime.parse(json['updated_at']).toLocal()
           : null,
     );
   }
@@ -124,6 +125,36 @@ class VisitaPreventistaCliente {
     return MotivoNoAtencionVisita.values.firstWhere(
       (e) => e.name == value,
       orElse: () => MotivoNoAtencionVisita.OTRO,
+    );
+  }
+}
+
+/// Cuántas visitas hay con los filtros elegidos y cómo fueron.
+class ResumenVisitas {
+  final int total;
+  final int atendidas;
+  final int noAtendidas;
+  final int fueraHorario;
+
+  /// false = el usuario no tiene ficha de empleado, ni visitas propias.
+  final bool esEmpleado;
+
+  const ResumenVisitas({
+    required this.total,
+    required this.atendidas,
+    required this.noAtendidas,
+    required this.fueraHorario,
+    required this.esEmpleado,
+  });
+
+  factory ResumenVisitas.fromJson(Map<String, dynamic> json) {
+    final datos = json['estadisticas_generales'] as Map<String, dynamic>;
+    return ResumenVisitas(
+      total: datos['total_visitas'],
+      atendidas: datos['visitas_exitosas'],
+      noAtendidas: datos['visitas_no_atendidas'],
+      fueraHorario: datos['visitas_fuera_horario'],
+      esEmpleado: json['es_empleado'] ?? false,
     );
   }
 }

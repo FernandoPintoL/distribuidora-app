@@ -3,18 +3,23 @@ import 'package:provider/provider.dart';
 import '../../models/models.dart';
 import '../../providers/providers.dart';
 import '../../services/services.dart';
-import '../../widgets/widgets.dart';
-import '../../widgets/pedidos/direccion_selector_modal.dart';
-import '../../config/config.dart';
-import '../../extensions/theme_extension.dart';
 import '../../utils/date_picker_utils.dart';
-import 'widgets/cliente_info_widget.dart';
-import 'widgets/tipo_entrega_widget.dart';
+import '../../widgets/carrito/carrito_editando_proforma_banner.dart';
+import '../../widgets/carrito/carrito_linea.dart';
+import '../../widgets/carrito/carrito_total_bar.dart';
+import '../../widgets/pedidos/direccion_selector_modal.dart';
+import '../../widgets/widgets.dart';
+import '../clients/direccion_form_screen_for_client.dart';
+import '../cliente/widgets/home/home_estilo.dart';
 import 'widgets/direccion_widget.dart';
 import 'widgets/fecha_hora_widget.dart';
-import 'widgets/credit_summary_widget.dart';
-import '../../widgets/carrito/carrito_item_card.dart';
+import 'widgets/pago_widget.dart';
+import 'widgets/resumen_piezas.dart';
+import 'widgets/stock_insuficiente_dialog.dart';
+import 'widgets/tipo_entrega_widget.dart';
 
+/// Último paso del pedido: entrega, pago y confirmación. También guarda los
+/// cambios de una proforma que se está editando.
 class ResumenPedidoScreen extends StatefulWidget {
   const ResumenPedidoScreen({super.key});
 
@@ -23,122 +28,86 @@ class ResumenPedidoScreen extends StatefulWidget {
 }
 
 class _ResumenPedidoScreenState extends State<ResumenPedidoScreen> {
-  bool _isCreandoPedido = false;
+  bool _enviando = false;
 
-  // âœ… Estado interno para tipo de entrega y datos relacionados
-  String _tipoEntrega = 'DELIVERY'; // Default
-  ClientAddress? _direccionSeleccionada;
-  DateTime? _fechaProgramada;
+  String _tipoEntrega = 'DELIVERY';
+  ClientAddress? _direccion;
+  late DateTime _fecha;
   TimeOfDay? _horaInicio;
   TimeOfDay? _horaFin;
   String _observaciones = '';
+  String _politicaPago = PoliticaPago.contraEntrega;
 
-  // âœ… NUEVO: Estado para turno de entrega
-  String _turnoSeleccionado =
-      'MORNING'; // MORNING (08:00-12:00) o AFTERNOON (14:00-18:00)
-  int?
-  _horaEspecificaSeleccionada; // Hora especÃ­fica dentro del rango (8-12 o 14-18)
-  static const String TURNO_MORNING = 'MORNING';
-  static const String TURNO_AFTERNOON = 'AFTERNOON';
-
-  // PolÃ­tica de pago
-  String _politicaPago = 'CONTRA_ENTREGA'; // Default
-  static const String POLITICA_ANTICIPADO = 'ANTICIPADO_100';
-  static const String POLITICA_MEDIO_MEDIO = 'MEDIO_MEDIO';
-  static const String POLITICA_CONTRA_ENTREGA = 'CONTRA_ENTREGA';
-  static const String POLITICA_CREDITO = 'CREDITO';
+  /// La que traía la proforma, para poder volver a ella tras probar otra.
+  String? _politicaOriginal;
 
   final PedidoService _pedidoService = PedidoService();
   final ProformaService _proformaService = ProformaService();
 
+  bool get _esPreventista =>
+      (context.read<AuthProvider>().user?.roles ?? const []).any(
+        (rol) => rol.toLowerCase() == 'preventista',
+      );
+
   @override
   void initState() {
     super.initState();
-    // Inicializar fecha/hora por defecto
-    final now = DateTime.now();
-    _fechaProgramada = DateTime(now.year, now.month, now.day);
+    // Primer día con alguna hora libre: hoy o, si ya es tarde, el siguiente
+    final fechas = DateTimeUtilService.obtenerFechasDisponibles().values;
+    _fecha = fechas.firstWhere(
+      (f) => DateTimeUtilService.primeraHora(f) != null,
+      orElse: () => fechas.last,
+    );
+    _ponerHora(DateTimeUtilService.primeraHora(_fecha));
 
-    // âœ… ACTUALIZADO: Inicializar turno MORNING y hora especÃ­fica por defecto (08:00)
-    _turnoSeleccionado = DateTimeUtilService.TURNO_MORNING;
-    _horaEspecificaSeleccionada = 8; // Hora especÃ­fica: 8 AM
-    _horaInicio = const TimeOfDay(hour: 8, minute: 0);
-    _horaFin = const TimeOfDay(hour: 8, minute: 0);
-
-    // ✏️ Editando una proforma: partir de SUS datos de entrega, no de los
-    // valores por defecto (antes se sobrescribían fecha, hora, dirección y pago).
+    // Editando una proforma: partir de SUS datos de entrega
     final proforma = context.read<CarritoProvider>().proformaEditando;
     if (proforma != null) {
       _precargarDesdeProforma(proforma);
-      return;
+    } else {
+      _direccion = _direccionPrincipal();
     }
-
-    // âœ… NUEVO: Cargar automÃ¡ticamente la direcciÃ³n principal del cliente
-    _cargarDireccionPrincipal();
   }
 
-  /// Precarga tipo de entrega, dirección, fecha, turno/hora, política de pago
-  /// y observaciones desde la proforma que se está editando.
   void _precargarDesdeProforma(Pedido proforma) {
-    // Tipo de entrega
-    if (proforma.tipoEntrega == 'DELIVERY' || proforma.tipoEntrega == 'PICKUP') {
+    if (proforma.tipoEntrega == 'DELIVERY' ||
+        proforma.tipoEntrega == 'PICKUP') {
       _tipoEntrega = proforma.tipoEntrega!;
     }
 
-    // Política de pago (solo valores que esta pantalla conoce)
-    const politicas = [
-      POLITICA_ANTICIPADO,
-      POLITICA_MEDIO_MEDIO,
-      POLITICA_CONTRA_ENTREGA,
-      POLITICA_CREDITO,
-    ];
-    if (politicas.contains(proforma.politicaPago)) {
+    if (PoliticaPago.nombres.containsKey(proforma.politicaPago)) {
       _politicaPago = proforma.politicaPago!;
+      _politicaOriginal = _politicaPago;
     }
 
-    // Fecha: la solicitada; si ya pasó, hoy (no se puede programar en el pasado)
-    final fechaOriginal = (proforma.fechaEntregaSolicitada ?? proforma.fechaProgramada)?.toLocal();
-    if (fechaOriginal != null) {
-      final hoy = DateTime.now();
-      final soloFecha = DateTime(fechaOriginal.year, fechaOriginal.month, fechaOriginal.day);
-      final hoySoloFecha = DateTime(hoy.year, hoy.month, hoy.day);
-      _fechaProgramada = soloFecha.isBefore(hoySoloFecha) ? hoySoloFecha : soloFecha;
+    // Fecha: la solicitada; si ya pasó, hoy (no se programa en el pasado)
+    final original =
+        (proforma.fechaEntregaSolicitada ?? proforma.fechaProgramada)
+            ?.toLocal();
+    if (original != null) {
+      final hoy = DateUtils.dateOnly(DateTime.now());
+      final fecha = DateUtils.dateOnly(original);
+      _fecha = fecha.isBefore(hoy) ? hoy : fecha;
     }
 
-    // Hora / turno: "HH:MM[:SS]"
     final inicio = _parsearHora(proforma.horaEntregaSolicitada);
     if (inicio != null) {
-      final fin = _parsearHora(proforma.horaEntregaSolicitadaFin) ?? inicio;
       _horaInicio = inicio;
-      _horaFin = fin;
-      _horaEspecificaSeleccionada = inicio.hour;
-      _turnoSeleccionado = inicio.hour >= 13
-          ? DateTimeUtilService.TURNO_AFTERNOON
-          : DateTimeUtilService.TURNO_MORNING;
+      _horaFin = _parsearHora(proforma.horaEntregaSolicitadaFin) ?? inicio;
     }
 
-    // Observaciones
     _observaciones = proforma.observaciones ?? '';
 
-    // Dirección: la solicitada en la proforma; si no está entre las del cliente, la principal
-    final direccionId = proforma.direccionEntregaSolicitadaId ?? proforma.direccionId;
-    final direcciones = context.read<CarritoProvider>().clienteSeleccionado?.direcciones;
-    final direccion = (direccionId == null || direcciones == null)
-        ? null
-        : direcciones.where((d) => d.id == direccionId).firstOrNull;
-
-    if (direccion != null) {
-      _direccionSeleccionada = direccion;
-    } else if (_tipoEntrega == 'DELIVERY') {
-      _cargarDireccionPrincipal();
+    // Dirección: la solicitada; si no está entre las del cliente, la principal
+    if (_tipoEntrega == 'DELIVERY') {
+      final id = proforma.direccionEntregaSolicitadaId ?? proforma.direccionId;
+      _direccion =
+          _direcciones.where((d) => id != null && d.id == id).firstOrNull ??
+          _direccionPrincipal();
     }
-
-    debugPrint(
-      '✏️ [ResumenPedidoScreen] Datos precargados de ${proforma.numero}: '
-      '$_tipoEntrega · $_fechaProgramada · ${_horaInicio?.hour}:${_horaInicio?.minute.toString().padLeft(2, '0')} · '
-      '$_politicaPago · dirección ${_direccionSeleccionada?.id}',
-    );
   }
 
+  /// "HH:MM[:SS]"
   TimeOfDay? _parsearHora(String? valor) {
     if (valor == null || valor.isEmpty) return null;
     final partes = valor.split(':');
@@ -148,974 +117,401 @@ class _ResumenPedidoScreenState extends State<ResumenPedidoScreen> {
     return TimeOfDay(hour: h, minute: m);
   }
 
-  // âœ… NUEVO: Cargar automÃ¡ticamente direcciÃ³n principal
-  void _cargarDireccionPrincipal() {
-    try {
-      final carritoProvider = context.read<CarritoProvider>();
-      final cliente = carritoProvider.clienteSeleccionado;
+  List<ClientAddress> get _direcciones =>
+      context.read<CarritoProvider>().clienteSeleccionado?.direcciones ??
+      const [];
 
-      if (cliente == null ||
-          cliente.direcciones == null ||
-          cliente.direcciones!.isEmpty) {
-        debugPrint(
-          'âš ï¸ [ResumenPedidoScreen] No hay direcciones disponibles',
-        );
-        return;
+  ClientAddress? _direccionPrincipal() =>
+      _direcciones.where((d) => d.esPrincipal).firstOrNull ??
+      _direcciones.firstOrNull;
+
+  void _ponerHora(int? hora) {
+    final valor = hora == null ? null : TimeOfDay(hour: hora, minute: 0);
+    _horaInicio = valor;
+    _horaFin = valor;
+  }
+
+  void _cambiarFecha(DateTime fecha) {
+    setState(() {
+      _fecha = fecha;
+      // Al pasar a hoy, la hora elegida puede haber pasado ya
+      final hora = _horaInicio?.hour;
+      if (hora == null || !DateTimeUtilService.horaDisponible(fecha, hora)) {
+        _ponerHora(DateTimeUtilService.primeraHora(fecha));
       }
-
-      // Buscar direcciÃ³n principal
-      final direccionPrincipal = cliente.direcciones!.firstWhere(
-        (dir) => dir.esPrincipal == true,
-        orElse: () => cliente
-            .direcciones!
-            .first, // Fallback a la primera si no hay principal
-      );
-
-      setState(() {
-        _direccionSeleccionada = direccionPrincipal;
-      });
-
-      debugPrint(
-        'âœ… [ResumenPedidoScreen] DirecciÃ³n principal seleccionada: ${direccionPrincipal.direccion}',
-      );
-    } catch (e) {
-      debugPrint(
-        'âŒ [ResumenPedidoScreen] Error al cargar direcciÃ³n principal: $e',
-      );
-    }
+    });
   }
 
-  // âœ… Obtener cantidad de direcciones del cliente
-  int _obtenerCantidadDirecciones() {
-    try {
-      final carritoProvider = context.read<CarritoProvider>();
-      final cliente = carritoProvider.clienteSeleccionado;
-      return cliente?.direcciones?.length ?? 0;
-    } catch (e) {
-      debugPrint('âŒ Error al obtener cantidad de direcciones: $e');
-      return 0;
-    }
+  Future<void> _elegirOtraFecha() async {
+    final hoy = DateTime.now();
+    final elegida = await DatePickerUtils.showThemedDatePicker(
+      context: context,
+      initialDate: _fecha,
+      firstDate: DateUtils.dateOnly(hoy),
+      lastDate: hoy.add(const Duration(days: 365)),
+      helpText: 'Elige la fecha de entrega',
+    );
+    if (elegida != null && mounted) _cambiarFecha(elegida);
   }
 
-  // âœ… Mostrar selector de direcciÃ³n como modal
-  void _mostrarSelectorDireccion() async {
-    final carritoProvider = context.read<CarritoProvider>();
-    final cliente = carritoProvider.clienteSeleccionado;
+  Future<void> _elegirDireccion() async {
+    final elegida = await DireccionSelectorModal.mostrar(
+      context,
+      direcciones: _direcciones,
+      elegida: _direccion,
+    );
+    if (elegida != null && mounted) setState(() => _direccion = elegida);
+  }
 
-    if (cliente == null) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(
-          content: Text('Error: Cliente no cargado'),
-          backgroundColor: Colors.red,
-        ),
+  /// Registra una dirección y la deja elegida para este pedido.
+  Future<void> _agregarDireccion() async {
+    final carrito = context.read<CarritoProvider>();
+    final clientes = context.read<ClientProvider>();
+    final cliente = carrito.clienteSeleccionado;
+    if (cliente == null) return;
+
+    final creada = await Navigator.of(context).push(
+      MaterialPageRoute(
+        builder: (_) => DireccionFormScreenForClient(clientId: cliente.id),
+      ),
+    );
+    if (creada != true || !mounted) return;
+
+    final antes = {for (final d in _direcciones) d.id};
+    final actualizado = await clientes.getClient(cliente.id);
+    if (!mounted) return;
+    if (actualizado == null) {
+      _avisar(
+        'La dirección se guardó, pero no pudimos cargarla. '
+        'Vuelve al carrito y entra de nuevo.',
       );
       return;
     }
-
-    final resultado = await showModalBottomSheet<ClientAddress>(
-      context: context,
-      isScrollControlled: true,
-      shape: const RoundedRectangleBorder(
-        borderRadius: BorderRadius.only(
-          topLeft: Radius.circular(24),
-          topRight: Radius.circular(24),
-        ),
-      ),
-      builder: (context) => DireccionSelectorModal(
-        cliente: cliente,
-        direccionInicial: _direccionSeleccionada,
-      ),
-    );
-
-    if (resultado != null) {
-      setState(() {
-        _direccionSeleccionada = resultado;
-      });
-    }
+    carrito.setClienteSeleccionado(actualizado);
+    setState(() {
+      _direccion =
+          _direcciones.where((d) => !antes.contains(d.id)).firstOrNull ??
+          _direccion ??
+          _direccionPrincipal();
+    });
   }
 
-  // âœ… Seleccionar fecha personalizada (UI action)
-  Future<void> _seleccionarFechaPersonalizada() async {
-    final DateTime? picked = await DatePickerUtils.showThemedDatePicker(
-      context: context,
-      initialDate: _fechaProgramada ?? DateTime.now(),
-      firstDate: DateTime.now(),
-      lastDate: DateTime.now().add(const Duration(days: 365)),
-      helpText: 'Selecciona una fecha personalizada',
-    );
-
-    if (picked != null && mounted) {
-      setState(() {
-        _fechaProgramada = picked;
-      });
-    }
+  void _avisar(String mensaje) {
+    ScaffoldMessenger.of(context)
+      ..hideCurrentSnackBar()
+      ..showSnackBar(SnackBar(content: Text(mensaje)));
   }
 
-  void _mostrarDialogoStockInsuficiente(dynamic response) {
-    List<Map<String, dynamic>> productosSinStock = [];
+  Future<void> _confirmar() async {
+    final carrito = context.read<CarritoProvider>();
+    final editando = carrito.editandoProforma;
 
-    debugPrint('DEBUG: response.additionalData = ${response.additionalData}');
-    debugPrint(
-      'DEBUG: response.additionalData.runtimeType = ${response.additionalData?.runtimeType}',
-    );
+    if (carrito.isEmpty) return _avisar('El carrito está vacío');
+    if (_tipoEntrega == 'DELIVERY' && _direccion == null) {
+      return _avisar('Elige una dirección de entrega');
+    }
+    final hora = _horaInicio;
+    // Al editar se respeta la hora que ya tenía la proforma
+    if (hora == null ||
+        (!editando && !DateTimeUtilService.horaDisponible(_fecha, hora.hour))) {
+      return _avisar('Elige una hora de entrega que no haya pasado');
+    }
 
-    if (response.additionalData != null) {
-      final additionalData = response.additionalData as Map<String, dynamic>;
-      debugPrint(
-        'DEBUG: additionalData keys = ${additionalData.keys.toList()}',
-      );
+    setState(() => _enviando = true);
+    try {
+      final respuesta = _esPreventista
+          ? await _enviarComoPreventista(carrito)
+          : await _enviarComoCliente(carrito);
+      if (respuesta == null || !mounted) return;
 
-      if (additionalData['productos_sin_stock'] != null) {
-        productosSinStock = List<Map<String, dynamic>>.from(
-          additionalData['productos_sin_stock'] ?? [],
+      final pedido = respuesta.data;
+      if (respuesta.success && pedido != null) {
+        carrito.limpiarCarrito();
+        if (editando) carrito.limpiarProformaEditando();
+        Navigator.pushNamedAndRemoveUntil(
+          context,
+          '/pedido-creado',
+          (route) => route.isFirst,
+          arguments: {'pedido': pedido, 'esActualizacion': editando},
         );
-        debugPrint(
-          'DEBUG: productosSinStock count = ${productosSinStock.length}',
-        );
+      } else if (respuesta.message.contains('Stock insuficiente')) {
+        StockInsuficienteDialog.mostrar(context, respuesta);
       } else {
-        debugPrint('DEBUG: productos_sin_stock es null');
+        _avisar(
+          respuesta.message.isNotEmpty
+              ? respuesta.message
+              : editando
+              ? 'No se pudo actualizar la proforma'
+              : 'No se pudo crear el pedido',
+        );
       }
-    } else {
-      debugPrint('DEBUG: additionalData es null');
+    } catch (e) {
+      if (mounted) _avisar('Error inesperado: $e');
+    } finally {
+      if (mounted) setState(() => _enviando = false);
+    }
+  }
+
+  int? get _direccionId => _tipoEntrega == 'DELIVERY' ? _direccion?.id : null;
+
+  Future<ApiResponse<Pedido>> _enviarComoPreventista(CarritoProvider carrito) {
+    final cliente = carrito.clienteSeleccionado;
+    if (cliente == null) throw Exception('Cliente no seleccionado');
+
+    final items = carrito.itemsParaProforma();
+    final observaciones = _observaciones.isEmpty ? null : _observaciones;
+    final proformaId = carrito.proformaEditandoId;
+    return proformaId != null
+        ? _proformaService.actualizarProforma(
+            proformaId: proformaId,
+            clienteId: cliente.id,
+            items: items,
+            tipoEntrega: _tipoEntrega,
+            fechaProgramada: _fecha,
+            direccionId: _direccionId,
+            horaInicio: _horaInicio,
+            horaFin: _horaFin,
+            observaciones: observaciones,
+            politicaPago: _politicaPago,
+          )
+        : _proformaService.crearProforma(
+            clienteId: cliente.id,
+            items: items,
+            tipoEntrega: _tipoEntrega,
+            fechaProgramada: _fecha,
+            direccionId: _direccionId,
+            horaInicio: _horaInicio,
+            horaFin: _horaFin,
+            observaciones: observaciones,
+            politicaPago: _politicaPago,
+          );
+  }
+
+  /// null = el cliente decidió no seguir.
+  Future<ApiResponse<Pedido>?> _enviarComoCliente(
+    CarritoProvider carrito,
+  ) async {
+    final clienteId = context.read<AuthProvider>().user?.clienteId;
+    if (clienteId == null) {
+      throw Exception('No se pudo identificar al cliente');
     }
 
-    showDialog(
-      context: context,
-      builder: (context) => AlertDialog(
-        title: const Text('Stock Insuficiente'),
-        content: SingleChildScrollView(
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Text(
-                response.message,
-                style: const TextStyle(
-                  fontSize: 14,
-                  fontWeight: FontWeight.w500,
-                ),
-              ),
-              const SizedBox(height: 16),
-              Container(
-                padding: const EdgeInsets.all(12),
-                decoration: BoxDecoration(
-                  color: Colors.blue.shade50,
-                  border: Border.all(color: Colors.blue.shade200),
-                  borderRadius: BorderRadius.circular(8),
-                ),
-                child: Text(
-                  'Nota: Es posible que otro cliente o vendedor haya solicitado o generado una venta con estos productos antes que tú. Ajusta las cantidades según el stock disponible actual.',
-                  style: TextStyle(
-                    fontSize: 12,
-                    color: Colors.blue.shade900,
-                    height: 1.5,
-                  ),
-                ),
-              ),
-              const SizedBox(height: 16),
-              if (productosSinStock.isNotEmpty)
-                ...productosSinStock.map((producto) {
-                  final nombre = producto['producto'] ?? 'Producto desconocido';
-                  final requerido = producto['requerido'] ?? 0;
-                  final disponible =
-                      double.tryParse(producto['disponible'].toString()) ?? 0;
-                  final faltante = producto['faltante'] ?? 0;
+    // El permiso de crédito pudo cambiar desde que se abrió el carrito
+    if (_politicaPago == PoliticaPago.credito) {
+      final cliente = await context.read<ClientProvider>().getClient(clienteId);
+      if (cliente == null) {
+        throw Exception('No se pudieron cargar los datos del cliente');
+      }
+      if (!mounted) return null;
+      if (!cliente.puedeTenerCredito) {
+        if (!await _confirmarSinCredito() || !mounted) return null;
+        setState(() => _politicaPago = PoliticaPago.contraEntrega);
+      }
+    }
 
-                  return Padding(
-                    padding: const EdgeInsets.only(bottom: 12),
-                    child: Container(
-                      padding: const EdgeInsets.all(12),
-                      decoration: BoxDecoration(
-                        color: Colors.red.shade50,
-                        border: Border.all(color: Colors.red.shade200),
-                        borderRadius: BorderRadius.circular(8),
-                      ),
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Text(
-                            nombre,
-                            style: const TextStyle(
-                              fontWeight: FontWeight.bold,
-                              fontSize: 13,
-                            ),
-                          ),
-                          const SizedBox(height: 8),
-                          Row(
-                            mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                            children: [
-                              Text(
-                                'Disponible: ${disponible.toStringAsFixed(0)} un.',
-                                style: TextStyle(
-                                  fontSize: 12,
-                                  color: Colors.grey.shade700,
-                                ),
-                              ),
-                              Text(
-                                'Requerido: ${requerido.toStringAsFixed(0)} un.',
-                                style: TextStyle(
-                                  fontSize: 12,
-                                  color: Colors.grey.shade700,
-                                ),
-                              ),
-                            ],
-                          ),
-                          const SizedBox(height: 6),
-                          Container(
-                            padding: const EdgeInsets.symmetric(
-                              horizontal: 8,
-                              vertical: 4,
-                            ),
-                            decoration: BoxDecoration(
-                              color: Colors.red.shade200,
-                              borderRadius: BorderRadius.circular(4),
-                            ),
-                            child: Text(
-                              'Faltante: ${faltante.toStringAsFixed(0)} un.',
-                              style: const TextStyle(
-                                fontSize: 12,
-                                fontWeight: FontWeight.bold,
-                                color: Colors.red,
-                              ),
-                            ),
-                          ),
-                        ],
-                      ),
-                    ),
-                  );
-                }).toList()
-              else
-                const Text(
-                  'No se pudieron cargar los detalles del stock.',
-                  style: TextStyle(fontSize: 12, color: Colors.grey),
-                ),
-            ],
-          ),
+    final items = carrito.getItemsParaPedido();
+    final proformaId = carrito.proformaEditandoId;
+    return proformaId != null
+        ? _pedidoService.actualizarProforma(
+            proformaId: proformaId,
+            clienteId: clienteId,
+            items: items,
+            tipoEntrega: _tipoEntrega,
+            fechaProgramada: _fecha,
+            direccionId: _direccionId,
+            horaInicio: _horaInicio,
+            horaFin: _horaFin,
+            observaciones: _observaciones,
+            politicaPago: _politicaPago,
+          )
+        : _pedidoService.crearPedido(
+            clienteId: clienteId,
+            items: items,
+            tipoEntrega: _tipoEntrega,
+            fechaProgramada: _fecha,
+            direccionId: _direccionId,
+            horaInicio: _horaInicio,
+            horaFin: _horaFin,
+            observaciones: _observaciones,
+            politicaPago: _politicaPago,
+          );
+  }
+
+  Future<bool> _confirmarSinCredito() async {
+    final seguir = await showDialog<bool>(
+      context: context,
+      builder: (dialogContext) => AlertDialog(
+        title: const Text('Crédito no disponible'),
+        content: const Text(
+          'Tu cuenta no tiene crédito habilitado. '
+          '¿Quieres hacer el pedido con pago contra entrega?',
         ),
         actions: [
           TextButton(
-            onPressed: () => Navigator.pop(context),
-            child: const Text('Ajustar cantidad'),
+            onPressed: () => Navigator.pop(dialogContext, false),
+            child: const Text('Volver'),
+          ),
+          TextButton(
+            onPressed: () => Navigator.pop(dialogContext, true),
+            child: const Text('Pagar contra entrega'),
+          ),
+        ],
+      ),
+    );
+    return seguir ?? false;
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final carrito = context.watch<CarritoProvider>();
+    final cliente = carrito.clienteSeleccionado;
+    final editando = carrito.editandoProforma;
+    final esPreventista = _esPreventista;
+
+    return Scaffold(
+      appBar: const CustomGradientAppBar(title: 'Resumen del pedido'),
+      body: SingleChildScrollView(
+        padding: const EdgeInsets.fromLTRB(16, 16, 16, 24),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            if (editando) ...[
+              CarritoEditandoProformaBanner(carritoProvider: carrito),
+              const SizedBox(height: 12),
+            ],
+            if (esPreventista && cliente != null) _buildCliente(cliente),
+            ResumenTitulo('Entrega', arriba: esPreventista ? 20 : 0),
+            TipoEntregaWidget(
+              tipoEntregaSeleccionado: _tipoEntrega,
+              onTipoEntregaChanged: (tipo) => setState(() {
+                _tipoEntrega = tipo;
+                if (tipo == 'DELIVERY') _direccion ??= _direccionPrincipal();
+              }),
+            ),
+            if (_tipoEntrega == 'DELIVERY') ...[
+              const SizedBox(height: 10),
+              DireccionWidget(
+                direccion: _direccion,
+                cantidadDirecciones: cliente?.direcciones?.length ?? 0,
+                onCambiar: _elegirDireccion,
+                onAgregar: _agregarDireccion,
+              ),
+            ],
+            ResumenTitulo(
+              _tipoEntrega == 'DELIVERY'
+                  ? '¿Cuándo lo entregamos?'
+                  : '¿Cuándo lo retiras?',
+            ),
+            FechaHoraWidget(
+              fecha: _fecha,
+              inicio: _horaInicio,
+              fin: _horaFin,
+              permitirOtraFecha: esPreventista,
+              onFecha: _cambiarFecha,
+              onHora: (hora) => setState(() => _ponerHora(hora)),
+              onOtraFecha: _elegirOtraFecha,
+            ),
+            const ResumenTitulo('Forma de pago'),
+            PagoWidget(
+              cliente: cliente,
+              politica: _politicaPago,
+              politicaOriginal: _politicaOriginal,
+              esPreventista: esPreventista,
+              onPolitica: (politica) =>
+                  setState(() => _politicaPago = politica),
+            ),
+            const ResumenTitulo('Observaciones'),
+            _buildObservaciones(),
+            ResumenTitulo('Productos (${carrito.items.length})'),
+            _buildProductos(carrito, esPreventista),
+          ],
+        ),
+      ),
+      bottomNavigationBar: CarritoTotalBar(
+        total: carrito.total,
+        ahorro: carrito.carrito.ahorro,
+        isLoading: _enviando,
+        checkoutLabel: editando ? 'Guardar cambios' : 'Confirmar pedido',
+        onCheckout: _confirmar,
+      ),
+    );
+  }
+
+  Widget _buildCliente(Client cliente) {
+    final suave = HomeEstilo.textoSuave(context);
+    final telefono = cliente.telefono ?? '';
+    return Container(
+      padding: const EdgeInsets.all(12),
+      decoration: HomeEstilo.tarjeta(context),
+      child: Row(
+        children: [
+          Icon(Icons.storefront_outlined, color: HomeEstilo.acento(context)),
+          const SizedBox(width: 12),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  'Pedido para',
+                  style: TextStyle(fontSize: 12, color: suave),
+                ),
+                Text(
+                  cliente.nombre,
+                  style: const TextStyle(
+                    fontSize: 15,
+                    fontWeight: FontWeight.w700,
+                  ),
+                ),
+                if (telefono.isNotEmpty)
+                  Text(telefono, style: TextStyle(fontSize: 13, color: suave)),
+              ],
+            ),
           ),
         ],
       ),
     );
   }
 
-  Future<void> _confirmarPedido() async {
-    final carritoProvider = context.read<CarritoProvider>();
-    final authProvider = Provider.of<AuthProvider>(context, listen: false);
-    final user = authProvider.user;
-    final esPreventista = user?.roles?.contains('preventista') ?? false;
-
-    debugPrint('ðŸš€ Usuario: ${user?.email}, esPreventista: $esPreventista');
-
-    // âœ… Detectar si estamos editando una proforma existente
-    final editandoProforma = carritoProvider.editandoProforma;
-    final proformaId = carritoProvider.proformaEditandoId;
-
-    if (carritoProvider.isEmpty) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(
-          content: Text('El carrito estÃ¡ vacÃ­o'),
-          backgroundColor: Colors.red,
+  Widget _buildObservaciones() {
+    OutlineInputBorder borde(Color color) => OutlineInputBorder(
+      borderRadius: BorderRadius.circular(HomeEstilo.radio),
+      borderSide: BorderSide(color: color),
+    );
+    return TextFormField(
+      initialValue: _observaciones,
+      minLines: 2,
+      maxLines: 4,
+      onChanged: (texto) => _observaciones = texto,
+      decoration: InputDecoration(
+        hintText: 'Opcional. Ej.: tocar el timbre del portón',
+        hintStyle: TextStyle(
+          fontSize: 14,
+          color: HomeEstilo.textoSuave(context),
         ),
-      );
-      return;
-    }
-
-    // âœ… ValidaciÃ³n: Si es DELIVERY, direcciÃ³n es obligatoria
-    if (_tipoEntrega == 'DELIVERY' && _direccionSeleccionada == null) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(
-          content: Text('Debes seleccionar una direcciÃ³n de entrega'),
-          backgroundColor: Colors.red,
-        ),
-      );
-      return;
-    }
-
-    setState(() {
-      _isCreandoPedido = true;
-    });
-
-    try {
-      // Validar que el usuario estÃ© autenticado
-      if (user == null) {
-        throw Exception('Usuario no autenticado');
-      }
-
-      // DirecciÃ³n ID (null para PICKUP)
-      int? direccionId;
-      if (_tipoEntrega == 'DELIVERY') {
-        direccionId = _direccionSeleccionada!.id;
-      }
-
-      // âœ… NUEVO: Si es preventista, usar lÃ³gica de proforma con combo items
-      if (esPreventista) {
-        final cliente = carritoProvider.clienteSeleccionado;
-        if (cliente == null) {
-          throw Exception('Error: Cliente no seleccionado');
-        }
-
-        // Obtener items con detalles de combo y precio por rango
-        final items = carritoProvider.itemsParaProforma();
-
-        dynamic response;
-
-        // âœ… NUEVO: Verificar si estÃ¡ editando o creando nueva proforma
-        if (editandoProforma && proformaId != null) {
-          debugPrint('âœï¸ Actualizando proforma #$proformaId...');
-
-          response = await _proformaService.actualizarProforma(
-            proformaId: proformaId,
-            clienteId: cliente.id,
-            items: items,
-            tipoEntrega: _tipoEntrega,
-            fechaProgramada: _fechaProgramada ?? DateTime.now(),
-            direccionId: direccionId,
-            horaInicio: _horaInicio,
-            horaFin: _horaFin,
-            observaciones: _observaciones.isNotEmpty ? _observaciones : null,
-            politicaPago: _politicaPago,
-          );
-
-          debugPrint('âœ… Proforma actualizada');
-        } else {
-          debugPrint('âž• Creando nueva proforma para preventista...');
-
-          response = await _proformaService.crearProforma(
-            clienteId: cliente.id,
-            items: items,
-            tipoEntrega: _tipoEntrega,
-            fechaProgramada: _fechaProgramada ?? DateTime.now(),
-            direccionId: direccionId,
-            horaInicio: _horaInicio,
-            horaFin: _horaFin,
-            observaciones: _observaciones.isNotEmpty ? _observaciones : null,
-            politicaPago: _politicaPago,
-          );
-
-          debugPrint('âœ… Proforma creada');
-        }
-
-        setState(() {
-          _isCreandoPedido = false;
-        });
-
-        if (response.success && response.data != null) {
-          carritoProvider.limpiarCarrito();
-
-          if (editandoProforma) {
-            carritoProvider.limpiarProformaEditando();
-            debugPrint('âœ… EdiciÃ³n limpiada');
-          }
-
-          if (mounted) {
-            Navigator.pushNamedAndRemoveUntil(
-              context,
-              '/pedido-creado',
-              (route) => route.isFirst,
-              arguments: {
-                'pedido': response.data,
-                'esActualizacion': editandoProforma,
-              },
-            );
-          }
-        } else {
-          if (mounted) {
-            if (response.message.contains('Stock insuficiente')) {
-              _mostrarDialogoStockInsuficiente(response);
-            } else {
-              ScaffoldMessenger.of(context).showSnackBar(
-                SnackBar(
-                  content: Text(
-                    response.message.isNotEmpty
-                        ? response.message
-                        : editandoProforma
-                        ? 'Error al actualizar la proforma'
-                        : 'Error al crear la proforma',
-                  ),
-                  backgroundColor: Colors.red,
-                ),
-              );
-            }
-          }
-        }
-      } else {
-        // âœ… Cliente logueado: usar lÃ³gica de pedido normal
-        debugPrint('Creando pedido para cliente logueado...');
-
-        // Obtener items del carrito de forma normal
-        final items = carritoProvider.getItemsParaPedido();
-
-        // Determinar cliente ID
-        final clienteIdUsuario = user.clienteId;
-        if (clienteIdUsuario == null) {
-          throw Exception(
-            'No se pudo identificar al cliente. AsegÃºrate de estar correctamente autenticado.',
-          );
-        }
-
-        // Obtener cliente
-        final clientProvider = Provider.of<ClientProvider>(
-          context,
-          listen: false,
-        );
-        final clienteSeleccionado = await clientProvider.getClient(
-          clienteIdUsuario,
-        );
-
-        if (clienteSeleccionado == null) {
-          throw Exception(
-            'No se pudieron cargar los datos del cliente. Por favor, intenta de nuevo.',
-          );
-        }
-
-        // âœ… Validar polÃ­tica de pago
-        debugPrint('ðŸ’³ PolÃ­tica de pago seleccionada: $_politicaPago');
-
-        if (_politicaPago == POLITICA_CREDITO) {
-          if (!clienteSeleccionado.puedeTenerCredito) {
-            debugPrint('âš ï¸  Cliente NO tiene permisos de crÃ©dito');
-
-            if (!mounted) return;
-            final shouldContinue = await showDialog<bool>(
-              context: context,
-              builder: (BuildContext context) => AlertDialog(
-                title: const Text('Sin Permisos de CrÃ©dito'),
-                content: Text(
-                  'El cliente "${clienteSeleccionado.nombre}" no tiene permisos para solicitar crÃ©dito.\n\n'
-                  'Â¿Deseas continuar con otra forma de pago?',
-                ),
-                actions: [
-                  TextButton(
-                    onPressed: () => Navigator.pop(context, false),
-                    child: const Text('Volver'),
-                  ),
-                  TextButton(
-                    onPressed: () => Navigator.pop(context, true),
-                    child: const Text('Continuar'),
-                  ),
-                ],
-              ),
-            );
-
-            if (shouldContinue != true) {
-              setState(() {
-                _isCreandoPedido = false;
-              });
-              return;
-            }
-          }
-        }
-
-        // âœ… Crear o actualizar pedido
-        dynamic response;
-
-        if (editandoProforma && proformaId != null) {
-          response = await _pedidoService.actualizarProforma(
-            proformaId: proformaId,
-            clienteId: clienteIdUsuario,
-            items: items,
-            tipoEntrega: _tipoEntrega,
-            fechaProgramada: _fechaProgramada ?? DateTime.now(),
-            direccionId: direccionId,
-            horaInicio: _horaInicio,
-            horaFin: _horaFin,
-            observaciones: _observaciones,
-            politicaPago: _politicaPago,
-          );
-
-          debugPrint(
-            'âœ… Proforma actualizada - PolÃ­tica de pago: $_politicaPago',
-          );
-        } else {
-          response = await _pedidoService.crearPedido(
-            clienteId: clienteIdUsuario,
-            items: items,
-            tipoEntrega: _tipoEntrega,
-            fechaProgramada: _fechaProgramada ?? DateTime.now(),
-            direccionId: direccionId,
-            horaInicio: _horaInicio,
-            horaFin: _horaFin,
-            observaciones: _observaciones,
-            politicaPago: _politicaPago,
-          );
-
-          debugPrint('âœ… Pedido creado - PolÃ­tica de pago: $_politicaPago');
-        }
-
-        setState(() {
-          _isCreandoPedido = false;
-        });
-
-        if (response.success && response.data != null) {
-          carritoProvider.limpiarCarrito();
-
-          if (editandoProforma) {
-            carritoProvider.limpiarProformaEditando();
-            debugPrint('âœ… Estado de ediciÃ³n limpiado');
-          }
-
-          if (mounted) {
-            Navigator.pushNamedAndRemoveUntil(
-              context,
-              '/pedido-creado',
-              (route) => route.isFirst,
-              arguments: {
-                'pedido': response.data,
-                'esActualizacion': editandoProforma,
-              },
-            );
-          }
-        } else {
-          if (mounted) {
-            ScaffoldMessenger.of(context).showSnackBar(
-              SnackBar(
-                content: Text(
-                  response.message.isNotEmpty
-                      ? response.message
-                      : editandoProforma
-                      ? 'Error al actualizar la proforma'
-                      : 'Error al crear el pedido',
-                ),
-                backgroundColor: Colors.red,
-              ),
-            );
-          }
-        }
-      }
-    } catch (e) {
-      setState(() {
-        _isCreandoPedido = false;
-      });
-
-      if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(
-            content: Text('Error inesperado: ${e.toString()}'),
-            backgroundColor: Colors.red,
-          ),
-        );
-      }
-    }
+        filled: true,
+        fillColor: Theme.of(context).cardColor,
+        contentPadding: const EdgeInsets.all(12),
+        border: borde(HomeEstilo.borde(context)),
+        enabledBorder: borde(HomeEstilo.borde(context)),
+        focusedBorder: borde(HomeEstilo.acento(context)),
+      ),
+    );
   }
 
-  @override
-  Widget build(BuildContext context) {
-    final colorScheme = context.colorScheme;
-    final isDark = context.isDark;
-
-    final carritoProvider = context.read<CarritoProvider>();
-    final authProvider = context.read<AuthProvider>();
-    final user = authProvider.user;
-    final esPreventista = user?.roles?.contains('preventista') ?? false;
-
-    final editandoProforma = carritoProvider.editandoProforma;
-    /*final tituloResumen = esPreventista
-        ? (editandoProforma ? 'Actualizar Proforma' : 'Crear Proforma')
-        : (editandoProforma ? 'Actualizar Proforma' : 'Resumen del Pedido');*/
-    final tituloResumen = 'Resumen del Pedido';
-
-    return Scaffold(
-      appBar: CustomGradientAppBar(title: tituloResumen),
-      body: Consumer<CarritoProvider>(
-        builder: (context, carritoProvider, _) {
-          final carrito = carritoProvider.carrito;
-
-          return SingleChildScrollView(
-            child: Column(
-              children: [
-                Padding(
-                  padding: const EdgeInsets.all(16),
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      // âœ… NUEVO: Selector de Tipo de Entrega
-                      TipoEntregaWidget(
-                        tipoEntregaSeleccionado: _tipoEntrega,
-                        onTipoEntregaChanged: (nuevoTipo) {
-                          setState(() {
-                            _tipoEntrega = nuevoTipo;
-                            if (nuevoTipo == 'PICKUP') {
-                              _direccionSeleccionada = null;
-                            }
-                          });
-                        },
-                        parentContext: context,
-                      ),
-                      const SizedBox(height: 8),
-                      // âœ… NUEVO: SecciÃ³n InformaciÃ³n del Cliente
-                      ClienteInfoWidget(parentContext: context),
-                      const SizedBox(height: 8),
-                      // âœ… SecciÃ³n de CrÃ©dito (mostrar siempre si hay cliente)
-                      Consumer<CarritoProvider>(
-                        builder: (context, carritoProvider, _) {
-                          final clienteSeleccionado = carritoProvider
-                              .getClienteSeleccionado();
-                          final usarCredito = _politicaPago == POLITICA_CREDITO;
-
-                          // Mostrar solo si hay cliente seleccionado
-                          if (clienteSeleccionado == null) {
-                            return const SizedBox.shrink();
-                          }
-
-                          final puedeUsarCredito =
-                              clienteSeleccionado.puedeTenerCredito;
-
-                          return Column(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            children: [
-                              // âœ… Tarjeta "Solicitar CrÃ©dito" (solo si puede usar crÃ©dito)
-                              if (puedeUsarCredito)
-                                Card(
-                                  color: usarCredito
-                                      ? Colors.green.shade50
-                                      : colorScheme.surfaceVariant,
-                                  shape: RoundedRectangleBorder(
-                                    borderRadius: BorderRadius.circular(12),
-                                    side: usarCredito
-                                        ? BorderSide(
-                                            color: Colors.green.shade300,
-                                            width: 2,
-                                          )
-                                        : BorderSide.none,
-                                  ),
-                                  child: Padding(
-                                    padding: const EdgeInsets.all(16),
-                                    child: Column(
-                                      crossAxisAlignment:
-                                          CrossAxisAlignment.start,
-                                      children: [
-                                        Row(
-                                          children: [
-                                            Icon(
-                                              Icons.credit_card,
-                                              color: usarCredito
-                                                  ? Colors.green.shade600
-                                                  : colorScheme
-                                                        .onSurfaceVariant,
-                                              size: 24,
-                                            ),
-                                            const SizedBox(width: 12),
-                                            Expanded(
-                                              child: Column(
-                                                crossAxisAlignment:
-                                                    CrossAxisAlignment.start,
-                                                children: [
-                                                  Text(
-                                                    'Solicitar Credito',
-                                                    style: TextStyle(
-                                                      fontWeight:
-                                                          FontWeight.w600,
-                                                      color: usarCredito
-                                                          ? Colors
-                                                                .green
-                                                                .shade700
-                                                          : colorScheme
-                                                                .onSurface,
-                                                    ),
-                                                  ),
-                                                  const SizedBox(height: 4),
-                                                  Text(
-                                                    'Disponible: Bs. ${clienteSeleccionado.creditoDisponible?.toStringAsFixed(2) ?? (clienteSeleccionado.limiteCredito?.toStringAsFixed(2) ?? "0.00")} / ${clienteSeleccionado.limiteCredito?.toStringAsFixed(2) ?? "0.00"}',
-                                                    style: TextStyle(
-                                                      color: usarCredito
-                                                          ? Colors
-                                                                .green
-                                                                .shade600
-                                                          : colorScheme
-                                                                .onSurfaceVariant,
-                                                    ),
-                                                  ),
-                                                ],
-                                              ),
-                                            ),
-                                            Switch(
-                                              value: usarCredito,
-                                              activeColor:
-                                                  Colors.green.shade600,
-                                              onChanged: (value) {
-                                                setState(() {
-                                                  _politicaPago = value
-                                                      ? POLITICA_CREDITO
-                                                      : POLITICA_CONTRA_ENTREGA;
-                                                });
-                                              },
-                                            ),
-                                          ],
-                                        ),
-                                        const SizedBox(height: 12),
-                                        // Información de crédito resumida
-                                        Row(
-                                          mainAxisAlignment:
-                                              MainAxisAlignment.spaceBetween,
-                                          children: [
-                                            Column(
-                                              crossAxisAlignment:
-                                                  CrossAxisAlignment.end,
-                                              children: [
-                                                Text(
-                                                  'Deudas Activas',
-                                                  style: TextStyle(
-                                                    color: Colors.grey.shade600,
-                                                  ),
-                                                ),
-                                                const SizedBox(height: 2),
-                                                Text(
-                                                  'Bs. ${clienteSeleccionado.cuentasPorCobrarActivas?.toStringAsFixed(2) ?? "0.00"}',
-                                                  style: TextStyle(
-                                                    fontWeight: FontWeight.bold,
-                                                    color:
-                                                        (clienteSeleccionado
-                                                                    .creditoDisponible ??
-                                                                0) >
-                                                            0
-                                                        ? Colors.green.shade700
-                                                        : Colors.red.shade700,
-                                                  ),
-                                                ),
-                                              ],
-                                            ),
-                                            Column(
-                                              crossAxisAlignment:
-                                                  CrossAxisAlignment.end,
-                                              children: [
-                                                Text(
-                                                  'Deudas x Aprobar',
-                                                  style: TextStyle(
-                                                    color: Colors.grey.shade600,
-                                                  ),
-                                                ),
-                                                const SizedBox(height: 2),
-                                                Text(
-                                                  'Bs. ${clienteSeleccionado.cuentasPorCobrarPorAprobar?.toStringAsFixed(2) ?? "0.00"}',
-                                                  style: TextStyle(
-                                                    fontWeight: FontWeight.bold,
-                                                    color:
-                                                        (clienteSeleccionado
-                                                                    .creditoDisponible ??
-                                                                0) >
-                                                            0
-                                                        ? Colors.green.shade700
-                                                        : Colors.red.shade700,
-                                                  ),
-                                                ),
-                                              ],
-                                            ),
-                                          ],
-                                        ),
-                                      ],
-                                    ),
-                                  ),
-                                )
-                              else
-                                // âœ… Mostrar aviso si no puede usar crÃ©dito
-                                Container(
-                                  padding: const EdgeInsets.all(12),
-                                  decoration: BoxDecoration(
-                                    color: Colors.red.shade50,
-                                    border: Border.all(
-                                      color: Colors.red.shade300,
-                                      width: 1,
-                                    ),
-                                    borderRadius: BorderRadius.circular(8),
-                                  ),
-                                  child: Row(
-                                    children: [
-                                      Icon(
-                                        Icons.warning_amber_rounded,
-                                        color: Colors.red.shade600,
-                                        size: 20,
-                                      ),
-                                      const SizedBox(width: 8),
-                                      Expanded(
-                                        child: Text(
-                                          'Este cliente no puede usar crÃ©dito',
-                                          style: TextStyle(
-                                            fontSize: AppTextStyles.bodySmall(
-                                              context,
-                                            ).fontSize!,
-                                            color: Colors.red.shade700,
-                                            fontWeight: FontWeight.w500,
-                                          ),
-                                        ),
-                                      ),
-                                    ],
-                                  ),
-                                ),
-                            ],
-                          );
-                        },
-                      ),
-                      const SizedBox(height: 8),
-                      // âœ… NUEVO: Selector de DirecciÃ³n (solo si DELIVERY)
-                      if (_tipoEntrega == 'DELIVERY') ...[
-                        DireccionWidget(
-                          parentContext: context,
-                          direccionSeleccionada: _direccionSeleccionada,
-                          onMostrarSelectorDireccion: _mostrarSelectorDireccion,
-                          onDireccionChanged: (nuevaDireccion) {
-                            setState(() {
-                              _direccionSeleccionada = nuevaDireccion;
-                            });
-                          },
-                          cantidadDirecciones: _obtenerCantidadDirecciones(),
-                        ),
-                      ],
-                      const SizedBox(height: 4),
-                      // âœ… NUEVO: Selector de Fecha/Hora
-                      FechaHoraWidget(
-                        parentContext: context,
-                        fechaProgramada: _fechaProgramada,
-                        horaInicio: _horaInicio,
-                        horaFin: _horaFin,
-                        observaciones: _observaciones,
-                        turnoSeleccionado: _turnoSeleccionado,
-                        horaEspecificaSeleccionada: _horaEspecificaSeleccionada,
-                        onFechaProgramadaChanged: (nuevaFecha) {
-                          setState(() {
-                            _fechaProgramada = nuevaFecha;
-                          });
-                        },
-                        onTurnoChanged: (turno, hora) {
-                          setState(() {
-                            _turnoSeleccionado = turno;
-                            if (hora != null) {
-                              _horaEspecificaSeleccionada = hora;
-                              _horaInicio = TimeOfDay(hour: hora, minute: 0);
-                              _horaFin = TimeOfDay(hour: hora, minute: 0);
-                            }
-                          });
-                        },
-                        onHoraEspecificaChanged: (hora) {
-                          setState(() {
-                            _horaEspecificaSeleccionada = hora;
-                            _horaInicio = TimeOfDay(hour: hora, minute: 0);
-                            _horaFin = TimeOfDay(hour: hora, minute: 0);
-                          });
-                        },
-                        onObservacionesChanged: (nuevasObservaciones) {
-                          setState(() {
-                            _observaciones = nuevasObservaciones;
-                          });
-                        },
-                        onSeleccionarFechaPersonalizada:
-                            _seleccionarFechaPersonalizada,
-                      ),
-                      const SizedBox(height: 8),
-
-                      // Productos
-                      Text(
-                        'Productos',
-                        style: TextStyle(
-                          fontWeight: FontWeight.bold,
-                          color: colorScheme.onSurface,
-                        ),
-                      ),
-                      const SizedBox(height: 8),
-
-                      // âœ… Usar el mismo componente CarritoItemCard que en carrito_screen
-                      ...carrito.items.map((item) {
-                        final detalleConRango = carritoProvider
-                            .obtenerDetalleConRango(item.producto.id);
-
-                        return CarritoItemCard(
-                          item: item,
-                          detalleConRango: detalleConRango,
-                          isPreventista: false,
-                          showDeleteButton: false,
-                          showQuantityControls: false,
-                          onIncrement: () {},
-                          onDecrement: () {},
-                          onRemove: () {},
-                          onUpdateCantidad: (_) {},
-                        );
-                      }),
-
-                      // Resumen de montos
-                      Text(
-                        'Resumen',
-                        style: TextStyle(
-                          fontWeight: FontWeight.bold,
-                          color: colorScheme.onSurface,
-                        ),
-                      ),
-                      const SizedBox(height: 4),
-                      Card(
-                        color: colorScheme.surfaceVariant,
-                        child: Padding(
-                          padding: const EdgeInsets.all(16),
-                          child: Row(
-                            mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                            children: [
-                              Text(
-                                'Total',
-                                style: TextStyle(
-                                  fontWeight: FontWeight.bold,
-                                  color: colorScheme.onSurface,
-                                ),
-                              ),
-                              Text(
-                                'Bs. ${carrito.total.toStringAsFixed(2)}',
-                                style: TextStyle(
-                                  fontWeight: FontWeight.bold,
-                                  color: Color(0xFF4CAF50),
-                                ),
-                              ),
-                            ],
-                          ),
-                        ),
-                      ),
-
-                      const SizedBox(height: 30),
-                    ],
-                  ),
-                ),
-              ],
+  Widget _buildProductos(CarritoProvider carrito, bool esPreventista) {
+    return Container(
+      decoration: HomeEstilo.tarjeta(context),
+      child: Column(
+        children: [
+          for (final (i, item) in carrito.items.indexed) ...[
+            if (i > 0) Divider(height: 1, color: HomeEstilo.borde(context)),
+            CarritoLinea(
+              item: item,
+              esPreventista: esPreventista,
+              soloLectura: true,
             ),
-          );
-        },
-      ),
-      bottomNavigationBar: Container(
-        padding: const EdgeInsets.all(16),
-        decoration: BoxDecoration(
-          color: colorScheme.surface,
-        ),
-        child: SafeArea(
-          child: SizedBox(
-            width: double.infinity,
-            child: ElevatedButton(
-              onPressed: _isCreandoPedido ? null : _confirmarPedido,
-              style: ElevatedButton.styleFrom(
-                padding: const EdgeInsets.symmetric(vertical: 16),
-                shape: RoundedRectangleBorder(
-                  borderRadius: BorderRadius.circular(12),
-                ),
-                backgroundColor: Color(0xFF4CAF50),
-              ),
-              child: _isCreandoPedido
-                  ? const SizedBox(
-                      height: 20,
-                      width: 20,
-                      child: CircularProgressIndicator(
-                        strokeWidth: 2,
-                        valueColor: AlwaysStoppedAnimation<Color>(Colors.white),
-                      ),
-                    )
-                  : Text(
-                      editandoProforma
-                          ? 'Actualizar Proforma'
-                          : 'Confirmar Pedido',
-                      style: TextStyle(
-                        fontSize: AppTextStyles.bodyLarge(context).fontSize!,
-                        fontWeight: FontWeight.w600,
-                      ),
-                    ),
-            ),
-          ),
-        ),
+          ],
+        ],
       ),
     );
   }

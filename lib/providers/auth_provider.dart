@@ -5,7 +5,6 @@ import 'dart:convert';
 import '../models/models.dart';
 import '../models/permissions_response.dart';
 import '../services/services.dart';
-import '../services/background_notification_service.dart';
 import '../services/firebase_messaging_service.dart';
 
 class AuthProvider with ChangeNotifier {
@@ -132,23 +131,14 @@ class AuthProvider with ChangeNotifier {
         // Conectar al WebSocket después de login exitoso
         _connectWebSocket(response.data!.token);
 
-        // ✅ NUEVO: Iniciar servicio de background si es chofer
-        if (_user != null &&
-            _user!.roles != null &&
-            _user!.roles!.contains('chofer')) {
-          /* debugPrint('👷 Chofer detectado, iniciando servicio de background');*/
-          await BackgroundNotificationService.startForChofer();
-        }
-
-        // ✅ NUEVO: Registrar token FCM después de login exitoso
-        try {
-          final firebaseService = FirebaseMessagingService();
-          await firebaseService.registerDeviceToken();
-          debugPrint('✅ Token FCM registrado después de login');
-        } catch (e) {
-          debugPrint('⚠️ Error registrando token FCM: $e');
-          // No lanzar excepción, continuar con el login
-        }
+        // Token FCM en segundo plano: la primera vez Firebase lo pide a sus
+        // servidores y, con mala señal, dejaba el login cargando minutos.
+        FirebaseMessagingService()
+            .registerDeviceToken()
+            .then((_) => debugPrint('✅ Token FCM registrado después de login'))
+            .catchError((e) {
+              debugPrint('⚠️ Error registrando token FCM: $e');
+            });
 
         _isLoading = false;
         notifyListeners();
@@ -265,16 +255,6 @@ class AuthProvider with ChangeNotifier {
           _connectWebSocket(token);
         }
 
-        // ✅ NUEVO: Iniciar servicio de background si es chofer
-        if (_user != null &&
-            _user!.roles != null &&
-            _user!.roles!.contains('chofer')) {
-          /* debugPrint(
-            '👷 Chofer detectado al cargar usuario, iniciando servicio de background',
-          ); */
-          await BackgroundNotificationService.startForChofer();
-        }
-
         // ✅ NUEVO: Refrescar permisos si es necesario
         await refreshPermissionsIfNeeded();
 
@@ -337,9 +317,6 @@ class AuthProvider with ChangeNotifier {
     try {
       // Desconectar del WebSocket antes de hacer logout
       _wsService.disconnect();
-
-      // ✅ NUEVO: Detener servicio de background si está activo
-      await BackgroundNotificationService.stop();
 
       // ✅ NUEVO: Desactivar token FCM al logout
       try {
@@ -618,6 +595,20 @@ class AuthProvider with ChangeNotifier {
   /// Obtiene el mensaje descriptivo del tipo de biometría
   Future<String> getBiometricTypeMessage() async {
     return await _biometricService.getBiometricTypeMessage();
+  }
+
+  /// Vuelve a pedir las estadísticas del preventista, sin mostrar carga ni
+  /// tocar la sesión. Si falla, quedan las que había.
+  Future<void> refrescarPreventistaStats() async {
+    final json = (await _authService.getUserWithStats())?['preventista_stats'];
+    // Sin usuario: cerró sesión mientras se esperaba la respuesta
+    if (json is! Map<String, dynamic> || user == null) return;
+    try {
+      _preventistaStats = PreventistStats.fromJson(json);
+      notifyListeners();
+    } catch (e) {
+      debugPrint('❌ Error parseando preventistaStats: $e');
+    }
   }
 
   /// ✅ NUEVO: Guardar preventistaStats en SharedPreferences

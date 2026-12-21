@@ -6,7 +6,6 @@ import '../widgets/widgets.dart';
 import 'base/base_home_screen.dart';
 import 'clients/client_list_screen.dart';
 import 'perfil/perfil_screen.dart';
-import 'perfil/widgets/dialogs/logout_dialog.dart';
 import 'preventista/dashboard_preventista.dart';
 
 /// Pantalla principal para usuarios con rol ADMIN/PREVENTISTA
@@ -18,86 +17,57 @@ class HomeScreen extends BaseHomeScreen {
 }
 
 class HomeScreenState extends BaseHomeScreenState<HomeScreen> {
-  late List<Widget> _dynamicScreens;
-  late List<NavigationItem> _dynamicNavigationItems;
-  final _clientListKey =
-      GlobalKey<State>(); // ✅ Para acceder al state de ClientListScreen
+  static const int _tabInicio = 0;
+  static const int _tabClientes = 1;
+
+  final _inicioKey = GlobalKey<DashboardPreventistaState>();
+  final _clientesKey = GlobalKey<ClientListScreenState>();
 
   @override
-  List<NavigationItem> get navigationItems => _dynamicNavigationItems;
+  List<NavigationItem> get navigationItems => [
+    NavigationItem(icon: Icons.home, label: 'Inicio'),
+    NavigationItem(icon: Icons.people, label: 'Clientes'),
+    NavigationItem(icon: Icons.person, label: 'Perfil'),
+  ];
 
   @override
-  List<Widget> get screens => _dynamicScreens;
+  List<Widget> get screens => [
+    DashboardPreventista(
+      key: _inicioKey,
+      onVerClientes: () => navigateToIndex(_tabClientes),
+    ),
+    ClientListScreen(key: _clientesKey, enTab: true),
+    const PerfilScreen(enTab: true),
+  ];
 
+  /// El inicio trae su propia cabecera; los demás tabs usan la barra común.
   @override
-  PreferredSizeWidget get appBar => CustomGradientAppBar(
-    title: 'Distribuidora Paucara',
-    actions: [
-      const NotificationBadgeAction(),
-      LogoutAction(onLogout: () => LogoutDialog.show(context)),
-    ],
-  );
-
-  @override
-  void didChangeDependencies() {
-    super.didChangeDependencies();
-    _buildDynamicNavigation();
-  }
+  PreferredSizeWidget? get appBar => currentIndex == _tabInicio
+      ? null
+      : CustomGradientAppBar(
+          title: currentIndex == _tabClientes ? 'Clientes' : 'Mi perfil',
+          actions: const [NotificationBadgeAction(), CartBadgeAction()],
+        );
 
   @override
   Future<void> loadInitialData() async {
-    // ✅ OPTIMIZADO: Cargar solo estadísticas ligeras para el dashboard
-    try {
-      final clientProvider = context.read<ClientProvider>();
-      final pedidoProvider = context.read<PedidoProvider>();
-      // Contador de la campana (no bloquea la carga del dashboard)
-      context.read<NotificationProvider>().loadStats();
-      await pedidoProvider.loadStats();
-      clientProvider
-          .loadDashboardStats()
-          .then((_) {
-            debugPrint(
-              '✅ Estadísticas del dashboard cargadas (sin cargar clientes completos)',
-            );
-          })
-          .catchError((e) {
-            debugPrint('❌ Error cargando estadísticas del dashboard: $e');
-          });
-    } catch (e) {
-      debugPrint('❌ Error cargando datos iniciales: $e');
-    }
+    if (!mounted) return;
+    // Los dos manejan sus propios errores
+    await Future.wait([
+      context.read<NotificationProvider>().loadStats(),
+      context.read<PedidoProvider>().loadStats(),
+    ]);
   }
 
-  void _buildDynamicNavigation() {
-    final screens = <Widget>[
-      const DashboardPreventista(),
-      ClientListScreen(key: _clientListKey), // ✅ Pasar GlobalKey
-      const PerfilScreen(),
-    ];
-    final navItems = <NavigationItem>[
-      NavigationItem(icon: Icons.dashboard, label: 'Dashboard'),
-      NavigationItem(icon: Icons.people, label: 'Clientes'),
-      NavigationItem(icon: Icons.person, label: 'Perfil'),
-    ];
-
-    setState(() {
-      _dynamicScreens = screens;
-      _dynamicNavigationItems = navItems;
-    });
-  }
-
-  /// ✅ OPTIMIZADO: Cargar clientes SOLO cuando se selecciona la pestaña "Clientes"
   @override
   void onNavigationItemTapped(int index) {
+    final volvioAlInicio = index == _tabInicio && currentIndex != _tabInicio;
     super.onNavigationItemTapped(index);
+    if (volvioAlInicio) _inicioKey.currentState?.refrescar();
 
-    // Si se selecciona la pestaña de Clientes (índice 1)
-    if (index == 1) {
-      // Cargar clientes de forma lazy (solo si no existen)
-      final clientListState = _clientListKey.currentState;
-      if (clientListState != null) {
-        (clientListState as dynamic).loadClientsIfNeeded();
-      }
+    // Los clientes se cargan recién al abrir su pestaña
+    if (index == _tabClientes) {
+      _clientesKey.currentState?.cargarSiHaceFalta();
     }
   }
 }

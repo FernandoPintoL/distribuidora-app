@@ -1,5 +1,8 @@
-import 'package:flutter/material.dart';
+import 'package:dio/dio.dart';
+import 'package:flutter/foundation.dart';
 import 'package:flutter_local_notifications/flutter_local_notifications.dart';
+import '../config/app_urls.dart';
+import 'promocion_navegacion.dart';
 
 /// Servicio centralizado para manejar notificaciones locales (push)
 /// Soporta notificaciones de nuevas entregas, cambios de estado, y recordatorios
@@ -270,6 +273,11 @@ class LocalNotificationService {
   /// Callback cuando se toca una notificación
   void _onNotificationTap(NotificationResponse response) {
     debugPrint('🔔 Notificación tocada: ${response.payload}');
+    final payload = response.payload ?? '';
+    if (payload.startsWith('producto_')) {
+      final productoId = int.tryParse(payload.substring('producto_'.length));
+      if (productoId != null) PromocionNavegacion.abrirProducto(productoId);
+    }
     // Aquí se podría navegar a una pantalla específica
     // basada en el payload de la notificación
   }
@@ -330,6 +338,43 @@ class LocalNotificationService {
     );
   }
 
+  /// URL absoluta de la imagen, o null si no hay una imagen propia.
+  /// Las imágenes subidas desde el panel llegan como ruta relativa (/storage/…)
+  /// y el ícono por defecto del backend no se muestra en grande.
+  static String? resolverUrlImagen(String? url, {required String baseWeb}) {
+    if (url == null || url.isEmpty || url.endsWith('/ic_notification.png')) {
+      return null;
+    }
+    if (!url.startsWith('/')) return url;
+    return '${baseWeb.replaceAll(RegExp(r'/+$'), '')}$url';
+  }
+
+  /// Descarga la imagen; ante cualquier fallo devuelve null para que la
+  /// notificación se muestre igual, solo con texto.
+  Future<Uint8List?> _descargarImagen(String? imageUrl) async {
+    if (imageUrl == null) return null;
+    try {
+      final url = resolverUrlImagen(imageUrl, baseWeb: AppUrls.baseUrlWeb);
+      if (url == null) return null;
+      final response = await Dio(
+        BaseOptions(
+          connectTimeout: const Duration(seconds: 5),
+          receiveTimeout: const Duration(seconds: 10),
+          responseType: ResponseType.bytes,
+        ),
+      ).get<List<int>>(url);
+      final tipo = response.headers.value(Headers.contentTypeHeader) ?? '';
+      final bytes = response.data;
+      if (!tipo.startsWith('image/') || bytes == null || bytes.isEmpty) {
+        return null;
+      }
+      return Uint8List.fromList(bytes);
+    } catch (e) {
+      debugPrint('⚠️ No se pudo descargar la imagen de la notificación: $e');
+      return null;
+    }
+  }
+
   /// Método privado para mostrar notificación
   Future<void> _showNotification({
     required int id,
@@ -353,13 +398,20 @@ class LocalNotificationService {
       final Importance importance = _getImportanceForChannel(channelId);
       final Priority priority = _getPriorityForChannel(channelId);
 
-      // ✅ NUEVO: Mostrar texto grande (BigText) siempre
-      // Nota: Las URLs de imagen se mostrarán pero como notificación grande de texto
-      // El ícono pequeño es @drawable/ic_notification que ya tenemos
-      final styleInformation = BigTextStyleInformation(
-        body,
-        contentTitle: title,
-      );
+      // Con imagen se muestra en grande, igual que la muestra Firebase con la
+      // app cerrada. Sin imagen (o si no se pudo descargar), texto grande.
+      final bytesImagen = await _descargarImagen(imageUrl);
+      final imagen = bytesImagen != null
+          ? ByteArrayAndroidBitmap(bytesImagen)
+          : null;
+      final StyleInformation styleInformation = imagen != null
+          ? BigPictureStyleInformation(
+              imagen,
+              contentTitle: title,
+              summaryText: body,
+              hideExpandedLargeIcon: true,
+            )
+          : BigTextStyleInformation(body, contentTitle: title);
 
       final AndroidNotificationDetails androidDetails =
           AndroidNotificationDetails(
@@ -371,6 +423,7 @@ class LocalNotificationService {
             enableVibration: _shouldVibrate(channelId),
             playSound: true,
             styleInformation: styleInformation,
+            largeIcon: imagen,
             showWhen: true,
             autoCancel: true,
           );
@@ -995,13 +1048,17 @@ class LocalNotificationService {
     required String descripcion,
     required String tipo,
     String? imageUrl,
+    int? productoId,
   }) async {
     await _showNotification(
       id: notificacionId,
       title: titulo,
       body: descripcion,
       channelId: 'notificaciones_recurrentes',
-      payload: 'notificacion_recurrente_$notificacionId',
+      // Con producto, tocarla abre su detalle (ver _onNotificationTap)
+      payload: productoId != null
+          ? 'producto_$productoId'
+          : 'notificacion_recurrente_$notificacionId',
       imageUrl: imageUrl,
     );
   }
@@ -1112,6 +1169,25 @@ class LocalNotificationService {
     );
   }
 
+  /// Notificación al chofer: su entrega cambió de estado (p. ej. finalizada desde la web)
+  Future<void> showEntregaEstadoChoferNotification({
+    required int entregaId,
+    required String entregaNumero,
+    String? estadoCodigo,
+    required String estadoNombre,
+  }) async {
+    final finalizada = estadoCodigo == 'ENTREGADO';
+    await _showNotification(
+      id: entregaId,
+      title: finalizada ? '✅ Entrega Finalizada' : '📊 Tu entrega cambió de estado',
+      body: finalizada
+          ? 'La entrega $entregaNumero fue finalizada desde la oficina.'
+          : 'La entrega $entregaNumero ahora está: $estadoNombre',
+      channelId: 'cambio_estados',
+      payload: 'delivery_$entregaId',
+    );
+  }
+
   /// ✅ NUEVO: Mostrar notificación al cliente que su venta está lista
   Future<void> showClienteEntregaListoNotification({
     required String ventaNumero,
@@ -1143,13 +1219,21 @@ class LocalNotificationService {
   }) async {
     final cliente = clienteNombre ?? 'Cliente';
     final chofer = choferNombre ?? 'Chofer';
-    final tipo = tipoConfirmacion ?? 'COMPLETA';
-    final body =
-        '✅ Venta #$ventaNumero de $cliente confirmada por $chofer - $tipo';
+
+    // Título y texto según el resultado de la visita (mismos textos que la web)
+    final (titulo, body) = switch (tipoConfirmacion) {
+      'RECHAZADO' => ('❌ Venta rechazada', 'Venta #$ventaNumero rechazada por $cliente. Chofer: $chofer'),
+      'DEVOLUCION_PARCIAL' => ('⚠️ Venta con devolución parcial', 'Venta #$ventaNumero de $cliente con devolución parcial. Chofer: $chofer'),
+      'CLIENTE_CERRADO' => ('🏪 Local cerrado', 'Venta #$ventaNumero - local cerrado ($cliente). Chofer: $chofer'),
+      'NO_CONTACTADO' => ('📞 Cliente no contactado', 'Venta #$ventaNumero - no se contactó a $cliente. Chofer: $chofer'),
+      _ => ('✅ Venta entregada', 'Venta #$ventaNumero entregada a $cliente. Chofer: $chofer'),
+    };
 
     await _showNotification(
-      id: ventaNumero.hashCode,
-      title: '✅ Venta Confirmada como Entregada',
+      // ID propio: con ventaNumero.hashCode lo pisaba el aviso del preventista
+      // (u otro aviso de la misma venta) cuando un usuario recibe ambos
+      id: 'venta_confirmada_entrega_$ventaNumero'.hashCode,
+      title: titulo,
       body: body,
       channelId: 'cambio_estados',
       payload: 'venta_confirmada_$ventaNumero',
@@ -1285,6 +1369,23 @@ class LocalNotificationService {
       body: body,
       channelId: 'cambio_estados',
       payload: 'entrega_salido_preventista_$ventaNumero',
+    );
+  }
+
+  /// Aviso con título y mensaje ya armados por el backend (préstamos, devoluciones)
+  Future<void> showAvisoArmado({
+    required int id,
+    required String titulo,
+    required String mensaje,
+    required String channelId,
+    required String payload,
+  }) async {
+    await _showNotification(
+      id: id,
+      title: titulo,
+      body: mensaje,
+      channelId: channelId,
+      payload: payload,
     );
   }
 
@@ -1444,14 +1545,14 @@ class LocalNotificationService {
   Future<void> showStockDisponibleNotification({
     required String titulo,
     required String body,
-    required String compraNumero,
+    required String clave,
   }) async {
     await _showNotification(
-      id: compraNumero.hashCode,
+      id: 'stock_$clave'.hashCode,
       title: titulo,
       body: body,
       channelId: 'stock_disponible',
-      payload: 'stock_$compraNumero',
+      payload: 'stock_disponible',
     );
   }
 }

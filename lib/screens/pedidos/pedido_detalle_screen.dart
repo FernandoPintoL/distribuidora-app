@@ -1,18 +1,22 @@
 import 'package:flutter/material.dart';
-import 'package:flutter/scheduler.dart';
+import 'package:intl/intl.dart';
 import 'package:provider/provider.dart';
+import '../../models/models.dart';
 import '../../providers/providers.dart';
-import '../../models/pedido.dart'; // NUEVO: Para el tipo Pedido en _abrirMapa
+import '../../widgets/map_location_selector.dart';
 import '../../widgets/widgets.dart';
-import '../../widgets/dialogs/renovacion_reservas_dialog.dart';
-import '../../widgets/map_location_selector.dart'; // NUEVO: Para mapa
-import '../../utils/phone_utils.dart'; // NUEVO: Para contacto
-import '../../config/app_urls.dart'; // NUEVO: Para URLs
-import '../../extensions/theme_extension.dart'; // AGREGADO para dark mode
-import '../ventas/venta_detalle_screen.dart'; // NUEVO: Para ver detalles de venta
-import '../ventas/venta_detalle/cliente_avatar_widget.dart'; // NUEVO: Avatar del cliente
-import 'pedido_detalle/widgets/index.dart'; // REFACTORIZADO: Widgets separados
+import '../cliente/widgets/home/home_estilo.dart';
+import '../products/widgets/catalogo_grilla.dart';
+import '../products/widgets/rangos_precio.dart';
+import '../ventas/venta_detalle_screen.dart';
+import 'helpers/formatters.dart';
+import 'widgets/entrega_piezas.dart';
+import 'widgets/pago_widget.dart';
+import 'widgets/pedido_estado_etiqueta.dart';
+import 'widgets/pedido_piezas.dart';
+import 'widgets/resumen_piezas.dart';
 
+/// Detalle de un pedido: estado, entrega, productos y total.
 class PedidoDetalleScreen extends StatefulWidget {
   final int pedidoId;
 
@@ -23,634 +27,280 @@ class PedidoDetalleScreen extends StatefulWidget {
 }
 
 class _PedidoDetalleScreenState extends State<PedidoDetalleScreen> {
-  // Estado para el flujo de conversiÃ³n
-  bool _showRenovacionDialog = false;
+  /// Se están trayendo los productos al carrito o extendiendo la reserva.
+  bool _ocupado = false;
+
+  /// El cliente ya sabe quién es: sus datos solo le sirven al preventista.
+  late final bool _esCliente =
+      (context.read<AuthProvider>().user?.roles ?? const []).any(
+        (rol) => rol.toLowerCase() == 'cliente',
+      );
 
   @override
   void initState() {
     super.initState();
-    print("Iniciando detalle de pedido ID: ${widget.pedidoId}");
-    // Usar SchedulerBinding para posponer la carga despuÃ©s de que termine la construcciÃ³n
-    SchedulerBinding.instance.addPostFrameCallback((_) {
-      _cargarPedido();
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) _cargar();
     });
   }
 
-  Color _parseHexColor(String? hexColor) {
-    if (hexColor == null) return Colors.transparent;
+  Future<void> _cargar() =>
+      context.read<PedidoProvider>().loadPedido(widget.pedidoId);
+
+  void _avisar(String mensaje) {
+    ScaffoldMessenger.of(context)
+      ..hideCurrentSnackBar()
+      ..showSnackBar(SnackBar(content: Text(mensaje)));
+  }
+
+  /// Abre el carrito con los productos del pedido: ahí se cambian y se guardan.
+  Future<void> _editar(Pedido pedido) async {
+    final carrito = context.read<CarritoProvider>();
+    setState(() => _ocupado = true);
+    var cargado = false;
     try {
-      final hex = hexColor.replaceFirst('#', '');
-      return Color(int.parse('FF$hex', radix: 16));
+      cargado = await carrito.cargarProformaEnCarrito(pedido);
     } catch (e) {
-      return Colors.transparent;
+      debugPrint('❌ [PedidoDetalle] Error al editar productos: $e');
     }
-  }
-
-  Future<void> _cargarPedido() async {
-    final pedidoProvider = context.read<PedidoProvider>();
-    await pedidoProvider.loadPedido(widget.pedidoId);
-  }
-
-  Future<void> _onRefresh() async {
-    await _cargarPedido();
+    if (!mounted) return;
+    setState(() => _ocupado = false);
+    if (!cargado) {
+      _avisar(carrito.errorMessage ?? 'No se pudo abrir el pedido para editar');
+      return;
+    }
+    await Navigator.pushNamed(context, '/carrito');
+    // Al volver sin guardar, por si cambió en el servidor
+    if (mounted) await _cargar();
   }
 
   Future<void> _extenderReserva() async {
-    final pedidoProvider = context.read<PedidoProvider>();
-
-    final confirm = await showDialog<bool>(
+    final pedidos = context.read<PedidoProvider>();
+    final confirmado = await showDialog<bool>(
       context: context,
       builder: (context) => AlertDialog(
-        title: const Text('Extender Reserva'),
+        title: const Text('Extender reserva'),
         content: const Text(
-          'Â¿Deseas extender el tiempo de reserva de stock para este pedido?',
+          '¿Quieres que guardemos estos productos por más tiempo?',
         ),
         actions: [
           TextButton(
             onPressed: () => Navigator.pop(context, false),
             child: const Text('Cancelar'),
           ),
-          ElevatedButton(
+          FilledButton(
             onPressed: () => Navigator.pop(context, true),
             child: const Text('Extender'),
           ),
         ],
       ),
     );
-
-    if (confirm == true && mounted) {
-      final success = await pedidoProvider.extenderReserva(widget.pedidoId);
-
-      if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(
-            content: Text(
-              success
-                  ? 'Reserva extendida exitosamente'
-                  : pedidoProvider.errorMessage ?? 'Error al extender reserva',
-            ),
-            backgroundColor: success ? Colors.green : Colors.red,
-          ),
-        );
-      }
-    }
-  }
-
-  /// Convertir proforma a venta
-  Future<void> _convertirAVenta() async {
-    final pedidoProvider = context.read<PedidoProvider>();
-    final pedido = pedidoProvider.pedidoActual;
-
-    if (pedido == null) return;
-
-    try {
-      // Intentar confirmaciÃ³n
-      final success = await pedidoProvider.confirmarProforma(
-        proformaId: pedido.id,
-      );
-
-      if (!mounted) return;
-
-      if (success) {
-        // âœ… Ã‰xito - Recargar y mostrar mensaje
-        await _cargarPedido();
-
-        ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(
-            content: Text('âœ… Proforma convertida a venta exitosamente'),
-            backgroundColor: Colors.green,
-          ),
-        );
-      } else if (pedidoProvider.errorCode == 'RESERVAS_EXPIRADAS') {
-        // âš ï¸ Reservas expiradas - Mostrar diÃ¡logo de renovaciÃ³n
-        setState(() {
-          _showRenovacionDialog = true;
-        });
-      } else {
-        // âŒ Otro error
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(
-            content: Text(
-              pedidoProvider.errorMessage ?? 'Error al convertir proforma',
-            ),
-            backgroundColor: Colors.red,
-          ),
-        );
-      }
-    } catch (e) {
-      if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(
-            content: Text('Error: ${e.toString()}'),
-            backgroundColor: Colors.red,
-          ),
-        );
-      }
-    }
-  }
-
-  /// Renovar reservas expiradas
-  Future<void> _renovarReservas() async {
-    final pedidoProvider = context.read<PedidoProvider>();
-    final pedido = pedidoProvider.pedidoActual;
-
-    if (pedido == null) return;
-
-    try {
-      final success = await pedidoProvider.renovarReservas(pedido.id);
-
-      if (!mounted) return;
-
-      if (success) {
-        // âœ… Reservas renovadas - Cerrar diÃ¡logo y reintentar conversiÃ³n
-        setState(() {
-          _showRenovacionDialog = false;
-        });
-
-        ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(
-            content: Text(
-              'âœ… Reservas renovadas. Reintentando conversiÃ³n...',
-            ),
-            backgroundColor: Colors.blue,
-          ),
-        );
-
-        // Esperar un poco y reintentar conversiÃ³n automÃ¡ticamente
-        await Future.delayed(const Duration(milliseconds: 1500));
-
-        if (!mounted) return;
-
-        // Reintentar conversiÃ³n
-        await _convertirAVenta();
-      } else {
-        // âŒ Error al renovar
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(
-            content: Text(
-              pedidoProvider.errorMessage ?? 'Error al renovar reservas',
-            ),
-            backgroundColor: Colors.red,
-          ),
-        );
-      }
-    } catch (e) {
-      if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(
-            content: Text('Error: ${e.toString()}'),
-            backgroundColor: Colors.red,
-          ),
-        );
-      }
-    }
-  }
-
-  /// âœ… NUEVO: Navegar a ProductListScreen para editar carrito y actualizar proforma
-  Future<void> _editarProductos() async {
-    final pedidoProvider = context.read<PedidoProvider>();
-    final carritoProvider = context.read<CarritoProvider>();
-    final pedido = pedidoProvider.pedidoActual;
-
-    if (pedido == null) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(
-          content: Text('Error: Pedido no encontrado'),
-          backgroundColor: Colors.red,
-        ),
-      );
-      return;
-    }
-
-    try {
-      // 1. Cargar la proforma en el carrito (esto limpia y carga los items automÃ¡ticamente)
-      final cargadoExitosamente = await carritoProvider.cargarProformaEnCarrito(
-        pedido,
-      );
-
-      if (!cargadoExitosamente) {
-        if (mounted) {
-          ScaffoldMessenger.of(context).showSnackBar(
-            SnackBar(
-              content: Text(
-                carritoProvider.errorMessage ??
-                    'Error al cargar proforma en carrito',
-              ),
-              backgroundColor: Colors.red,
-            ),
-          );
-        }
-        return;
-      }
-
-      debugPrint(
-        'ðŸ“¥ Carrito cargado con ${pedido.detalles.length} items de la proforma',
-      );
-
-      // 2. Abrir el carrito con los productos de la proforma: ahí se cambian
-      //    cantidades, se agregan productos (botón +) y se guarda con
-      //    "Guardar cambios" (o "Cambiar entrega" para ir al Resumen).
-      if (!mounted) return;
-      await Navigator.pushNamed(context, '/carrito');
-
-      // 3. Al volver sin guardar, refrescar el detalle por si cambió en el servidor
-      if (mounted) await _cargarPedido();
-    } catch (e) {
-      debugPrint('âŒ Error al editar productos: $e');
-      if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(
-            content: Text('Error: ${e.toString()}'),
-            backgroundColor: Colors.red,
-          ),
-        );
-      }
-    }
-  }
-
-  /// âœ… NUEVO: Navegar a detalles de venta
-  Future<void> _irADetallesVenta(int ventaId) async {
+    if (confirmado != true || !mounted) return;
+    setState(() => _ocupado = true);
+    final bien = await pedidos.extenderReserva(widget.pedidoId);
     if (!mounted) return;
+    setState(() => _ocupado = false);
+    _avisar(
+      bien
+          ? 'Reserva extendida'
+          : pedidos.errorMessage ?? 'No se pudo extender la reserva',
+    );
+  }
 
-    await Navigator.push(
-      context,
-      MaterialPageRoute(
-        builder: (context) => VentaDetalleScreen(ventaId: ventaId),
+  void _verVenta(int ventaId) => Navigator.push(
+    context,
+    MaterialPageRoute(builder: (_) => VentaDetalleScreen(ventaId: ventaId)),
+  );
+
+  @override
+  Widget build(BuildContext context) {
+    final provider = context.watch<PedidoProvider>();
+    // El provider guarda el último que se abrió: hasta que llegue este no vale
+    final actual = provider.pedidoActual;
+    final pedido = actual?.id == widget.pedidoId ? actual : null;
+
+    return Scaffold(
+      appBar: CustomGradientAppBar(title: 'Pedido #${widget.pedidoId}'),
+      body: pedido != null
+          ? _buildDetalle(pedido)
+          : provider.errorMessage != null && !provider.isLoading
+          ? CatalogoMensaje(
+              icono: Icons.cloud_off_outlined,
+              titulo: 'No se pudo cargar el pedido',
+              detalle: provider.errorMessage,
+              accion: 'Reintentar',
+              onAccion: _cargar,
+            )
+          : Center(
+              child: CircularProgressIndicator(
+                color: HomeEstilo.acento(context),
+              ),
+            ),
+      bottomNavigationBar: pedido == null ? null : _buildAcciones(pedido),
+    );
+  }
+
+  Widget _buildDetalle(Pedido pedido) {
+    final aviso = _buildAviso(pedido);
+    final observaciones = pedido.observaciones?.trim() ?? '';
+
+    return RefreshIndicator(
+      onRefresh: _cargar,
+      color: HomeEstilo.acento(context),
+      child: ListView(
+        physics: const AlwaysScrollableScrollPhysics(),
+        padding: const EdgeInsets.all(16),
+        children: [
+          if (aviso != null) ...[aviso, const SizedBox(height: 12)],
+          _buildDatos(pedido),
+          if (!_esCliente && pedido.cliente != null) ...[
+            const ResumenTitulo('Cliente'),
+            ClienteTarjeta(
+              nombre: pedido.cliente!.nombre,
+              foto: pedido.cliente!.fotoPerfil,
+              localidad: pedido.cliente!.localidad?.nombre,
+              telefono: pedido.cliente!.telefono,
+            ),
+          ],
+          ResumenTitulo(pedido.tipoEntrega == 'PICKUP' ? 'Retiro' : 'Entrega'),
+          _buildEntrega(pedido),
+          ResumenTitulo('Productos (${pedido.detalles.length})'),
+          PedidoProductos([
+            for (final item in pedido.detalles) PedidoLinea.pedido(item),
+          ]),
+          if (pedido.reservas.isNotEmpty) ...[
+            const ResumenTitulo('Productos reservados'),
+            _buildReservas(pedido),
+          ],
+          if (observaciones.isNotEmpty) ...[
+            const ResumenTitulo('Observaciones'),
+            PedidoTexto(observaciones),
+          ],
+          const SizedBox(height: 24),
+          PedidoDatos.totales(
+            context,
+            subtotal: pedido.subtotal,
+            descuento: pedido.descuento,
+            total: pedido.total,
+          ),
+        ],
       ),
     );
   }
 
-  @override
-  Widget build(BuildContext context) {
-    final colorScheme = context.colorScheme;
-    final isDark = context.isDark;
+  Widget? _buildAviso(Pedido pedido) {
+    final rechazo = pedido.observacionesRechazo?.trim() ?? '';
+    if (pedido.estadoCodigo == 'RECHAZADA' || rechazo.isNotEmpty) {
+      return PedidoAviso(
+        icono: Icons.cancel_outlined,
+        titulo: 'Pedido rechazado',
+        texto: rechazo.isEmpty ? 'No se indicó el motivo.' : rechazo,
+        color: PedidoAviso.rojo(context),
+      );
+    }
+    if (pedido.estadoCodigo == 'PENDIENTE') {
+      return const PedidoAviso(
+        texto:
+            'Está pendiente de aprobación. Todavía se pueden cambiar los '
+            'productos.',
+      );
+    }
+    return null;
+  }
 
-    return Consumer<PedidoProvider>(
-      builder: (context, pedidoProvider, _) {
-        final pedido = pedidoProvider.pedidoActual;
-        final estadoLogisticoColor = pedido?.estadoLogistico?.color != null
-            ? _parseHexColor(pedido?.estadoLogistico?.color)
-            : colorScheme.primary;
+  Widget _buildDatos(Pedido pedido) {
+    final pago = PoliticaPago.nombres[pedido.politicaPago];
+    final creador = pedido.usuarioCreador?.name;
+    return PedidoDatos([
+      ('Estado', PedidoEstadoEtiqueta(pedido)),
+      (
+        'Hecho el',
+        PedidoDatos.texto(
+          DateFormat(
+            'dd/MM/yyyy, HH:mm',
+          ).format(pedido.fechaCreacion.toLocal()),
+        ),
+      ),
+      if (pedido.puedeVencer)
+        (
+          'Vence',
+          PedidoDatos.texto(PedidosFormatters.dia(pedido.fechaVencimiento!)),
+        ),
+      if (pago != null) ('Pago', PedidoDatos.texto(pago)),
+      if (pedido.esVenta) ('Venta', PedidoDatos.texto('#${pedido.ventaId}')),
+      if (!_esCliente) ...[
+        if (pedido.preventista != null)
+          ('Preventista', PedidoDatos.texto(pedido.preventista!)),
+        if (creador != null) ('Creado por', PedidoDatos.texto(creador)),
+      ],
+    ]);
+  }
 
-        return Scaffold(
-          appBar: AppBar(
-            title: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text('Pedido #${widget.pedidoId}'),
-                if (pedido?.estadoLogistico != null)
-                  Text(
-                    pedido!.estadoLogistico!.nombre,
-                    style: const TextStyle(
-                      fontSize: 12,
-                      fontWeight: FontWeight.w400,
-                    ),
-                  ),
-              ],
-            ),
-            backgroundColor: estadoLogisticoColor.withOpacity(0.85),
-            elevation: 0,
-            actions: [RefreshAction(isLoading: false, onRefresh: _onRefresh)],
-          ),
-          bottomNavigationBar: Consumer<PedidoProvider>(
-            builder: (context, pedidoProvider, _) {
-              final pedido = pedidoProvider.pedidoActual;
-              // âœ… ACTUALIZADO: Permitir editar solo si estÃ¡ en PENDIENTE
-              final puedeEditarProductos = pedido?.estadoCodigo == 'PENDIENTE';
-
-              if (pedido == null) {
-                return const SizedBox.shrink();
-              }
-
-              return Container(
-                padding: const EdgeInsets.all(16),
-                decoration: BoxDecoration(
-                  color: colorScheme.surface,
-                ),
-                child: SafeArea(
-                  child: Column(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      // âœ… NUEVO: BotÃ³n para editar productos (solo en PENDIENTE)
-                      if (puedeEditarProductos) ...[
-                        ElevatedButton.icon(
-                          onPressed: _editarProductos,
-                          icon: const Icon(Icons.edit),
-                          label: const Text('Editar Productos'),
-                          style: ElevatedButton.styleFrom(
-                            padding: const EdgeInsets.symmetric(vertical: 16),
-                            backgroundColor: Theme.of(context).primaryColor,
-                            minimumSize: const Size(double.infinity, 50),
-                          ),
-                        ),
-                        const SizedBox(height: 12),
-                      ],
-                      if (pedido.puedeExtenderReservas)
-                        ElevatedButton.icon(
-                          onPressed: _extenderReserva,
-                          icon: const Icon(Icons.access_time),
-                          label: const Text('Extender Reserva'),
-                          style: ElevatedButton.styleFrom(
-                            padding: const EdgeInsets.symmetric(vertical: 16),
-                            backgroundColor: Colors.orange,
-                            minimumSize: const Size(double.infinity, 50),
-                          ),
-                        ),
-                      // âœ… NUEVO: BotÃ³n para reportar producto daÃ±ado (si es una venta confirmada)
-                      if (pedido.venta != null) ...[
-                        const SizedBox(height: 2),
-                        Row(
-                          children: [
-                            Expanded(
-                              child: ElevatedButton.icon(
-                                onPressed: () =>
-                                    _irADetallesVenta(pedido.venta!.id),
-                                icon: const Icon(Icons.receipt_long),
-                                label: const Text('Ver Venta'),
-                                style: ElevatedButton.styleFrom(
-                                  padding: const EdgeInsets.symmetric(
-                                    vertical: 16,
-                                  ),
-                                  backgroundColor: Colors.blue,
-                                  minimumSize: const Size(double.infinity, 50),
-                                ),
-                              ),
-                            ),
-                          ],
-                        ),
-                      ],
-                    ],
-                  ),
-                ),
-              );
-            },
-          ),
-          body: Stack(
-            children: [
-              Consumer<PedidoProvider>(
-                builder: (context, pedidoProvider, child) {
-                  if (pedidoProvider.isLoading &&
-                      pedidoProvider.pedidoActual == null) {
-                    return const Center(child: CircularProgressIndicator());
-                  }
-
-                  if (pedidoProvider.errorMessage != null &&
-                      pedidoProvider.pedidoActual == null) {
-                    return ErrorStateWidget(
-                      error: pedidoProvider.errorMessage!,
-                      onRetry: _cargarPedido,
-                      parentContext: context,
-                    );
-                  }
-
-                  final pedido = pedidoProvider.pedidoActual;
-                  if (pedido == null) {
-                    return const Center(child: Text('Pedido no encontrado'));
-                  }
-
-                  return RefreshIndicator(
-                    onRefresh: _onRefresh,
-                    child: SingleChildScrollView(
-                      physics: const AlwaysScrollableScrollPhysics(),
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          // âœ… CABECERA: Estado, Cliente, DirecciÃ³n y Botones (formato venta_cliente_header_widget)
-                          if (pedido.cliente != null)
-                            Padding(
-                              padding: const EdgeInsets.symmetric(
-                                horizontal: 16,
-                                vertical: 8,
-                              ),
-                              child: Card(
-                                child: Padding(
-                                  padding: const EdgeInsets.all(12),
-                                  child: Column(
-                                    crossAxisAlignment:
-                                        CrossAxisAlignment.start,
-                                    children: [
-                                      ClienteAvatarWidget(
-                                        clienteNombre: pedido.cliente?.nombre,
-                                        clienteFotoPerfil:
-                                            pedido.cliente?.fotoPerfil,
-                                        clienteLocalidad: pedido
-                                            .direccionEntrega
-                                            ?.localidad
-                                            ?.nombre,
-                                        clienteObservaciones: pedido
-                                            .direccionEntrega
-                                            ?.observaciones,
-                                      ),
-                                      const Divider(),
-                                      // Botones de Contacto
-                                      if (pedido.cliente?.telefono != null) ...[
-                                        Row(
-                                          mainAxisAlignment:
-                                              MainAxisAlignment.spaceEvenly,
-                                          children: [
-                                            Tooltip(
-                                              message: 'Llamar',
-                                              child: IconButton(
-                                                icon: const Icon(Icons.phone),
-                                                color: Colors.green,
-                                                onPressed: () =>
-                                                    PhoneUtils.llamarCliente(
-                                                      context,
-                                                      pedido.cliente?.telefono,
-                                                    ),
-                                                constraints:
-                                                    const BoxConstraints(
-                                                      minWidth: 40,
-                                                      minHeight: 40,
-                                                    ),
-                                              ),
-                                            ),
-                                            Tooltip(
-                                              message: 'WhatsApp',
-                                              child: IconButton(
-                                                icon: const Icon(Icons.chat),
-                                                color: Colors.green,
-                                                onPressed: () =>
-                                                    PhoneUtils.enviarWhatsApp(
-                                                      context,
-                                                      pedido.cliente?.telefono,
-                                                    ),
-                                                constraints:
-                                                    const BoxConstraints(
-                                                      minWidth: 40,
-                                                      minHeight: 40,
-                                                    ),
-                                              ),
-                                            ),
-                                            // ✅ Botón Mapa (solo si hay dirección con coordenadas)
-                                            if (pedido
-                                                        .direccionEntrega
-                                                        ?.latitud !=
-                                                    null &&
-                                                pedido
-                                                        .direccionEntrega
-                                                        ?.longitud !=
-                                                    null)
-                                              Tooltip(
-                                                message: 'Ver en Mapa',
-                                                child: IconButton(
-                                                  icon: const Icon(Icons.map),
-                                                  color: Colors.lightGreen,
-                                                  onPressed: () =>
-                                                      _abrirMapa(pedido),
-                                                  constraints:
-                                                      const BoxConstraints(
-                                                        minWidth: 40,
-                                                        minHeight: 40,
-                                                      ),
-                                                ),
-                                              ),
-                                          ],
-                                        ),
-                                      ],
-                                    ],
-                                  ),
-                                ),
-                              ),
-                            ),
-
-                          // Fecha programada
-                          if (pedido.fechaProgramada != null)
-                            FechaProgramadaSection(
-                              pedido: pedido,
-                              parentContext: context,
-                            ),
-
-                          // Observaciones de Rechazo (prioridad) o Observaciones
-                          if (pedido.observacionesRechazo != null &&
-                              pedido.observacionesRechazo!.isNotEmpty)
-                            Padding(
-                              padding: const EdgeInsets.symmetric(
-                                horizontal: 16.0,
-                              ),
-                              child: ObservacionesSection(
-                                observaciones: pedido.observacionesRechazo!,
-                                parentContext: context,
-                                isRechazo: true,
-                                estadoLogisticoColor:
-                                    pedido.estadoLogistico?.color,
-                              ),
-                            )
-                          else if (pedido.observaciones != null &&
-                              pedido.observaciones!.isNotEmpty)
-                            Padding(
-                              padding: const EdgeInsets.symmetric(
-                                horizontal: 16.0,
-                              ),
-                              child: ObservacionesSection(
-                                observaciones: pedido.observaciones!,
-                                parentContext: context,
-                                estadoLogisticoColor:
-                                    pedido.estadoLogistico?.color,
-                              ),
-                            ),
-
-                          // Productos
-                          ProductosSection(
-                            pedido: pedido,
-                            parentContext: context,
-                          ),
-
-                          // Reservas de stock
-                          if (pedido.reservas.isNotEmpty)
-                            ReservasSection(
-                              pedido: pedido,
-                              parentContext: context,
-                            ),
-
-                          // Resumen de montos
-                          ResumenSection(
-                            pedido: pedido,
-                            parentContext: context,
-                          ),
-
-                          const SizedBox(height: 100),
-                        ],
-                      ),
-                    ),
-                  );
-                },
-              ),
-              // DiÃ¡logo de renovaciÃ³n superpuesto
-              if (_showRenovacionDialog)
-                Consumer<PedidoProvider>(
-                  builder: (context, pedidoProvider, _) {
-                    final pedido = pedidoProvider.pedidoActual;
-                    return Dialog(
-                      child: RenovacionReservasDialog(
-                        proformaNumero: pedido?.numero ?? 'N/A',
-                        reservasExpiradas:
-                            pedidoProvider.errorData?['reservas_expiradas'] ??
-                            1,
-                        isLoading: pedidoProvider.isRenovandoReservas,
-                        onRenovar: _renovarReservas,
-                        onCancelar: () {
-                          setState(() {
-                            _showRenovacionDialog = false;
-                          });
-                          pedidoProvider.limpiarErrores();
-                        },
-                      ),
-                    );
-                  },
-                ),
-            ],
-          ),
-        );
-      },
+  Widget _buildEntrega(Pedido pedido) {
+    final cliente = pedido.cliente;
+    final fecha = pedido.fechaEntregaSolicitada;
+    return EntregaTarjeta(
+      retiro: pedido.tipoEntrega == 'PICKUP',
+      cuando: fecha == null
+          ? null
+          : PedidosFormatters.cuando(fecha, pedido.horaEntregaSolicitada),
+      direccion: pedido.direccionEntrega,
+      enMapa: (latitud, longitud) => MapLocation(
+        latitude: latitud,
+        longitude: longitud,
+        title: cliente?.nombre ?? 'Entrega',
+        subtitle: '${pedido.id}',
+        isSelected: false,
+        razonSocial: cliente?.razonSocial,
+        telefono: cliente?.telefono,
+        ventaId: pedido.id,
+        markerColor: '#1E90FF',
+        fotoPerfil: EntregaTarjeta.urlFoto(cliente?.fotoPerfil),
+      ),
     );
   }
 
-  Future<void> _abrirMapa(Pedido pedido) async {
-    try {
-      if (mounted) {
-        final fotoPerfil = pedido.cliente?.fotoPerfil != null
-            ? '${AppUrls.baseUrlImg}${pedido.cliente!.fotoPerfil}'
-            : null;
-
-        final ubicacionPedido = MapLocation(
-          latitude: pedido.direccionEntrega!.latitud!,
-          longitude: pedido.direccionEntrega!.longitud!,
-          title: pedido.cliente?.nombre ?? 'Sin nombre',
-          subtitle: pedido.id.toString(),
-          isSelected: false,
-          razonSocial: pedido.cliente?.razonSocial,
-          telefono: pedido.cliente?.telefono,
-          ventaId: pedido.id,
-          markerColor: '#1E90FF',
-          fotoPerfil: fotoPerfil,
-        );
-
-        showDialog(
-          context: context,
-          barrierDismissible: true,
-          builder: (BuildContext context) {
-            return Scaffold(
-              body: MapLocationSelector(
-                initialLatitude: pedido.direccionEntrega!.latitud!,
-                initialLongitude: pedido.direccionEntrega!.longitud!,
-                additionalLocations: [ubicacionPedido],
-                onLocationSelected: (lat, lng, address) {
-                  Navigator.pop(context);
-                  ScaffoldMessenger.of(context).showSnackBar(
-                    SnackBar(
-                      content: Text('📍 ${address ?? "Ubicación: $lat, $lng"}'),
-                      duration: const Duration(seconds: 2),
-                    ),
-                  );
-                },
+  Widget _buildReservas(Pedido pedido) {
+    return PedidoDatos([
+      for (final reserva in pedido.reservas)
+        (
+          '${reserva.cantidad} u.',
+          Column(
+            crossAxisAlignment: CrossAxisAlignment.end,
+            children: [
+              PedidoDatos.texto(reserva.producto?.nombre ?? 'Producto'),
+              Text(
+                reserva.estaVencida
+                    ? 'Reserva vencida'
+                    : 'Quedan ${reserva.tiempoRestanteFormateado}',
+                style: TextStyle(
+                  fontSize: 13,
+                  color: reserva.estaVencida
+                      ? PedidoAviso.rojo(context)
+                      : RangoEnCarrito.verde(context),
+                ),
               ),
-            );
-          },
-        );
-      }
-    } catch (e) {
-      debugPrint('⚠️ Error abriendo mapa: $e');
-    }
+            ],
+          ),
+        ),
+    ]);
+  }
+
+  Widget? _buildAcciones(Pedido pedido) {
+    final ventaId = pedido.venta?.id ?? pedido.ventaId;
+    final editable = pedido.estadoCodigo == 'PENDIENTE';
+    final extender = pedido.puedeExtenderReservas;
+    // Solo se extiende la reserva de un pedido pendiente, que es editable
+    if (!editable && ventaId == null) return null;
+
+    final secundaria = extender ? ('Extender reserva', _extenderReserva) : null;
+    return editable
+        ? BarraAccion(
+            texto: 'Editar productos',
+            ocupado: _ocupado,
+            onTap: () => _editar(pedido),
+            secundaria: secundaria,
+          )
+        : BarraAccion(texto: 'Ver la venta', onTap: () => _verVenta(ventaId!));
   }
 }

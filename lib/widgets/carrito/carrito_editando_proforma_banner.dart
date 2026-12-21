@@ -1,7 +1,8 @@
 import 'package:flutter/material.dart';
-import '../../config/config.dart';
 import '../../providers/providers.dart';
+import '../../screens/cliente/widgets/home/home_estilo.dart';
 
+/// Recuerda que el carrito está modificando una proforma que ya existe.
 class CarritoEditandoProformaBanner extends StatelessWidget {
   final CarritoProvider carritoProvider;
 
@@ -12,37 +13,28 @@ class CarritoEditandoProformaBanner extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    if (!carritoProvider.editandoProforma) {
-      return const SizedBox.shrink();
-    }
+    final proforma = carritoProvider.proformaEditando;
+    if (proforma == null) return const SizedBox.shrink();
 
+    final acento = HomeEstilo.acento(context);
     return Container(
-      width: double.infinity,
       padding: const EdgeInsets.all(12),
       decoration: BoxDecoration(
-        color: const Color(0xFF2196F3).withOpacity(0.1),
-        border: Border(
-          left: BorderSide(color: const Color(0xFF2196F3), width: 4),
-        ),
+        color: acento.withValues(alpha: 0.1),
+        borderRadius: BorderRadius.circular(HomeEstilo.radio),
       ),
       child: Row(
         children: [
-          Icon(Icons.edit_document, color: const Color(0xFF2196F3), size: 20),
-          const SizedBox(width: 12),
+          Icon(Icons.edit_note, color: acento),
+          const SizedBox(width: 10),
           Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(
-                  'Editando Proforma',
-                  style: TextStyle(fontWeight: FontWeight.w600),
-                ),
-                const SizedBox(height: 2),
-                Text(
-                  '#${carritoProvider.proformaEditando?.numero ?? 'N/A'} (ID: ${carritoProvider.proformaEditandoId ?? 'N/A'})',
-                  style: TextStyle(fontWeight: FontWeight.w500),
-                ),
-              ],
+            child: Text(
+              'Editando la proforma ${proforma.numero}',
+              style: TextStyle(
+                fontSize: 14,
+                fontWeight: FontWeight.w600,
+                color: acento,
+              ),
             ),
           ),
         ],

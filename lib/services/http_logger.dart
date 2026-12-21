@@ -42,9 +42,9 @@ class HttpLogger {
       debugPrint('Request Body:');
       String bodyDisplay = '';
       if (options.data is String) {
-        bodyDisplay = options.data;
+        bodyDisplay = _ocultarSensiblesEnTexto(options.data);
       } else if (options.data is Map) {
-        bodyDisplay = _prettyPrintJson(options.data);
+        bodyDisplay = _prettyPrintJson(_ocultarSensibles(options.data));
         // ✅ NUEVO 2026-06-14: Destacar campos importantes (con validación segura)
         try {
           if (options.data is Map<String, dynamic>) {
@@ -54,7 +54,9 @@ class HttpLogger {
           debugPrint('⚠️ Error al destacar campos: $e');
         }
       } else if (options.data is List) {
-        bodyDisplay = _prettyPrintJson(options.data);
+        bodyDisplay = _prettyPrintJson(_ocultarSensibles(options.data));
+      } else if (options.data is FormData) {
+        bodyDisplay = _describirFormData(options.data);
       } else {
         bodyDisplay = options.data.toString();
       }
@@ -108,11 +110,13 @@ class HttpLogger {
     if (error.requestOptions.data != null) {
       debugPrint('Request Data (que causó error):');
       String bodyDisplay = '';
-      if (error.requestOptions.data is String) {
-        bodyDisplay = error.requestOptions.data;
-      } else if (error.requestOptions.data is Map ||
-          error.requestOptions.data is List) {
-        bodyDisplay = _prettyPrintJson(error.requestOptions.data);
+      final data = error.requestOptions.data;
+      if (data is String) {
+        bodyDisplay = _ocultarSensiblesEnTexto(data);
+      } else if (data is Map || data is List) {
+        bodyDisplay = _prettyPrintJson(_ocultarSensibles(data));
+      } else if (data is FormData) {
+        bodyDisplay = _describirFormData(data);
       } else {
         bodyDisplay = error.requestOptions.data.toString();
       }
@@ -125,9 +129,9 @@ class HttpLogger {
       debugPrint('Error Response:');
       String bodyDisplay = '';
       if (error.response!.data is String) {
-        bodyDisplay = error.response!.data;
+        bodyDisplay = _ocultarSensiblesEnTexto(error.response!.data);
       } else if (error.response!.data is Map || error.response!.data is List) {
-        bodyDisplay = _prettyPrintJson(error.response!.data);
+        bodyDisplay = _prettyPrintJson(_ocultarSensibles(error.response!.data));
       } else {
         bodyDisplay = error.response!.data.toString();
       }
@@ -173,13 +177,57 @@ class HttpLogger {
   }
 
   /// Verificar si un header es sensible
-  static bool _isSensitiveHeader(String key) {
+  static bool _isSensitiveHeader(String key) => _esClaveSensible(key);
+
+  /// Claves cuyo valor no debe salir en la consola: contraseñas (también
+  /// password_confirmation, current_password), tokens (de sesión o FCM),
+  /// secretos y cookies.
+  static bool _esClaveSensible(String key) {
     final lowerKey = key.toLowerCase();
     return lowerKey.contains('authorization') ||
         lowerKey.contains('token') ||
         lowerKey.contains('password') ||
         lowerKey.contains('secret') ||
         lowerKey.contains('cookie');
+  }
+
+  static const String _oculto = '•••• (oculto)';
+
+  /// Copia del body con los valores sensibles ocultos, en cualquier nivel.
+  /// No modifica el original: es el que se envía al servidor.
+  static dynamic _ocultarSensibles(dynamic data) {
+    if (data is Map) {
+      return {
+        for (final entry in data.entries)
+          entry.key: _esClaveSensible(entry.key.toString()) && entry.value != null
+              ? _oculto
+              : _ocultarSensibles(entry.value),
+      };
+    }
+    if (data is List) return data.map(_ocultarSensibles).toList();
+    return data;
+  }
+
+  /// Body enviado como texto: si es JSON se oculta igual; si no, se muestra.
+  static String _ocultarSensiblesEnTexto(String texto) {
+    try {
+      final json = jsonDecode(texto);
+      if (json is Map || json is List) {
+        return _prettyPrintJson(_ocultarSensibles(json));
+      }
+    } catch (_) {}
+    return texto;
+  }
+
+  /// Campos de un formulario multipart, con los sensibles ocultos.
+  static String _describirFormData(FormData data) {
+    final lineas = [
+      for (final campo in data.fields)
+        '  ${campo.key}: ${_esClaveSensible(campo.key) ? _oculto : campo.value}',
+      for (final archivo in data.files)
+        '  ${archivo.key}: [archivo ${archivo.value.filename ?? ''}]',
+    ];
+    return lineas.isEmpty ? 'FormData vacío' : lineas.join('\n');
   }
 
   /// Pretty print JSON con formato legible

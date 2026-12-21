@@ -37,6 +37,7 @@ class PedidoProvider with ChangeNotifier {
   int _currentPage = 1;
   bool _hasMorePages = true;
   int _totalItems = 0;
+  int _consultaPedidos = 0;
   final int _perPage = 15;
 
   // Filtros
@@ -50,6 +51,12 @@ class PedidoProvider with ChangeNotifier {
   DateTime? _filtroFechaVencimientoHasta;
   DateTime? _filtroFechaEntregaSolicitadaDesde;
   DateTime? _filtroFechaEntregaSolicitadaHasta;
+  int? _filtroPreventistaId;
+  int? _filtroCreadorId;
+
+  /// Para elegir en los filtros; se cargan una vez.
+  List<PersonaFiltro> _preventistasFiltro = [];
+  List<PersonaFiltro> _creadoresFiltro = [];
 
   // Getters
   List<Pedido> get pedidos => _pedidos;
@@ -75,8 +82,28 @@ class PedidoProvider with ChangeNotifier {
   // ✅ NUEVO: Getters para filtros específicos
   DateTime? get filtroFechaVencimientoDesde => _filtroFechaVencimientoDesde;
   DateTime? get filtroFechaVencimientoHasta => _filtroFechaVencimientoHasta;
-  DateTime? get filtroFechaEntregaSolicitadaDesde => _filtroFechaEntregaSolicitadaDesde;
-  DateTime? get filtroFechaEntregaSolicitadaHasta => _filtroFechaEntregaSolicitadaHasta;
+  DateTime? get filtroFechaEntregaSolicitadaDesde =>
+      _filtroFechaEntregaSolicitadaDesde;
+  DateTime? get filtroFechaEntregaSolicitadaHasta =>
+      _filtroFechaEntregaSolicitadaHasta;
+  int? get filtroPreventistaId => _filtroPreventistaId;
+
+  /// [PedidoService.creadorCliente] = los que hizo el propio cliente.
+  int? get filtroCreadorId => _filtroCreadorId;
+  List<PersonaFiltro> get preventistasFiltro => _preventistasFiltro;
+  List<PersonaFiltro> get creadoresFiltro => _creadoresFiltro;
+
+  /// Carga quiénes se pueden elegir en los filtros. null si falló.
+  Future<PersonasParaFiltrar?> cargarPersonasFiltro() async {
+    if (_preventistasFiltro.isEmpty) {
+      final personas = await _pedidoService.getPersonasFiltro();
+      if (personas == null) return null;
+      _preventistasFiltro = personas.preventistas;
+      _creadoresFiltro = personas.creadores;
+      notifyListeners();
+    }
+    return (preventistas: _preventistasFiltro, creadores: _creadoresFiltro);
+  }
 
   /// Cargar historial de pedidos (página 1)
   /// ✅ ACTUALIZADO: Parámetro estado es ahora String? (código del estado)
@@ -90,9 +117,12 @@ class PedidoProvider with ChangeNotifier {
     DateTime? fechaVencimientoHasta,
     DateTime? fechaEntregaSolicitadaDesde,
     DateTime? fechaEntregaSolicitadaHasta,
+    int? preventistaId,
+    int? creadorId,
     bool refresh = false,
   }) async {
-    if (_isLoading && !refresh) return;
+    // Si cambian los filtros antes de que responda, vale solo la última
+    final consulta = ++_consultaPedidos;
 
     _isLoading = true;
     _errorMessage = null;
@@ -105,6 +135,8 @@ class PedidoProvider with ChangeNotifier {
     _filtroFechaVencimientoHasta = fechaVencimientoHasta;
     _filtroFechaEntregaSolicitadaDesde = fechaEntregaSolicitadaDesde;
     _filtroFechaEntregaSolicitadaHasta = fechaEntregaSolicitadaHasta;
+    _filtroPreventistaId = preventistaId;
+    _filtroCreadorId = creadorId;
 
     if (refresh) {
       // Si es refresh, no mostramos loading inicial
@@ -125,7 +157,11 @@ class PedidoProvider with ChangeNotifier {
         fechaVencimientoHasta: fechaVencimientoHasta,
         fechaEntregaSolicitadaDesde: fechaEntregaSolicitadaDesde,
         fechaEntregaSolicitadaHasta: fechaEntregaSolicitadaHasta,
+        preventistaId: preventistaId,
+        creadorId: creadorId,
       );
+
+      if (consulta != _consultaPedidos) return;
 
       if (response.success && response.data != null) {
         _pedidos = response.data!.data;
@@ -137,12 +173,15 @@ class PedidoProvider with ChangeNotifier {
         _pedidos = [];
       }
     } catch (e) {
+      if (consulta != _consultaPedidos) return;
       _errorMessage = 'Error inesperado: ${e.toString()}';
       _pedidos = [];
       debugPrint('Error loading pedidos: $e');
     } finally {
-      _isLoading = false;
-      notifyListeners();
+      if (consulta == _consultaPedidos) {
+        _isLoading = false;
+        notifyListeners();
+      }
     }
   }
 
@@ -192,6 +231,7 @@ class PedidoProvider with ChangeNotifier {
   Future<void> loadMorePedidos() async {
     if (_isLoadingMore || !_hasMorePages || _isLoading) return;
 
+    final consulta = _consultaPedidos;
     _isLoadingMore = true;
     _errorMessage = null;
     notifyListeners();
@@ -210,7 +250,12 @@ class PedidoProvider with ChangeNotifier {
         fechaVencimientoHasta: _filtroFechaVencimientoHasta,
         fechaEntregaSolicitadaDesde: _filtroFechaEntregaSolicitadaDesde,
         fechaEntregaSolicitadaHasta: _filtroFechaEntregaSolicitadaHasta,
+        preventistaId: _filtroPreventistaId,
+        creadorId: _filtroCreadorId,
       );
+
+      // Cambiaron los filtros: esta página es de la lista anterior
+      if (consulta != _consultaPedidos) return;
 
       if (response.success && response.data != null) {
         // Agregar nuevos pedidos a la lista existente
@@ -298,7 +343,8 @@ class PedidoProvider with ChangeNotifier {
       if (response.success && response.data != null) {
         _ventaActual = response.data;
         debugPrint(
-            '✅ Venta cargada: ${_ventaActual!.numero} - Estado pago: ${_ventaActual!.estadoPago}');
+          '✅ Venta cargada: ${_ventaActual!.numero} - Estado pago: ${_ventaActual!.estadoPago}',
+        );
       } else {
         debugPrint('❌ Error cargando venta: ${response.message}');
         _ventaActual = null;
@@ -327,7 +373,8 @@ class PedidoProvider with ChangeNotifier {
 
         if (estadoObj is Map<String, dynamic>) {
           nuevoEstadoCodigo = estadoObj['codigo'] as String? ?? 'PENDIENTE';
-          nuevoEstadoCategoria = estadoObj['categoria'] as String? ?? 'proforma';
+          nuevoEstadoCategoria =
+              estadoObj['categoria'] as String? ?? 'proforma';
           nuevoEstadoData = estadoObj;
         } else if (estadoObj is String) {
           nuevoEstadoCodigo = estadoObj;
@@ -913,9 +960,12 @@ class PedidoProvider with ChangeNotifier {
 
   void _handleEnvioProximo(Map<String, dynamic> data) {
     final ventaId = data['venta_id'] ?? data['proforma_id'] ?? data['envio_id'];
-    final tiempoEstimado = data['eta_minutos'] ?? data['tiempo_estimado_min'] as int?;
+    final tiempoEstimado =
+        data['eta_minutos'] ?? data['tiempo_estimado_min'] as int?;
     final distanciaKm = data['distancia_km'] as double?;
-    debugPrint('⏰ Envío próximo: $tiempoEstimado minutos, distancia: $distanciaKm km');
+    debugPrint(
+      '⏰ Envío próximo: $tiempoEstimado minutos, distancia: $distanciaKm km',
+    );
 
     // Mostrar notificación urgente al usuario - solo actualizar display info
     if (ventaId != null) {
@@ -1035,7 +1085,9 @@ class PedidoProvider with ChangeNotifier {
     final choferId = data['chofer_id'] as int?;
     final vehiculoPlaca = data['vehiculo']?['placa'] as String?;
 
-    debugPrint('🚛 Venta #$ventaId en tránsito - Chofer: $choferId, Placa: $vehiculoPlaca');
+    debugPrint(
+      '🚛 Venta #$ventaId en tránsito - Chofer: $choferId, Placa: $vehiculoPlaca',
+    );
 
     // ✅ Actualizar estado del pedido a EN_RUTA (usando estadoCodigo)
     if (ventaId != null) {
@@ -1064,22 +1116,20 @@ class PedidoProvider with ChangeNotifier {
     final fechaEntrega = data['fecha_entrega'] as String?;
     final recibidoPor = data['recibido_por'] as String?;
 
-    debugPrint('✅ Venta #$ventaId entregada - Recibido por: $recibidoPor en $fechaEntrega');
+    debugPrint(
+      '✅ Venta #$ventaId entregada - Recibido por: $recibidoPor en $fechaEntrega',
+    );
 
     // ✅ Actualizar estado del pedido a ENTREGADO (usando estadoCodigo)
     if (ventaId != null) {
       final index = _pedidos.indexWhere((p) => p.id == ventaId);
       if (index != -1) {
-        _pedidos[index] = _pedidos[index].copyWith(
-          estadoCodigo: 'ENTREGADO',
-        );
+        _pedidos[index] = _pedidos[index].copyWith(estadoCodigo: 'ENTREGADO');
         notifyListeners();
       }
 
       if (_pedidoActual?.id == ventaId) {
-        _pedidoActual = _pedidoActual!.copyWith(
-          estadoCodigo: 'ENTREGADO',
-        );
+        _pedidoActual = _pedidoActual!.copyWith(estadoCodigo: 'ENTREGADO');
         notifyListeners();
       }
     }
@@ -1088,7 +1138,8 @@ class PedidoProvider with ChangeNotifier {
   void _handleVentaProblema(Map<String, dynamic> data) {
     // Hubo un problema con la entrega
     final ventaId = data['venta_id'] ?? data['venta_numero'];
-    final tipoProblema = data['tipo_problema'] as String? ?? 'Problema desconocido';
+    final tipoProblema =
+        data['tipo_problema'] as String? ?? 'Problema desconocido';
     final descripcion = data['descripcion'] as String?;
 
     debugPrint('❌ Venta #$ventaId con problema: $tipoProblema - $descripcion');

@@ -3,6 +3,7 @@ import 'package:flutter/cupertino.dart';
 import 'dart:io';
 import '../models/models.dart';
 import 'api_service.dart';
+import 'pedido_service.dart' show PersonasParaFiltrar, leerPersonasParaFiltrar;
 
 // NOTA IMPORTANTE SOBRE BOOLEANOS:
 // Cuando se envían datos sin archivo (JSON), los booleanos se mantienen como true/false
@@ -20,9 +21,21 @@ class ClientService {
     String? search,
     bool? active,
     int? localidadId,
+    int? preventistaId,
+    int? creadorId,
+
+    /// Con [active] null, también los inactivos; si no, el servidor da solo
+    /// los activos.
+    bool incluirInactivos = false,
   }) async {
     try {
-      final queryParams = <String, dynamic>{'page': page, 'per_page': perPage};
+      final queryParams = <String, dynamic>{
+        'page': page,
+        'per_page': perPage,
+        'preventista_id': ?preventistaId,
+        'creado_por_id': ?creadorId,
+        if (active == null && incluirInactivos) 'activo': 'all',
+      };
 
       if (search != null && search.isNotEmpty) {
         queryParams['q'] = search;
@@ -56,6 +69,17 @@ class ClientService {
         message: 'Error inesperado: ${e.toString()}',
         data: null,
       );
+    }
+  }
+
+  /// Preventistas y quienes registraron clientes, para filtrar. null si falló.
+  Future<PersonasParaFiltrar?> getPersonasFiltro() async {
+    try {
+      final response = await _apiService.get('/clientes/filtros/personas');
+      return leerPersonasParaFiltrar(response.statusCode, response.data);
+    } catch (e) {
+      debugPrint('⚠️ No se pudieron cargar las personas para filtrar: $e');
+      return null;
     }
   }
 
@@ -351,7 +375,9 @@ class ClientService {
 
         // Agregar archivo de foto (si existe)
         if (fotoPerfil != null) {
-          debugPrint('📎 CREAR: Agregando foto_perfil al FormData: ${fotoPerfil.path}');
+          debugPrint(
+            '📎 CREAR: Agregando foto_perfil al FormData: ${fotoPerfil.path}',
+          );
           formData.files.add(
             MapEntry(
               'foto_perfil',
@@ -368,7 +394,9 @@ class ClientService {
 
         // Agregar archivos de CI (si existen)
         if (ciAnverso != null) {
-          debugPrint('📎 CREAR: Agregando ci_anverso al FormData: ${ciAnverso.path}');
+          debugPrint(
+            '📎 CREAR: Agregando ci_anverso al FormData: ${ciAnverso.path}',
+          );
           formData.files.add(
             MapEntry(
               'ci_anverso',
@@ -384,7 +412,9 @@ class ClientService {
         }
 
         if (ciReverso != null) {
-          debugPrint('📎 CREAR: Agregando ci_reverso al FormData: ${ciReverso.path}');
+          debugPrint(
+            '📎 CREAR: Agregando ci_reverso al FormData: ${ciReverso.path}',
+          );
           formData.files.add(
             MapEntry(
               'ci_reverso',
@@ -410,10 +440,16 @@ class ClientService {
               ),
             );
             formData.fields.add(
-              MapEntry('ventanas_entrega[$i][hora_inicio]', _formatHoraAlBackend(v.horaInicio)),
+              MapEntry(
+                'ventanas_entrega[$i][hora_inicio]',
+                _formatHoraAlBackend(v.horaInicio),
+              ),
             );
             formData.fields.add(
-              MapEntry('ventanas_entrega[$i][hora_fin]', _formatHoraAlBackend(v.horaFin)),
+              MapEntry(
+                'ventanas_entrega[$i][hora_fin]',
+                _formatHoraAlBackend(v.horaFin),
+              ),
             );
             formData.fields.add(
               MapEntry('ventanas_entrega[$i][activo]', v.activo ? '1' : '0'),
@@ -427,7 +463,9 @@ class ClientService {
           }
         }
 
-        debugPrint('📤 FormData CREAR completo con ${formData.files.length} archivos y ${formData.fields.length} campos');
+        debugPrint(
+          '📤 FormData CREAR completo con ${formData.files.length} archivos y ${formData.fields.length} campos',
+        );
         requestData = formData;
       }
 
@@ -537,7 +575,8 @@ class ClientService {
       if (email != null) data['email'] = email;
       if (telefono != null) data['telefono'] = telefono;
       if (limiteCredito != null) data['limite_credito'] = limiteCredito;
-      if (puedeTenerCredito != null) data['puede_tener_credito'] = puedeTenerCredito;
+      if (puedeTenerCredito != null)
+        data['puede_tener_credito'] = puedeTenerCredito;
       if (localidadId != null) data['localidad_id'] = localidadId;
 
       // Solo enviar coordenadas en nivel principal si NO hay direcciones con coordenadas
@@ -615,6 +654,11 @@ class ClientService {
         }
 
         // Booleans en multipart: enviar como '1'/'0' para compatibilidad con Laravel boolean
+        if (puedeTenerCredito != null) {
+          formData.fields.add(
+            MapEntry('puede_tener_credito', puedeTenerCredito ? '1' : '0'),
+          );
+        }
         if (activo != null) {
           formData.fields.add(MapEntry('activo', activo ? '1' : '0'));
         }
@@ -695,7 +739,9 @@ class ClientService {
 
         // Agregar archivo de foto (si existe)
         if (fotoPerfil != null) {
-          debugPrint('📎 UPDATE: Agregando foto_perfil al FormData: ${fotoPerfil.path}');
+          debugPrint(
+            '📎 UPDATE: Agregando foto_perfil al FormData: ${fotoPerfil.path}',
+          );
           formData.files.add(
             MapEntry(
               'foto_perfil',
@@ -707,12 +753,16 @@ class ClientService {
           );
           debugPrint('✅ UPDATE: foto_perfil agregado correctamente');
         } else {
-          debugPrint('⚠️ UPDATE: fotoPerfil es NULL - no se actualizará imagen');
+          debugPrint(
+            '⚠️ UPDATE: fotoPerfil es NULL - no se actualizará imagen',
+          );
         }
 
         // Agregar archivos de CI (si existen)
         if (ciAnverso != null) {
-          debugPrint('📎 UPDATE: Agregando ci_anverso al FormData: ${ciAnverso.path}');
+          debugPrint(
+            '📎 UPDATE: Agregando ci_anverso al FormData: ${ciAnverso.path}',
+          );
           formData.files.add(
             MapEntry(
               'ci_anverso',
@@ -728,7 +778,9 @@ class ClientService {
         }
 
         if (ciReverso != null) {
-          debugPrint('📎 UPDATE: Agregando ci_reverso al FormData: ${ciReverso.path}');
+          debugPrint(
+            '📎 UPDATE: Agregando ci_reverso al FormData: ${ciReverso.path}',
+          );
           formData.files.add(
             MapEntry(
               'ci_reverso',
@@ -743,6 +795,13 @@ class ClientService {
           debugPrint('⚠️ UPDATE: ciReverso es NULL');
         }
 
+        // Una lista vacía no tiene campos que mandar: va como JSON
+        if (ventanasEntrega != null && ventanasEntrega.isEmpty) {
+          formData.fields.add(const MapEntry('ventanas_entrega', '[]'));
+        }
+        if (categoriasIds != null && categoriasIds.isEmpty) {
+          formData.fields.add(const MapEntry('categorias_ids', '[]'));
+        }
         // Agregar ventanas_entrega como campos con índices si vienen
         if (ventanasEntrega != null && ventanasEntrega.isNotEmpty) {
           for (int i = 0; i < ventanasEntrega.length; i++) {
@@ -754,10 +813,16 @@ class ClientService {
               ),
             );
             formData.fields.add(
-              MapEntry('ventanas_entrega[$i][hora_inicio]', _formatHoraAlBackend(v.horaInicio)),
+              MapEntry(
+                'ventanas_entrega[$i][hora_inicio]',
+                _formatHoraAlBackend(v.horaInicio),
+              ),
             );
             formData.fields.add(
-              MapEntry('ventanas_entrega[$i][hora_fin]', _formatHoraAlBackend(v.horaFin)),
+              MapEntry(
+                'ventanas_entrega[$i][hora_fin]',
+                _formatHoraAlBackend(v.horaFin),
+              ),
             );
             formData.fields.add(
               MapEntry('ventanas_entrega[$i][activo]', v.activo ? '1' : '0'),
@@ -773,7 +838,9 @@ class ClientService {
 
         // Agregar override _method=PUT para que Laravel interprete la petición correctamente
         formData.fields.add(MapEntry('_method', 'PUT'));
-        debugPrint('📤 FormData UPDATE completo con ${formData.files.length} archivos y ${formData.fields.length} campos');
+        debugPrint(
+          '📤 FormData UPDATE completo con ${formData.files.length} archivos y ${formData.fields.length} campos',
+        );
         debugPrint('   - _method=PUT agregado');
         requestData = formData;
       }

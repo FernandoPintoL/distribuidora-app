@@ -96,6 +96,7 @@ class _RealtimeNotificationsListenerState
         debugPrint(
           '⚠️ [Watchdog] WebSocket no conectado. Intentando reconectar...',
         );
+        _webSocketService.reconnectIfNeeded();
       } else {
         debugPrint('✅ [Watchdog] WebSocket conectado correctamente');
       }
@@ -222,6 +223,13 @@ class _RealtimeNotificationsListenerState
           debugPrint('📤 Entrega lista para entrega - Mostrando notificación');
           _mostrarNotificacionEntregaListo(data);
           break;
+        case 'estado_cambio':
+          // Solo se muestra al chofer (p. ej. cuando finalizan su entrega desde la web).
+          // Los avisos a admins/cajeros/creador los maneja la web.
+          if (data['destinatario'] == 'chofer') {
+            _mostrarNotificacionEntregaEstadoChofer(data);
+          }
+          break;
       }
     });
 
@@ -336,6 +344,11 @@ class _RealtimeNotificationsListenerState
       final type = event['type'] as String;
       final data = event['data'] as Map<String, dynamic>;
 
+      // El backend ya envía título y mensaje con ids, ítems y cantidades
+      if (_mostrarAvisoPrestamoArmado(data, 'prestamos', 'prestamo_$type')) {
+        return;
+      }
+
       switch (type) {
         case 'cliente_creado':
           // ✅ Mostrar notificación cuando se crea un préstamo a cliente
@@ -371,6 +384,11 @@ class _RealtimeNotificationsListenerState
     ) {
       final type = event['type'] as String;
       final data = event['data'] as Map<String, dynamic>;
+
+      // El backend ya envía título y mensaje con ids, ítems y cantidades
+      if (_mostrarAvisoPrestamoArmado(data, 'devoluciones', 'devolucion_$type')) {
+        return;
+      }
 
       switch (type) {
         case 'registrada':
@@ -1264,6 +1282,7 @@ class _RealtimeNotificationsListenerState
         titulo: titulo,
         descripcion: descripcion ?? '',
         tipo: tipo ?? 'informativo',
+        imageUrl: data['imagen_url'] as String?,
       );
     }
 
@@ -1298,12 +1317,19 @@ class _RealtimeNotificationsListenerState
             padding: const EdgeInsets.all(12),
             child: Row(
               children: [
-                // ✅ Icono imagen
-                Image.asset(
-                  'assets/icons/ic_not_snackbar_dark.png',
+                // ✅ Logo sobre fondo blanco: es rojo y se perdería en el color
+                Container(
                   width: 56,
                   height: 56,
-                  fit: BoxFit.scaleDown,
+                  padding: const EdgeInsets.all(6),
+                  decoration: BoxDecoration(
+                    color: Colors.white,
+                    borderRadius: BorderRadius.circular(8),
+                  ),
+                  child: Image.asset(
+                    'assets/icons/ic_notification.png',
+                    cacheWidth: 168,
+                  ),
                 ),
                 const SizedBox(width: 12),
                 Expanded(
@@ -1365,6 +1391,53 @@ class _RealtimeNotificationsListenerState
         choferNombre: choferNombre,
         vehiculoPlaca: vehiculoPlaca,
         ventasCount: ventasCount ?? 0,
+      );
+    }
+
+    context.read<NotificationProvider>().onEventoTiempoReal();
+  }
+
+  /// Muestra un aviso de préstamo/devolución con el título y mensaje que arma
+  /// el backend (PrestamoAvisos). Devuelve false si el payload no los trae
+  /// (servidor antiguo) para usar los textos locales de respaldo.
+  bool _mostrarAvisoPrestamoArmado(
+    Map<String, dynamic> data,
+    String channelId,
+    String payloadPrefix,
+  ) {
+    final titulo = data['titulo'] as String?;
+    final mensaje = data['mensaje'] as String?;
+    if (titulo == null || titulo.isEmpty || !mounted) return false;
+
+    final id = (data['devolucion_id'] ?? data['prestamo_id'] ?? data['id'])
+        ?.toString();
+    _notificationService.showAvisoArmado(
+      id: '$payloadPrefix-$id'.hashCode,
+      titulo: titulo,
+      mensaje: mensaje ?? '',
+      channelId: channelId,
+      payload: '${payloadPrefix}_$id',
+    );
+    context.read<NotificationProvider>().onEventoTiempoReal();
+    return true;
+  }
+
+  /// Notificar al chofer que su entrega cambió de estado (p. ej. finalizada desde la web)
+  void _mostrarNotificacionEntregaEstadoChofer(Map<String, dynamic> data) {
+    final entregaId = data['entrega_id'] as int?;
+    final entregaNumero = data['numero_entrega'] as String?;
+    final estadoCodigo = data['estado_nuevo']?.toString();
+    final estadoNombre =
+        (data['estado_nuevo_nombre'] as String?) ?? estadoCodigo ?? '';
+
+    if (!mounted) return;
+
+    if (entregaId != null && entregaNumero != null) {
+      _notificationService.showEntregaEstadoChoferNotification(
+        entregaId: entregaId,
+        entregaNumero: entregaNumero,
+        estadoCodigo: estadoCodigo,
+        estadoNombre: estadoNombre,
       );
     }
 
@@ -1846,24 +1919,17 @@ class _RealtimeNotificationsListenerState
     context.read<NotificationProvider>().onEventoTiempoReal();
   }
 
-  /// ✅ NUEVO: Mostrar notificación de stock disponible (simplificada)
+  /// Aviso de nuevo stock: solo que hay stock y de qué productos (sin cantidades ni nº de compra)
   void _mostrarNotificacionStockDisponible(Map<String, dynamic> data) {
-    final compraNumero = data['compra_numero'] as String? ?? 'N/A';
-    final productos = data['productos'] as List<dynamic>? ?? [];
-
     if (!mounted) return;
 
-    // Notificación simplificada: solo nombre, SKU y cantidad
-    final productosSimple = productos
-        .whereType<Map<String, dynamic>>()
-        .map((p) =>
-            '${p['producto_nombre'] ?? 'Producto'} (SKU: ${p['sku'] ?? 'N/A'}) - ${p['cantidad_llegada'] ?? 0} unidades')
-        .join('\n');
+    final mensaje =
+        data['mensaje'] as String? ?? 'Hay productos nuevos disponibles';
 
     _notificationService.showStockDisponibleNotification(
-      titulo: '📦 Nuevo Stock',
-      body: productosSimple,
-      compraNumero: compraNumero,
+      titulo: '📦 Nuevo stock disponible',
+      body: mensaje,
+      clave: mensaje,
     );
 
     if (!mounted) return;
@@ -1879,10 +1945,10 @@ class _RealtimeNotificationsListenerState
                 mainAxisSize: MainAxisSize.min,
                 children: [
                   const Text(
-                    '📦 Nuevo Stock',
+                    '📦 Nuevo stock disponible',
                     style: TextStyle(fontWeight: FontWeight.bold, fontSize: 16),
                   ),
-                  Text(productosSimple, maxLines: 3),
+                  Text(mensaje, maxLines: 3),
                 ],
               ),
             ),

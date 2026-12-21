@@ -3,6 +3,9 @@ import 'package:provider/provider.dart';
 import 'package:timeago/timeago.dart' as timeago;
 import '../../models/models.dart';
 import '../../providers/providers.dart';
+import '../../services/promocion_navegacion.dart';
+import '../../widgets/notificaciones/notificacion_tile.dart';
+import '../cliente/widgets/home/home_estilo.dart';
 
 /// Abre la pantalla relacionada con una notificación. Compartido por la
 /// bandeja y el historial.
@@ -13,7 +16,8 @@ import '../../providers/providers.dart';
 /// 3. Tiene venta → detalle de la venta.
 /// 4. Tiene entrega y el usuario es chofer → detalle de la entrega
 ///    (esa pantalla es la del chofer).
-/// 5. Sin pantalla asociada (avisos, stock, recurrentes…) → mensaje completo
+/// 5. Promociona un producto → detalle del producto.
+/// 6. Sin pantalla asociada (avisos, stock, recurrentes…) → mensaje completo
 ///    en una hoja inferior.
 void abrirDestinoNotificacion(BuildContext context, AppNotification n) {
   final nav = Navigator.of(context);
@@ -40,6 +44,12 @@ void abrirDestinoNotificacion(BuildContext context, AppNotification n) {
     return;
   }
 
+  final productoId = n.productoId;
+  if (productoId != null) {
+    PromocionNavegacion.abrirProducto(productoId, context: context);
+    return;
+  }
+
   _mostrarDetalle(context, n);
 }
 
@@ -48,43 +58,60 @@ bool _esChofer(BuildContext context) {
   return roles.any((r) => r.toLowerCase() == 'chofer');
 }
 
-/// Hoja inferior con el título y el mensaje completos.
+/// Hoja inferior con la imagen, el título y el mensaje completos.
 void _mostrarDetalle(BuildContext context, AppNotification n) {
-  showModalBottomSheet(
+  showModalBottomSheet<void>(
     context: context,
+    isScrollControlled: true,
+    useSafeArea: true,
     showDragHandle: true,
-    builder: (sheetContext) {
-      final theme = Theme.of(sheetContext);
-      return SafeArea(
-        child: Padding(
-          padding: const EdgeInsets.fromLTRB(24, 0, 24, 24),
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Row(
-                children: [
-                  CircleAvatar(
-                    backgroundColor: n.color.withAlpha(38),
-                    child: Icon(n.icon, color: n.color),
+    backgroundColor: Theme.of(context).cardColor,
+    builder: (context) => SafeArea(
+      top: false,
+      child: SingleChildScrollView(
+        padding: const EdgeInsets.fromLTRB(16, 0, 16, 24),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            ClipRRect(
+              borderRadius: BorderRadius.circular(HomeEstilo.radio),
+              child: NotificacionImagen(n, alto: 260),
+            ),
+            const SizedBox(height: 12),
+            Row(
+              children: [
+                NotificacionIcono(n),
+                const SizedBox(width: 12),
+                Expanded(
+                  child: Text(
+                    n.titulo,
+                    style: const TextStyle(
+                      fontSize: 17,
+                      fontWeight: FontWeight.w700,
+                    ),
                   ),
-                  const SizedBox(width: 12),
-                  Expanded(child: Text(n.title, style: theme.textTheme.titleMedium)),
-                ],
-              ),
-              if (n.message.isNotEmpty) ...[
-                const SizedBox(height: 16),
-                Text(n.message, style: theme.textTheme.bodyLarge),
+                ),
               ],
+            ),
+            if (n.message.isNotEmpty) ...[
               const SizedBox(height: 12),
               Text(
-                timeago.format(n.createdAt, locale: 'es'),
-                style: theme.textTheme.bodySmall,
+                n.message,
+                style: const TextStyle(fontSize: 15, height: 1.4),
               ),
             ],
-          ),
+            const SizedBox(height: 12),
+            Text(
+              timeago.format(n.createdAt, locale: 'es'),
+              style: TextStyle(
+                fontSize: 13,
+                color: HomeEstilo.textoSuave(context),
+              ),
+            ),
+          ],
         ),
-      );
-    },
+      ),
+    ),
   );
 }

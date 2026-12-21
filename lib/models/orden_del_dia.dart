@@ -1,5 +1,11 @@
 import 'localidad.dart';
 
+/// El servidor manda "N/A" cuando no hay dato.
+String? _texto(dynamic valor) {
+  final texto = '${valor ?? ''}'.trim();
+  return texto.isEmpty || texto == 'N/A' ? null : texto;
+}
+
 class OrdenDelDia {
   final String fecha;
   final String diaSemana;
@@ -7,12 +13,17 @@ class OrdenDelDia {
   final List<ClienteOrdenDelDia> clientes;
   final ResumenOrdenDelDia resumen;
 
+  /// false = el usuario no tiene ficha de empleado: puede verla, pero el
+  /// servidor no le deja registrar visitas.
+  final bool puedeRegistrarVisitas;
+
   OrdenDelDia({
     required this.fecha,
     required this.diaSemana,
     required this.preventista,
     required this.clientes,
     required this.resumen,
+    this.puedeRegistrarVisitas = true,
   });
 
   factory OrdenDelDia.fromJson(Map<String, dynamic> json) {
@@ -26,6 +37,7 @@ class OrdenDelDia {
                 .toList()
           : [],
       resumen: ResumenOrdenDelDia.fromJson(json['resumen'] ?? {}),
+      puedeRegistrarVisitas: json['puede_registrar_visitas'] ?? true,
     );
   }
 }
@@ -65,6 +77,10 @@ class ClienteOrdenDelDia {
   final bool puedeTenerCredito;
   final Localidad? localidad;
 
+  /// Nombre del preventista del cliente y de quien hizo la visita.
+  final String? preventistaAsignado;
+  final String? visitadoPor;
+
   ClienteOrdenDelDia({
     required this.clienteId,
     required this.nombre,
@@ -81,6 +97,8 @@ class ClienteOrdenDelDia {
     this.limiteCredito,
     required this.puedeTenerCredito,
     this.localidad,
+    this.preventistaAsignado,
+    this.visitadoPor,
   });
 
   factory ClienteOrdenDelDia.fromJson(Map<String, dynamic> json) {
@@ -106,6 +124,8 @@ class ClienteOrdenDelDia {
       localidad: json['localidad'] != null
           ? Localidad.fromJson(json['localidad'])
           : null,
+      preventistaAsignado: _texto(json['preventista_asignado']?['nombre']),
+      visitadoPor: _texto(json['preventista_que_visito']?['nombre']),
     );
   }
 }
@@ -116,12 +136,22 @@ class DireccionCliente {
   final double? latitud;
   final double? longitud;
 
-  DireccionCliente({this.direccion, this.ciudad, this.latitud, this.longitud});
+  /// Referencia para llegar ("frente al hotel").
+  final String? observaciones;
+
+  DireccionCliente({
+    this.direccion,
+    this.ciudad,
+    this.latitud,
+    this.longitud,
+    this.observaciones,
+  });
 
   factory DireccionCliente.fromJson(Map<String, dynamic> json) {
     return DireccionCliente(
-      direccion: json['direccion'],
-      ciudad: json['ciudad'],
+      direccion: _texto(json['direccion']),
+      ciudad: _texto(json['ciudad']),
+      observaciones: _texto(json['observaciones']),
       latitud: json['latitud'] != null
           ? double.tryParse(json['latitud'].toString())
           : null,
@@ -199,12 +229,6 @@ class DiaSemanaResumen {
     required this.porcentajeCompletado,
   });
 
-  /// Helper: ¿Es hoy?
-  bool get esHoy {
-    final hoy = DateTime.now().toIso8601String().split('T')[0];
-    return fecha == hoy;
-  }
-
   factory DiaSemanaResumen.fromJson(Map<String, dynamic> json) {
     return DiaSemanaResumen(
       fecha: json['fecha'] ?? '',
@@ -236,31 +260,4 @@ class SemanaOrdenDelDia {
     required this.fechaFin,
     required this.dias,
   });
-
-  /// Helper: Obtener día actual si existe en la semana
-  DiaSemanaResumen? get diaActual {
-    try {
-      final hoy = DateTime.now().toIso8601String().split('T')[0];
-      return dias.firstWhere((d) => d.fecha == hoy);
-    } catch (e) {
-      return null;
-    }
-  }
-
-  factory SemanaOrdenDelDia.fromJson(Map<String, dynamic> json) {
-    final diasList = (json['semana'] as List?)
-            ?.map((d) => DiaSemanaResumen.fromJson(d))
-            .toList() ??
-        [];
-
-    return SemanaOrdenDelDia(
-      fechaInicio: DateTime.parse(diasList.isNotEmpty
-          ? diasList.first.fecha
-          : DateTime.now().toIso8601String()),
-      fechaFin: DateTime.parse(diasList.isNotEmpty
-          ? diasList.last.fecha
-          : DateTime.now().toIso8601String()),
-      dias: diasList,
-    );
-  }
 }

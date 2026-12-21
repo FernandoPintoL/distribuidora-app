@@ -3,8 +3,16 @@ import 'package:provider/provider.dart';
 import '../../models/models.dart';
 import '../../providers/providers.dart';
 import '../../widgets/widgets.dart';
-import '../../config/config.dart';
+import '../clients/direccion_form_screen_for_client.dart';
+import '../pedidos/widgets/direccion_widget.dart';
+import '../pedidos/widgets/entrega_piezas.dart';
+import '../pedidos/widgets/pedido_estado_etiqueta.dart';
+import '../pedidos/widgets/pedido_piezas.dart';
+import '../products/widgets/catalogo_grilla.dart';
+import 'widgets/home/home_estilo.dart';
 
+/// Direcciones de entrega del cliente: agregar, corregir, quitar y elegir la
+/// principal.
 class MisDireccionesScreen extends StatefulWidget {
   const MisDireccionesScreen({super.key});
 
@@ -13,344 +21,255 @@ class MisDireccionesScreen extends StatefulWidget {
 }
 
 class _MisDireccionesScreenState extends State<MisDireccionesScreen> {
-  bool _isLoading = true;
   Client? _cliente;
-  String? _errorMessage;
+  String? _error;
+
+  /// Se está borrando una o cambiando la principal.
+  bool _ocupado = false;
 
   @override
   void initState() {
     super.initState();
-    _cargarDirecciones();
+    _cargar();
   }
 
-  Future<void> _cargarDirecciones() async {
-    setState(() => _isLoading = true);
-
-    final clientProvider = context.read<ClientProvider>();
-    final cliente = await clientProvider.getClientPerfil();
-
+  Future<void> _cargar() async {
+    final clientes = context.read<ClientProvider>();
+    final carrito = context.read<CarritoProvider>();
+    final cliente = await clientes.getClientPerfil();
+    if (!mounted) return;
     setState(() {
-      _cliente = cliente;
-      _errorMessage = clientProvider.errorMessage;
-      _isLoading = false;
+      _cliente = cliente ?? _cliente;
+      _error = cliente == null
+          ? clientes.errorMessage ?? 'Error de conexión'
+          : null;
     });
+    if (cliente == null) {
+      // Sin datos previos, el error ocupa la pantalla
+      if (_cliente != null) _avisar('No se pudieron actualizar los datos');
+    } else if (carrito.clienteSeleccionado?.id == cliente.id) {
+      // El próximo pedido ofrece las direcciones que guarda el carrito
+      carrito.setClienteSeleccionado(cliente);
+    }
   }
 
-  Future<void> _marcarComoPrincipal(ClientAddress direccion) async {
-    // TODO: Implementar lÃ³gica para marcar como principal en el backend
-    ScaffoldMessenger.of(context).showSnackBar(
-      const SnackBar(
-        content: Text('Funcionalidad en desarrollo'),
-        backgroundColor: Colors.orange,
+  void _avisar(String mensaje) {
+    ScaffoldMessenger.of(context)
+      ..hideCurrentSnackBar()
+      ..showSnackBar(SnackBar(content: Text(mensaje)));
+  }
+
+  /// Agrega una o, con [direccion], la corrige.
+  Future<void> _abrirFormulario(
+    int clienteId, [
+    ClientAddress? direccion,
+  ]) async {
+    final guardada = await Navigator.of(context).push(
+      MaterialPageRoute(
+        builder: (_) => DireccionFormScreenForClient(
+          clientId: clienteId,
+          direccion: direccion,
+        ),
       ),
     );
+    if (guardada == true && mounted) await _cargar();
   }
 
-  Future<void> _eliminarDireccion(ClientAddress direccion) async {
-    final confirmar = await showDialog<bool>(
+  Future<void> _cambiar(
+    Future<bool> Function(ClientProvider clientes) accion, {
+    required String bien,
+    required String mal,
+  }) async {
+    setState(() => _ocupado = true);
+    final listo = await accion(context.read<ClientProvider>());
+    if (!mounted) return;
+    _avisar(listo ? bien : mal);
+    if (listo) await _cargar();
+    if (mounted) setState(() => _ocupado = false);
+  }
+
+  Future<void> _eliminar(int clienteId, ClientAddress direccion) async {
+    final confirmado = await showDialog<bool>(
       context: context,
-      builder: (context) => AlertDialog(
-        title: const Text('Eliminar DirecciÃ³n'),
-        content: Text(
-          'Â¿EstÃ¡s seguro de eliminar esta direcciÃ³n?\n\n${direccion.direccion ?? ''}',
-        ),
+      builder: (dialogo) => AlertDialog(
+        title: const Text('¿Eliminar esta dirección?'),
+        content: DireccionTexto(direccion),
         actions: [
           TextButton(
-            onPressed: () => Navigator.pop(context, false),
+            onPressed: () => Navigator.pop(dialogo),
+            style: TextButton.styleFrom(
+              foregroundColor: HomeEstilo.acento(dialogo),
+            ),
             child: const Text('Cancelar'),
           ),
-          TextButton(
-            onPressed: () => Navigator.pop(context, true),
-            style: TextButton.styleFrom(foregroundColor: Colors.red),
+          FilledButton(
+            onPressed: () => Navigator.pop(dialogo, true),
+            style: FilledButton.styleFrom(
+              backgroundColor: const Color(0xFFDC2626),
+              foregroundColor: Colors.white,
+            ),
             child: const Text('Eliminar'),
           ),
         ],
       ),
     );
-
-    if (confirmar == true) {
-      // TODO: Implementar eliminaciÃ³n en el backend
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(
-          content: Text('Funcionalidad en desarrollo'),
-          backgroundColor: Colors.orange,
-        ),
-      );
-    }
-  }
-
-  void _agregarDireccion() {
-    Navigator.pushNamed(context, '/direccion-form').then((result) {
-      if (result == true) {
-        _cargarDirecciones();
-      }
-    });
-  }
-
-  void _editarDireccion(ClientAddress direccion) {
-    Navigator.pushNamed(context, '/direccion-form', arguments: direccion).then((
-      result,
-    ) {
-      if (result == true) {
-        _cargarDirecciones();
-      }
-    });
+    if (confirmado != true || !mounted) return;
+    await _cambiar(
+      (clientes) => clientes.deleteClientAddress(clienteId, direccion.id!),
+      bien: 'Dirección eliminada',
+      mal: 'No se pudo eliminar la dirección',
+    );
   }
 
   @override
   Widget build(BuildContext context) {
+    final cliente = _cliente;
+    final error = _error;
+
     return Scaffold(
-      appBar: CustomGradientAppBar(
-        title: 'Mis Direcciones',
-      ),
-      body: _isLoading
-          ? const Center(child: CircularProgressIndicator())
-          : _errorMessage != null
-          ? _buildErrorView()
-          : _buildDireccionesList(),
-      floatingActionButton: FloatingActionButton.extended(
-        onPressed: _agregarDireccion,
-        icon: const Icon(Icons.add_location),
-        label: const Text('Agregar DirecciÃ³n'),
-      ),
+      appBar: const CustomGradientAppBar(title: 'Mis direcciones'),
+      body: cliente != null
+          ? _buildLista(cliente)
+          : error != null
+          ? CatalogoMensaje(
+              icono: Icons.cloud_off_outlined,
+              titulo: 'No se pudieron cargar tus direcciones',
+              detalle: error,
+              accion: 'Reintentar',
+              onAccion: () {
+                setState(() => _error = null);
+                _cargar();
+              },
+            )
+          : Center(
+              child: CircularProgressIndicator(
+                color: HomeEstilo.acento(context),
+              ),
+            ),
+      bottomNavigationBar:
+          cliente == null || (cliente.direcciones ?? const []).isEmpty
+          ? null
+          : BarraAccion(
+              texto: 'Agregar dirección',
+              ocupado: _ocupado,
+              onTap: () => _abrirFormulario(cliente.id),
+            ),
     );
   }
 
-  Widget _buildErrorView() {
-    return Center(
-      child: Padding(
-        padding: const EdgeInsets.all(24.0),
-        child: Column(
-          mainAxisAlignment: MainAxisAlignment.center,
-          children: [
-            Icon(Icons.error_outline, size: 64, color: Colors.red.shade300),
-            const SizedBox(height: 16),
-            Text(
-              _errorMessage ?? 'Error al cargar direcciones',
-              style: const TextStyle(fontSize: 16),
-              textAlign: TextAlign.center,
-            ),
-            const SizedBox(height: 24),
-            ElevatedButton.icon(
-              onPressed: _cargarDirecciones,
-              icon: const Icon(Icons.refresh),
-              label: const Text('Reintentar'),
-            ),
-          ],
-        ),
-      ),
-    );
-  }
-
-  Widget _buildDireccionesList() {
-    final direcciones = _cliente?.direcciones ?? [];
-
-    if (direcciones.isEmpty) {
-      return _buildEmptyState();
+  Widget _buildLista(Client cliente) {
+    final todas = cliente.direcciones ?? const <ClientAddress>[];
+    if (todas.isEmpty) {
+      return CatalogoMensaje(
+        icono: Icons.location_off_outlined,
+        titulo: 'Aún no tienes direcciones',
+        detalle: 'Agrega una para que podamos llevarte tus pedidos',
+        accion: 'Agregar dirección',
+        onAccion: () => _abrirFormulario(cliente.id),
+      );
     }
+    final direcciones = [
+      ...todas.where((d) => d.esPrincipal),
+      ...todas.where((d) => !d.esPrincipal),
+    ];
 
     return RefreshIndicator(
-      onRefresh: _cargarDirecciones,
-      child: ListView.builder(
+      onRefresh: _cargar,
+      color: HomeEstilo.acento(context),
+      child: ListView.separated(
+        physics: const AlwaysScrollableScrollPhysics(),
         padding: const EdgeInsets.all(16),
         itemCount: direcciones.length,
-        itemBuilder: (context, index) {
-          final direccion = direcciones[index];
-          return _buildDireccionCard(direccion);
-        },
+        separatorBuilder: (_, _) => const SizedBox(height: 12),
+        itemBuilder: (_, i) => _buildDireccion(cliente.id, direcciones[i]),
       ),
     );
   }
 
-  Widget _buildEmptyState() {
-    return Center(
-      child: Padding(
-        padding: const EdgeInsets.all(24.0),
-        child: Column(
-          mainAxisAlignment: MainAxisAlignment.center,
-          children: [
-            Icon(Icons.location_off, size: 80, color: Colors.grey.shade300),
-            const SizedBox(height: 24),
-            Text(
-              'No tienes direcciones registradas',
-              style: TextStyle(
-                fontSize: AppTextStyles.headlineSmall(context).fontSize!,
-                fontWeight: FontWeight.w500,
-              ),
-            ),
-            const SizedBox(height: 8),
-            Text(
-              'Agrega tu primera direcciÃ³n de entrega',
-              style: TextStyle(
-                fontSize: AppTextStyles.bodyMedium(context).fontSize!,
-                color: Colors.grey.shade600,
-              ),
-              textAlign: TextAlign.center,
-            ),
-            const SizedBox(height: 32),
-            ElevatedButton.icon(
-              onPressed: _agregarDireccion,
-              icon: const Icon(Icons.add_location),
-              label: const Text('Agregar Primera DirecciÃ³n'),
-              style: ElevatedButton.styleFrom(
-                padding: const EdgeInsets.symmetric(
-                  horizontal: 32,
-                  vertical: 16,
-                ),
-              ),
-            ),
-          ],
-        ),
-      ),
-    );
-  }
+  Widget _buildDireccion(int clienteId, ClientAddress direccion) {
+    final acento = HomeEstilo.acento(context);
+    final principal = direccion.esPrincipal;
+    final estilo = TextButton.styleFrom(foregroundColor: acento);
 
-  Widget _buildDireccionCard(ClientAddress direccion) {
-    return Card(
-      margin: const EdgeInsets.only(bottom: 12),
-      elevation: 0,
-      child: InkWell(
-        onTap: () => _editarDireccion(direccion),
-        borderRadius: BorderRadius.circular(12),
-        child: Padding(
-          padding: const EdgeInsets.all(16),
-          child: Column(
+    return Container(
+      padding: const EdgeInsets.fromLTRB(14, 14, 14, 4),
+      decoration: HomeEstilo.tarjeta(context),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              // Header con tÃ­tulo y badge principal
-              Row(
-                children: [
-                  Icon(
-                    direccion.esPrincipal ? Icons.home : Icons.location_on,
-                    color: direccion.esPrincipal
-                        ? Theme.of(context).primaryColor
-                        : Colors.grey.shade600,
-                    size: 24,
-                  ),
-                  const SizedBox(width: 12),
-                  Expanded(
-                    child: Text(
-                      direccion.direccion ?? '',
-                      style: TextStyle(
-                        fontSize: AppTextStyles.bodyLarge(context).fontSize!,
-                        fontWeight: FontWeight.w600,
-                      ),
-                      maxLines: 2,
-                      overflow: TextOverflow.ellipsis,
-                    ),
-                  ),
-                  if (direccion.esPrincipal)
-                    Container(
-                      padding: const EdgeInsets.symmetric(
-                        horizontal: 8,
-                        vertical: 4,
-                      ),
-                      decoration: BoxDecoration(
-                        color: Theme.of(context).primaryColor.withOpacity(0.1),
-                        borderRadius: BorderRadius.circular(12),
-                        border: Border.all(
-                          color: Theme.of(context).primaryColor,
-                        ),
-                      ),
-                      child: Text(
-                        'Principal',
-                        style: TextStyle(
-                          fontSize: AppTextStyles.labelSmall(context).fontSize!,
-                          fontWeight: FontWeight.bold,
-                          color: Theme.of(context).primaryColor,
-                        ),
-                      ),
-                    ),
-                ],
+              Icon(
+                principal ? Icons.home_outlined : Icons.location_on_outlined,
+                color: acento,
               ),
-              const SizedBox(height: 12),
-
-              // Detalles de ubicaciÃ³n GPS
-              if (direccion.latitud != null && direccion.longitud != null)
-                Padding(
-                  padding: const EdgeInsets.only(bottom: 8),
-                  child: Row(
-                    children: [
-                      Icon(
-                        Icons.gps_fixed,
-                        size: 16,
-                        color: Colors.grey.shade600,
-                      ),
-                      const SizedBox(width: 8),
+              const SizedBox(width: 12),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    if (principal) ...[
+                      const EstadoEtiqueta('Principal', '#16A34A'),
+                      const SizedBox(height: 6),
+                    ],
+                    DireccionTexto(direccion),
+                    if (!direccion.tienePunto) ...[
+                      const SizedBox(height: 6),
                       Text(
-                        'UbicaciÃ³n GPS registrada',
+                        'Falta marcarla en el mapa',
                         style: TextStyle(
-                          fontSize: AppTextStyles.bodyMedium(context).fontSize!,
-                          color: Colors.grey.shade700,
+                          fontSize: 13,
+                          fontWeight: FontWeight.w600,
+                          color: PedidoAviso.rojo(context),
                         ),
                       ),
                     ],
-                  ),
+                  ],
                 ),
-
-              // Observaciones
-              if (direccion.observaciones != null &&
-                  direccion.observaciones!.isNotEmpty)
-                Padding(
-                  padding: const EdgeInsets.only(bottom: 8),
-                  child: Row(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Icon(Icons.notes, size: 16, color: Colors.grey.shade600),
-                      const SizedBox(width: 8),
-                      Expanded(
-                        child: Text(
-                          direccion.observaciones!,
-                          style: TextStyle(
-                            fontSize: AppTextStyles.bodySmall(
-                              context,
-                            ).fontSize!,
-                            color: Colors.grey.shade600,
-                            fontStyle: FontStyle.italic,
-                          ),
-                          maxLines: 2,
-                          overflow: TextOverflow.ellipsis,
-                        ),
-                      ),
-                    ],
-                  ),
-                ),
-
-              const Divider(height: 24),
-
-              // Acciones
-              Row(
-                mainAxisAlignment: MainAxisAlignment.end,
-                children: [
-                  if (!direccion.esPrincipal)
-                    TextButton.icon(
-                      onPressed: () => _marcarComoPrincipal(direccion),
-                      icon: const Icon(Icons.star_border, size: 18),
-                      label: const Text('Marcar como principal'),
-                      style: TextButton.styleFrom(
-                        foregroundColor: Theme.of(context).primaryColor,
-                      ),
-                    ),
-                  const SizedBox(width: 8),
-                  TextButton.icon(
-                    onPressed: () => _editarDireccion(direccion),
-                    icon: const Icon(Icons.edit, size: 18),
-                    label: const Text('Editar'),
-                  ),
-                  const SizedBox(width: 8),
-                  TextButton.icon(
-                    onPressed: () => _eliminarDireccion(direccion),
-                    icon: const Icon(Icons.delete_outline, size: 18),
-                    label: const Text('Eliminar'),
-                    style: TextButton.styleFrom(foregroundColor: Colors.red),
-                  ),
-                ],
               ),
             ],
           ),
-        ),
+          const SizedBox(height: 4),
+          Wrap(
+            children: [
+              TextButton(
+                onPressed: _ocupado
+                    ? null
+                    : () => _abrirFormulario(clienteId, direccion),
+                style: estilo,
+                child: const Text('Editar'),
+              ),
+              // La principal se cambia o se quita eligiendo otra antes
+              if (!principal && direccion.id != null) ...[
+                TextButton(
+                  onPressed: _ocupado
+                      ? null
+                      : () => _cambiar(
+                          (clientes) => clientes.setPrincipalAddress(
+                            clienteId,
+                            direccion.id!,
+                          ),
+                          bien: 'Ahora es tu dirección principal',
+                          mal: 'No se pudo cambiar la dirección principal',
+                        ),
+                  style: estilo,
+                  child: const Text('Usar como principal'),
+                ),
+                TextButton(
+                  onPressed: _ocupado
+                      ? null
+                      : () => _eliminar(clienteId, direccion),
+                  style: TextButton.styleFrom(
+                    foregroundColor: PedidoAviso.rojo(context),
+                  ),
+                  child: const Text('Eliminar'),
+                ),
+              ],
+            ],
+          ),
+        ],
       ),
     );
   }
 }
-

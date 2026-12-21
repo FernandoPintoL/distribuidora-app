@@ -1,24 +1,22 @@
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
-import '../../extensions/theme_extension.dart';
+import '../../models/api_response.dart';
 import '../../models/producto_agrupado.dart';
-import '../../providers/productos_agrupados_provider.dart';
+import '../../providers/entrega_provider.dart';
+import '../../screens/chofer/widgets/prestamo_piezas.dart';
+import '../../screens/cliente/widgets/home/home_estilo.dart';
+import '../../screens/pedidos/widgets/pedido_piezas.dart';
+import '../../screens/products/widgets/catalogo_grilla.dart';
+import '../../screens/products/widgets/rangos_precio.dart';
+import '../../screens/reportes/widgets/reporte_ventas_piezas.dart'
+    show montoTexto;
 
-/// Widget que muestra productos agrupados de una entrega en formato tabla
-///
-/// Consolida productos de múltiples ventas, mostrando:
-/// - Cantidad total de cada producto
-/// - Ventas en las que aparece
-/// - Información del cliente
+/// Los productos de toda la entrega, sumados. Al tocar uno se ve a qué
+/// clientes va.
 class ProductosAgrupadsWidget extends StatefulWidget {
   final int entregaId;
-  final bool mostrarDetalleVentas;
 
-  const ProductosAgrupadsWidget({
-    super.key,
-    required this.entregaId,
-    this.mostrarDetalleVentas = true,
-  });
+  const ProductosAgrupadsWidget({super.key, required this.entregaId});
 
   @override
   State<ProductosAgrupadsWidget> createState() =>
@@ -26,405 +24,215 @@ class ProductosAgrupadsWidget extends StatefulWidget {
 }
 
 class _ProductosAgrupadsWidgetState extends State<ProductosAgrupadsWidget> {
-  late Set<int> _expandedRows;
+  final _abiertos = <int>{};
+  late Future<ApiResponse<ProductosAgrupados>> _pedido = _pedir();
+
+  Future<ApiResponse<ProductosAgrupados>> _pedir() => context
+      .read<EntregaProvider>()
+      .obtenerProductosAgrupados(widget.entregaId);
 
   @override
-  void initState() {
-    super.initState();
-    _expandedRows = {};
-    // Cargar productos cuando se crea el widget
-    WidgetsBinding.instance.addPostFrameCallback((_) {
-      context.read<ProductosAgrupadsProvider>().cargarProductosAgrupados(
-        widget.entregaId,
-      );
-    });
-  }
-
-  void _toggleExpanded(int productoId) {
-    setState(() {
-      if (_expandedRows.contains(productoId)) {
-        _expandedRows.remove(productoId);
-      } else {
-        _expandedRows.add(productoId);
-      }
-    });
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    return Consumer<ProductosAgrupadsProvider>(
-      builder: (context, provider, _) {
-        final isDarkMode = Theme.of(context).brightness == Brightness.dark;
-
-        // Estado de carga
-        if (provider.isLoading) {
-          return Center(
-            child: Column(
-              mainAxisAlignment: MainAxisAlignment.center,
-              children: [
-                CircularProgressIndicator(
-                  strokeWidth: 3,
-                  valueColor: AlwaysStoppedAnimation<Color>(
-                    context.colorScheme.secondary,
-                  ),
-                ),
-                const SizedBox(height: 24),
-                const Text('Cargando productos asignados a la entrega...'),
-              ],
-            ),
-          );
-        }
-
-        // Error
-        if (provider.errorMessage != null &&
-            provider.productosAgrupados == null) {
-          return Container(
-            padding: const EdgeInsets.all(16),
-            decoration: BoxDecoration(
-              color: Colors.red.withAlpha((0.1 * 255).toInt()),
-              border: Border.all(
-                color: Colors.red.withAlpha((0.5 * 255).toInt()),
-              ),
-              borderRadius: BorderRadius.circular(8),
-            ),
-            child: Row(
-              children: [
-                const Icon(Icons.error_outline, color: Colors.red),
-                const SizedBox(width: 12),
-                Expanded(
-                  child: Text(
-                    'Error: ${provider.errorMessage}',
-                    style: const TextStyle(color: Colors.red),
-                  ),
-                ),
-              ],
-            ),
-          );
-        }
-
-        final productos = provider.productos;
-
-        if (productos.isEmpty) {
-          return Container(
-            padding: const EdgeInsets.all(16),
-            decoration: BoxDecoration(
-              color: Colors.yellow.withAlpha((0.1 * 255).toInt()),
-              border: Border.all(
-                color: Colors.yellow.withAlpha((0.5 * 255).toInt()),
-              ),
-              borderRadius: BorderRadius.circular(8),
-            ),
-            child: Row(
-              children: [
-                const Icon(Icons.info_outline, color: Colors.orange),
-                const SizedBox(width: 12),
-                const Expanded(
-                  child: Text(
-                    'No hay productos en esta entrega',
-                    overflow: TextOverflow.ellipsis,
-                  ),
-                ),
-              ],
-            ),
-          );
-        }
-
-        // Calcular total general
-        final totalGeneral = productos.fold<double>(
-          0,
-          (sum, p) => sum + double.parse(p.subtotal),
-        );
-
-        return Card(
-          margin: const EdgeInsets.symmetric(horizontal: 0),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              // Título
-              Padding(
-                padding: const EdgeInsets.all(16),
-                child: Row(
-                  children: [
-                    Icon(
-                      Icons.shopping_bag_outlined,
-                      color: Theme.of(context).primaryColor,
-                      size: 24,
-                    ),
-                    const SizedBox(width: 12),
-                    Expanded(
-                      child: Text(
-                        'Lista Generica #${widget.entregaId}',
-                        style: TextStyle(fontWeight: FontWeight.bold),
-                        overflow: TextOverflow.ellipsis,
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-
-              // Resumen cards
-              Padding(
-                padding: const EdgeInsets.symmetric(horizontal: 16),
-                child: Row(
-                  children: [
-                    // Tipos de productos
-                    Expanded(
-                      child: Container(
-                        padding: const EdgeInsets.all(12),
-                        decoration: BoxDecoration(
-                          color: Colors.blue.withAlpha((0.1 * 255).toInt()),
-                          borderRadius: BorderRadius.circular(8),
-                        ),
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            Text('Items'),
-                            const SizedBox(height: 4),
-                            Text(
-                              provider.totalProductos.toString(),
-                              style: TextStyle(fontWeight: FontWeight.bold),
-                            ),
-                          ],
-                        ),
-                      ),
-                    ),
-                    const SizedBox(width: 12),
-                    // Cantidad total
-                    Expanded(
-                      child: Container(
-                        padding: const EdgeInsets.all(12),
-                        decoration: BoxDecoration(
-                          color: Colors.green.withAlpha((0.1 * 255).toInt()),
-                          borderRadius: BorderRadius.circular(8),
-                        ),
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            Text('Cantidad'),
-                            const SizedBox(height: 4),
-                            Text(
-                              '${provider.cantidadTotal.toInt()}',
-                              style: TextStyle(fontWeight: FontWeight.bold),
-                            ),
-                          ],
-                        ),
-                      ),
-                    ),
-                    const SizedBox(width: 12),
-                    // Total general
-                    Expanded(
-                      child: Container(
-                        padding: const EdgeInsets.all(12),
-                        decoration: BoxDecoration(
-                          color: Colors.orange.withAlpha((0.1 * 255).toInt()),
-                          borderRadius: BorderRadius.circular(8),
-                        ),
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            Text('Total'),
-                            const SizedBox(height: 4),
-                            Text(
-                              'Bs. ${totalGeneral.toStringAsFixed(2)}',
-                              style: TextStyle(fontWeight: FontWeight.bold),
-                            ),
-                          ],
-                        ),
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-
-              const SizedBox(height: 16),
-
-              // Tabla de productos
-              SingleChildScrollView(
-                scrollDirection: Axis.horizontal,
-                child: Container(
-                  decoration: BoxDecoration(
-                    border: Border(
-                      top: BorderSide(
-                        color: isDarkMode
-                            ? Colors.grey[700]!
-                            : Colors.grey[300]!,
-                      ),
-                    ),
-                  ),
-                  child: DataTable(
-                    headingRowColor: MaterialStatePropertyAll(
-                      isDarkMode ? Colors.grey[800] : Colors.grey[100],
-                    ),
-                    columns: [
-                      DataColumn(label: Text('Producto')),
-                      DataColumn(label: Text('Cantidad')),
-                      DataColumn(label: Text('Precio')),
-                      DataColumn(label: Text('Subtotal')),
-                      if (widget.mostrarDetalleVentas)
-                        DataColumn(label: Text('')),
-                    ],
-                    rows: [
-                      ...productos.map((producto) {
-                        final isExpanded = _expandedRows.contains(
-                          producto.productoId,
-                        );
-                        return DataRow(
-                          cells: [
-                            DataCell(
-                              SizedBox(
-                                width: 150,
-                                child: Column(
-                                  crossAxisAlignment: CrossAxisAlignment.start,
-                                  mainAxisAlignment: MainAxisAlignment.center,
-                                  children: [
-                                    Text(
-                                      producto.nombreProducto,
-                                      maxLines: 1,
-                                      overflow: TextOverflow.ellipsis,
-                                      style: const TextStyle(
-                                        fontSize: 13,
-                                        fontWeight: FontWeight.w500,
-                                      ),
-                                    ),
-                                    if (producto.codigoProducto.isNotEmpty)
-                                      Padding(
-                                        padding: const EdgeInsets.only(top: 2),
-                                        child: Text(
-                                          'Código: ${producto.codigoProducto}',
-                                          maxLines: 1,
-                                          overflow: TextOverflow.ellipsis,
-                                          style: const TextStyle(
-                                            fontSize: 11,
-                                            color: Colors.grey,
-                                          ),
-                                        ),
-                                      ),
-                                  ],
-                                ),
-                              ),
-                            ),
-                            DataCell(
-                              Text(
-                                '${producto.cantidadTotal.toStringAsFixed(2)} ${producto.unidadMedida}',
-                              ),
-                            ),
-                            DataCell(
-                              Text(
-                                'Bs. ${producto.precioUnitario.toStringAsFixed(2)}',
-                              ),
-                            ),
-                            DataCell(Text('Bs. ${producto.subtotal}')),
-                            if (widget.mostrarDetalleVentas)
-                              DataCell(
-                                producto.ventas.isNotEmpty
-                                    ? IconButton(
-                                        icon: Icon(
-                                          isExpanded
-                                              ? Icons.expand_less
-                                              : Icons.expand_more,
-                                          size: 20,
-                                        ),
-                                        onPressed: () => _toggleExpanded(
-                                          producto.productoId,
-                                        ),
-                                        padding: EdgeInsets.zero,
-                                        constraints: const BoxConstraints(
-                                          minWidth: 32,
-                                          minHeight: 32,
-                                        ),
-                                      )
-                                    : const SizedBox.shrink(),
-                              ),
-                          ],
-                        );
-                      }).toList(),
-                      // Fila de total
-                      DataRow(
-                        color: MaterialStatePropertyAll(
-                          isDarkMode
-                              ? Colors.grey[800]?.withAlpha((0.5 * 255).toInt())
-                              : Colors.grey[100],
-                        ),
-                        cells: [
-                          DataCell(Text('TOTAL')),
-                          DataCell(
-                            Text(
-                              '${provider.cantidadTotal.toStringAsFixed(2)}',
-                            ),
-                          ),
-                          DataCell(const SizedBox.shrink()),
-                          DataCell(
-                            Text('Bs. ${totalGeneral.toStringAsFixed(2)}'),
-                          ),
-                          if (widget.mostrarDetalleVentas)
-                            DataCell(const SizedBox.shrink()),
-                        ],
-                      ),
-                    ],
-                  ),
-                ),
-              ),
-
-              // Filas expandibles con detalles de ventas
-              ...productos
-                  .where((p) => _expandedRows.contains(p.productoId))
-                  .map((producto) => _buildVentasDetalle(context, producto))
-                  .toList(),
-            ],
+  Widget build(BuildContext context) => FutureBuilder(
+    future: _pedido,
+    builder: (context, respuesta) {
+      if (respuesta.connectionState != ConnectionState.done) {
+        return Padding(
+          padding: const EdgeInsets.all(32),
+          child: Center(
+            child: CircularProgressIndicator(color: HomeEstilo.acento(context)),
           ),
         );
-      },
+      }
+      final datos = respuesta.data?.data;
+      if (datos == null) {
+        return CatalogoMensaje(
+          icono: Icons.cloud_off_outlined,
+          titulo: 'No se pudieron cargar los productos',
+          detalle: respuesta.data?.message,
+          accion: 'Reintentar',
+          onAccion: () => setState(() => _pedido = _pedir()),
+        );
+      }
+      return datos.productos.isEmpty
+          ? const PedidoTexto('Esta entrega no tiene productos.')
+          : _buildProductos(datos);
+    },
+  );
+
+  Widget _buildProductos(ProductosAgrupados datos) {
+    final productos = datos.productos;
+    final borde = HomeEstilo.borde(context);
+    final total = productos.fold(
+      0.0,
+      (suma, producto) => suma + (double.tryParse(producto.subtotal) ?? 0),
+    );
+
+    return Container(
+      decoration: HomeEstilo.tarjeta(context),
+      clipBehavior: Clip.antiAlias,
+      child: Material(
+        type: MaterialType.transparency,
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Padding(
+              padding: const EdgeInsets.all(14),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    '${PedidoLinea.cantidadTexto(datos.cantidadTotal)} unidades',
+                    style: TextStyle(
+                      fontSize: 20,
+                      fontWeight: FontWeight.w700,
+                      color: HomeEstilo.acento(context),
+                    ),
+                  ),
+                  Text(
+                    '${productos.length == 1 ? '1 producto' : '${productos.length} productos'}'
+                    ' · ${montoTexto(total)}',
+                    style: TextStyle(
+                      fontSize: 13,
+                      color: HomeEstilo.textoSuave(context),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+            for (final producto in productos) ...[
+              Divider(height: 1, color: borde),
+              _buildProducto(producto),
+            ],
+          ],
+        ),
+      ),
     );
   }
 
-  Widget _buildVentasDetalle(BuildContext context, ProductoAgrupado producto) {
-    return Container(
-      padding: const EdgeInsets.all(16),
-      decoration: BoxDecoration(
-        color: Colors.blue.withAlpha((0.05 * 255).toInt()),
-        border: Border(
-          top: BorderSide(color: Colors.blue.withAlpha((0.3 * 255).toInt())),
-        ),
+  Widget _buildProducto(ProductoAgrupado producto) {
+    final suave = TextStyle(
+      fontSize: 13,
+      color: HomeEstilo.textoSuave(context),
+    );
+    final abierto = _abiertos.contains(producto.productoId);
+    final entregada = producto.cantidadEntregada;
+    final devuelta = producto.cantidadNoEntregada;
+    String cantidad(double valor) => PedidoLinea.cantidadTexto(valor);
+
+    return InkWell(
+      onTap: () => setState(
+        () => abierto
+            ? _abiertos.remove(producto.productoId)
+            : _abiertos.add(producto.productoId),
       ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Text('Ventas (${producto.ventas.length}):'),
-          const SizedBox(height: 12),
-          ...producto.ventas.map((venta) {
-            return Padding(
-              padding: const EdgeInsets.only(bottom: 8),
-              child: Container(
-                padding: const EdgeInsets.all(8),
-                decoration: BoxDecoration(
-                  border: Border.all(
-                    color: Colors.grey.withAlpha((0.3 * 255).toInt()),
+      child: Padding(
+        padding: const EdgeInsets.all(14),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Row(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Container(
+                  constraints: const BoxConstraints(minWidth: 48),
+                  padding: const EdgeInsets.all(10),
+                  decoration: BoxDecoration(
+                    color: HomeEstilo.acento(context).withValues(alpha: 0.1),
+                    borderRadius: BorderRadius.circular(10),
                   ),
-                  borderRadius: BorderRadius.circular(4),
+                  child: Text(
+                    cantidad(producto.cantidadTotal),
+                    textAlign: TextAlign.center,
+                    style: TextStyle(
+                      fontSize: 18,
+                      fontWeight: FontWeight.w700,
+                      color: HomeEstilo.acento(context),
+                    ),
+                  ),
                 ),
-                child: Row(
-                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                const SizedBox(width: 12),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        producto.nombreProducto,
+                        style: const TextStyle(
+                          fontSize: 14,
+                          fontWeight: FontWeight.w600,
+                        ),
+                      ),
+                      const SizedBox(height: 2),
+                      Text(
+                        [
+                          producto.unidadMedida,
+                          montoTexto(producto.precioUnitario),
+                        ].join(' · '),
+                        style: suave,
+                      ),
+                      if (producto.codigoProducto.isNotEmpty)
+                        Text('Código ${producto.codigoProducto}', style: suave),
+                      if (entregada > 0)
+                        PrestamoDato(
+                          Icons.check_circle_outline,
+                          '${cantidad(entregada)} entregadas',
+                          color: RangoEnCarrito.verde(context),
+                        ),
+                      if (devuelta > 0)
+                        PrestamoDato(
+                          Icons.undo,
+                          '${cantidad(devuelta)} no entregadas',
+                          color: PedidoAviso.rojo(context),
+                        ),
+                    ],
+                  ),
+                ),
+                const SizedBox(width: 8),
+                Column(
+                  crossAxisAlignment: CrossAxisAlignment.end,
                   children: [
-                    Expanded(
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Text("Folio: " + venta.ventaId.toString()),
-                          Text(
-                            venta.nombreCliente,
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                          ),
-                        ],
+                    Text(
+                      montoTexto(double.tryParse(producto.subtotal) ?? 0),
+                      style: const TextStyle(
+                        fontSize: 14,
+                        fontWeight: FontWeight.w700,
                       ),
                     ),
-                    Text('${venta.cantidad.toStringAsFixed(2)} un.'),
+                    Icon(
+                      abierto ? Icons.expand_less : Icons.expand_more,
+                      color: suave.color,
+                    ),
                   ],
                 ),
-              ),
-            );
-          }).toList(),
-        ],
+              ],
+            ),
+            if (abierto) ...[
+              const SizedBox(height: 10),
+              for (final venta in producto.ventas)
+                Padding(
+                  padding: const EdgeInsets.symmetric(vertical: 4),
+                  child: Row(
+                    children: [
+                      Expanded(
+                        child: Text(
+                          '${venta.nombreCliente} · #${venta.ventaId}',
+                          style: suave,
+                        ),
+                      ),
+                      const SizedBox(width: 12),
+                      Text(
+                        cantidad(venta.cantidad),
+                        style: const TextStyle(
+                          fontSize: 14,
+                          fontWeight: FontWeight.w700,
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+            ],
+          ],
+        ),
       ),
     );
   }

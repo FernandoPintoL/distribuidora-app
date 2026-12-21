@@ -1,114 +1,39 @@
 import 'package:flutter/material.dart';
-import '../../../config/config.dart';
-import '../../../extensions/theme_extension.dart';
+import 'resumen_piezas.dart';
 
+/// Envío a domicilio (DELIVERY) o retiro en almacén (PICKUP).
 class TipoEntregaWidget extends StatelessWidget {
   final String tipoEntregaSeleccionado;
-  final Function(String) onTipoEntregaChanged;
-  final BuildContext parentContext;
+  final ValueChanged<String> onTipoEntregaChanged;
 
   const TipoEntregaWidget({
     super.key,
     required this.tipoEntregaSeleccionado,
     required this.onTipoEntregaChanged,
-    required this.parentContext,
   });
 
   @override
   Widget build(BuildContext context) {
-    final colorScheme = parentContext.colorScheme;
-
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
+    return Row(
       children: [
-        Text(
-          'Tipo de Entrega',
-          style: TextStyle(
-            fontSize: AppTextStyles.headlineSmall(parentContext).fontSize!,
-            fontWeight: FontWeight.bold,
-            color: colorScheme.onSurface,
+        Expanded(
+          child: ResumenOpcion(
+            icono: Icons.local_shipping_outlined,
+            titulo: 'Envío',
+            elegido: tipoEntregaSeleccionado == 'DELIVERY',
+            onTap: () => onTipoEntregaChanged('DELIVERY'),
           ),
         ),
-        const SizedBox(height: 12),
-        Row(
-          children: [
-            Expanded(
-              child: _TipoEntregaChip(
-                value: 'DELIVERY',
-                label: '🚚 Delivery',
-                color: const Color(0xFF4CAF50),
-                isSelected: tipoEntregaSeleccionado == 'DELIVERY',
-                onTap: () => onTipoEntregaChanged('DELIVERY'),
-                parentContext: parentContext,
-              ),
-            ),
-            const SizedBox(width: 12),
-            Expanded(
-              child: _TipoEntregaChip(
-                value: 'PICKUP',
-                label: '🏪 Retiro',
-                color: const Color(0xFFFFC107),
-                isSelected: tipoEntregaSeleccionado == 'PICKUP',
-                onTap: () {
-                  onTipoEntregaChanged('PICKUP');
-                },
-                parentContext: parentContext,
-              ),
-            ),
-          ],
+        const SizedBox(width: 10),
+        Expanded(
+          child: ResumenOpcion(
+            icono: Icons.storefront_outlined,
+            titulo: 'Retiro',
+            elegido: tipoEntregaSeleccionado == 'PICKUP',
+            onTap: () => onTipoEntregaChanged('PICKUP'),
+          ),
         ),
       ],
-    );
-  }
-}
-
-class _TipoEntregaChip extends StatelessWidget {
-  final String value;
-  final String label;
-  final Color color;
-  final bool isSelected;
-  final VoidCallback onTap;
-  final BuildContext parentContext;
-
-  const _TipoEntregaChip({
-    required this.value,
-    required this.label,
-    required this.color,
-    required this.isSelected,
-    required this.onTap,
-    required this.parentContext,
-  });
-
-  @override
-  Widget build(BuildContext context) {
-    final colorScheme = parentContext.colorScheme;
-    final isDark = parentContext.isDark;
-
-    return GestureDetector(
-      onTap: onTap,
-      child: Container(
-        padding: const EdgeInsets.symmetric(vertical: 8, horizontal: 8),
-        decoration: BoxDecoration(
-          color: isSelected
-              ? color.withOpacity(isDark ? 0.2 : 0.1)
-              : colorScheme.surfaceVariant,
-          borderRadius: BorderRadius.circular(12),
-          border: Border.all(
-            color: isSelected
-                ? color
-                : colorScheme.outline.withOpacity(isDark ? 0.3 : 0.2),
-            width: isSelected ? 2 : 1,
-          ),
-        ),
-        child: Text(
-          label,
-          style: TextStyle(
-            fontWeight: FontWeight.w600,
-            color: isSelected ? color : colorScheme.onSurfaceVariant,
-          ),
-          textAlign: TextAlign.center,
-        ),
-      ),
     );
   }
 }

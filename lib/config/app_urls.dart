@@ -13,15 +13,15 @@ class AppUrls {
   /// Inicializar URLs desde .env (llamar en main.dart)
   static void initialize() {
     _baseUrl = dotenv.env['BASE_URL'] ?? 'http://192.168.100.21:8000/api';
-    _baseUrlWeb = dotenv.env['BASE_URL_WEB'] ?? 'http://192.168.100.21:8000';
-    _baseUrlImg =
-        dotenv.env['BASE_URL_IMG'] ?? 'http://192.168.100.21:8000/storage/';
+    // Las que falten en .env salen del mismo servidor que la API
+    _baseUrlWeb =
+        dotenv.env['BASE_URL_WEB'] ??
+        _baseUrl.replaceFirst(RegExp(r'/api/?$'), '');
+    _baseUrlImg = dotenv.env['BASE_URL_IMG'] ?? '$_baseUrlWeb/storage/';
     _publicPricesUrl =
-        dotenv.env['PUBLIC_PRICES_URL'] ??
-        'http://192.168.100.21:8000/public/precios';
+        dotenv.env['PUBLIC_PRICES_URL'] ?? '$_baseUrlWeb/public/precios';
     _publicStockUrl =
-        dotenv.env['PUBLIC_STOCK_URL'] ??
-        'http://192.168.100.21:8000/public/precios-stock';
+        dotenv.env['PUBLIC_STOCK_URL'] ?? '$_baseUrlWeb/public/precios-stock';
 
     debugPrintUrls();
   }

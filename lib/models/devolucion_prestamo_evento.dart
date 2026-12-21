@@ -13,6 +13,9 @@ class DevolucionEvento {
   final String? updatedAt;
   final List<DevolucionEventoDetalle>? detalles;
 
+  /// ACTIVA o ANULADA
+  final String? estado;
+
   DevolucionEvento({
     required this.id,
     required this.prestamoEventoId,
@@ -25,6 +28,7 @@ class DevolucionEvento {
     this.createdAt,
     this.updatedAt,
     this.detalles,
+    this.estado,
   });
 
   factory DevolucionEvento.fromJson(Map<String, dynamic> json) {
@@ -40,6 +44,7 @@ class DevolucionEvento {
       choferId: json['chofer_id'] as int?,
       createdAt: json['created_at'] as String?,
       updatedAt: json['updated_at'] as String?,
+      estado: json['estado'] as String?,
       detalles: (json['detalles'] as List?)
           ?.map(
             (d) => DevolucionEventoDetalle.fromJson(d as Map<String, dynamic>),

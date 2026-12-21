@@ -6,6 +6,9 @@ class Prestable {
   final int? capacidad;
   final bool activo;
 
+  /// En una canastilla, el embase que lleva dentro.
+  final int? embaseAsociadoId;
+
   Prestable({
     required this.id,
     required this.nombre,
@@ -13,6 +16,7 @@ class Prestable {
     required this.tipo,
     this.capacidad,
     this.activo = true,
+    this.embaseAsociadoId,
   });
 
   factory Prestable.fromJson(Map<String, dynamic> json) {
@@ -23,6 +27,7 @@ class Prestable {
       tipo: json['tipo'] as String? ?? '',
       capacidad: json['capacidad'] as int?,
       activo: json['activo'] as bool? ?? true,
+      embaseAsociadoId: json['embase_asociado_id'] as int?,
     );
   }
 }

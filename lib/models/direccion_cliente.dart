@@ -27,6 +27,14 @@ class DireccionCliente {
     Localidad? localidadObj;
     if (json['localidad'] is Map<String, dynamic>) {
       localidadObj = Localidad.fromJson(json['localidad'] as Map<String, dynamic>);
+    } else if (json['localidad'] case final String nombre) {
+      // La lista de ventas manda solo el nombre
+      localidadObj = Localidad(
+        id: json['localidad_id'] as int? ?? 0,
+        nombre: nombre,
+        codigo: '',
+        activo: true,
+      );
     }
 
     return DireccionCliente(

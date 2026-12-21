@@ -11,6 +11,9 @@ class BannerPublicitario {
   final DateTime createdAt;
   final DateTime updatedAt;
 
+  /// Producto o combo que abre el banner al tocarlo (null = solo imagen)
+  final PromocionBanner? promocion;
+
   BannerPublicitario({
     required this.id,
     required this.titulo,
@@ -23,6 +26,7 @@ class BannerPublicitario {
     required this.orden,
     required this.createdAt,
     required this.updatedAt,
+    this.promocion,
   });
 
   factory BannerPublicitario.fromJson(Map<String, dynamic> json) {
@@ -42,6 +46,9 @@ class BannerPublicitario {
       orden: json['orden'] as int? ?? 0,
       createdAt: DateTime.parse(json['created_at'] as String),
       updatedAt: DateTime.parse(json['updated_at'] as String),
+      promocion: json['promocion'] is Map<String, dynamic>
+          ? PromocionBanner.fromJson(json['promocion'] as Map<String, dynamic>)
+          : null,
     );
   }
 
@@ -78,5 +85,34 @@ class BannerPublicitario {
     }
 
     return true; // Banner está vigente
+  }
+}
+
+/// Producto o combo promocionado por un banner, con el precio elegido.
+class PromocionBanner {
+  final int productoId;
+  final String nombre;
+  final bool esCombo;
+  final double? precio;
+  final String? tipoPrecio;
+
+  const PromocionBanner({
+    required this.productoId,
+    required this.nombre,
+    required this.esCombo,
+    this.precio,
+    this.tipoPrecio,
+  });
+
+  factory PromocionBanner.fromJson(Map<String, dynamic> json) {
+    return PromocionBanner(
+      productoId: (json['producto_id'] as num).toInt(),
+      nombre: json['nombre'] as String? ?? '',
+      esCombo: json['es_combo'] as bool? ?? false,
+      precio: json['precio'] == null
+          ? null
+          : (json['precio'] as num).toDouble(),
+      tipoPrecio: json['tipo_precio'] as String?,
+    );
   }
 }

@@ -16,6 +16,9 @@ abstract class BaseHomeScreen extends StatefulWidget {
 abstract class BaseHomeScreenState<T extends BaseHomeScreen> extends State<T> {
   late int _currentIndex;
 
+  /// Índice del tab visible
+  int get currentIndex => _currentIndex;
+
   /// Lista de items de navegación (definida por subclases)
   List<NavigationItem> get navigationItems;
 

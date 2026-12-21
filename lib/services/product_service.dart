@@ -1,6 +1,7 @@
 import 'package:dio/dio.dart';
 import 'package:flutter/foundation.dart';
 import '../models/models.dart';
+import '../models/precio_rango.dart';
 import 'api_service.dart';
 
 class ProductService {
@@ -128,6 +129,25 @@ class ProductService {
         message: 'Error inesperado: ${e.toString()}',
         data: null,
       );
+    }
+  }
+
+  /// Precios por cantidad del producto, de menor a mayor cantidad. Si no tiene
+  /// o no se pueden cargar devuelve una lista vacía: son un dato adicional.
+  Future<List<PrecioRango>> getRangosPrecio(int productoId) async {
+    try {
+      final response = await _apiService.get(
+        '/productos/$productoId/rangos-precio',
+      );
+      final datos = response.data is Map ? response.data['data'] : null;
+      if (datos is! List) return const [];
+      return [
+        for (final d in datos)
+          if (d is Map) ?PrecioRango.desdeJson(Map<String, dynamic>.from(d)),
+      ]..sort((a, b) => a.minima.compareTo(b.minima));
+    } catch (e) {
+      debugPrint('❌ Error al cargar los rangos de precio: $e');
+      return const [];
     }
   }
 

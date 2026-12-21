@@ -5,6 +5,13 @@ class DetallesCreditoCliente {
   final double saldoUtilizado;
   final double saldoDisponible;
   final double porcentajeUtilizacion;
+  /// Límite 0: compra a crédito por cualquier monto.
+  final bool sinLimite;
+  final bool habilitado;
+  final double montoVencido;
+
+  /// Todas: las que debe (la más atrasada primero) y después el historial.
+  final List<CreditoClienteCuenta> cuentas;
   final List<CreditoClienteCuenta> cuentasPendientes;
   final List<CreditoClienteCuenta> cuentasVencidas;
   final List<PagoCredito> historialPagos;
@@ -14,6 +21,10 @@ class DetallesCreditoCliente {
     required this.saldoUtilizado,
     required this.saldoDisponible,
     required this.porcentajeUtilizacion,
+    this.sinLimite = false,
+    this.habilitado = true,
+    this.montoVencido = 0,
+    this.cuentas = const [],
     required this.cuentasPendientes,
     required this.cuentasVencidas,
     required this.historialPagos,
@@ -25,6 +36,7 @@ class DetallesCreditoCliente {
       final creditoData = json['credito'] ?? json;
 
       // ✅ Parsear todas_las_cuentas de forma SUPER segura
+      final List<CreditoClienteCuenta> cuentas = [];
       List<CreditoClienteCuenta> cuentasPend = [];
       List<CreditoClienteCuenta> cuentasVenc = [];
 
@@ -33,11 +45,11 @@ class DetallesCreditoCliente {
         for (final item in rawList) {
           if (item is Map<String, dynamic>) {
             final cuenta = CreditoClienteCuenta.fromJson(item);
-            // Solo agregar si tiene saldo pendiente
-            if ((cuenta.saldoPendiente) > 0) {
+            cuentas.add(cuenta);
+            if (cuenta.debe) {
               cuentasPend.add(cuenta);
               // Si está vencida, agregar también a vencidas
-              if ((cuenta.diasVencido ?? 0) > 0) {
+              if (cuenta.vencida) {
                 cuentasVenc.add(cuenta);
               }
             }
@@ -45,7 +57,22 @@ class DetallesCreditoCliente {
         }
       }
 
+      cuentas.sort((a, b) {
+        if (a.debe != b.debe) return a.debe ? -1 : 1;
+        final vence = (a.fechaVencimiento ?? '').compareTo(
+          b.fechaVencimiento ?? '',
+        );
+        return a.debe ? vence : -vence;
+      });
+
       return DetallesCreditoCliente(
+        sinLimite: creditoData['sin_limite'] == true,
+        habilitado: creditoData['habilitado'] != false,
+        montoVencido: cuentasVenc.fold(
+          0.0,
+          (suma, cuenta) => suma + cuenta.saldoPendiente,
+        ),
+        cuentas: cuentas,
         limiteCredito: creditoData['limite_credito'] != null
             ? double.tryParse(creditoData['limite_credito'].toString()) ?? 0.0
             : 0.0,
@@ -87,6 +114,16 @@ class CreditoClienteCuenta {
   final VentaInfo? venta;
   final List<PagoCredito>? pagos;
 
+  /// Folio de las deudas cargadas a mano, que no tienen venta.
+  final String? referencia;
+  final String? fechaRegistro;
+
+  bool get anulada => estado?.toUpperCase() == 'ANULADO';
+  bool get debe => saldoPendiente > 0 && !anulada;
+  bool get pagada => !debe && !anulada;
+  bool get vencida => debe && (diasVencido ?? 0) > 0;
+  String get nombre => venta?.numero ?? referencia ?? 'Cuenta #$id';
+
   CreditoClienteCuenta({
     required this.id,
     this.ventaId,
@@ -97,6 +134,8 @@ class CreditoClienteCuenta {
     this.estado,
     this.venta,
     this.pagos,
+    this.referencia,
+    this.fechaRegistro,
   });
 
   factory CreditoClienteCuenta.fromJson(Map<String, dynamic> json) {
@@ -137,6 +176,8 @@ class CreditoClienteCuenta {
                 : null),
         estado: json['estado'],
         venta: venta,
+        referencia: json['referencia'] as String?,
+        fechaRegistro: json['fecha_registro'] as String?,
         pagos: json['pagos'] != null
             ? (json['pagos'] as List)
                 .whereType<Map<String, dynamic>>()
@@ -193,6 +234,9 @@ class PagoCredito {
   final String? observaciones;
   final TipoPago? tipoPago;
   final Usuario? usuario;
+  final String? estado;
+
+  bool get anulado => estado?.toUpperCase() == 'ANULADO';
 
   PagoCredito({
     required this.id,
@@ -205,6 +249,7 @@ class PagoCredito {
     this.observaciones,
     this.tipoPago,
     this.usuario,
+    this.estado,
   });
 
   factory PagoCredito.fromJson(Map<String, dynamic> json) {
@@ -234,9 +279,13 @@ class PagoCredito {
                 : int.tryParse(json['usuario_id'].toString()))
             : null,
         observaciones: json['observaciones'],
-        tipoPago: json['tipo_pago'] != null && json['tipo_pago'] is Map<String, dynamic>
-            ? TipoPago.fromJson(json['tipo_pago'] as Map<String, dynamic>)
-            : null,
+        estado: json['estado'] as String?,
+        // En los detalles de crédito viene solo el nombre
+        tipoPago: switch (json['tipo_pago']) {
+          final Map<String, dynamic> tipo => TipoPago.fromJson(tipo),
+          final String nombre => TipoPago(id: 0, nombre: nombre),
+          _ => null,
+        },
         usuario: json['usuario'] != null && json['usuario'] is Map<String, dynamic>
             ? Usuario.fromJson(json['usuario'] as Map<String, dynamic>)
             : null,

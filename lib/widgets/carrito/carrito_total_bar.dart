@@ -1,141 +1,152 @@
 import 'package:flutter/material.dart';
-import '../../extensions/theme_extension.dart';
+import '../../config/app_colors.dart';
+import '../../screens/cliente/widgets/home/home_estilo.dart';
 
 /// Barra inferior del carrito con el total a pagar y la acción principal.
 ///
-/// Con [onSecondary] (p. ej. al editar una proforma) muestra dos botones en
-/// una fila bajo el total: la acción secundaria y la principal.
+/// Con [onSecondary] (p. ej. al editar una proforma) suma un segundo botón.
 class CarritoTotalBar extends StatelessWidget {
   final double total;
-  final VoidCallback? onCheckout;
+
+  /// Lo que se ahorra respecto del precio normal; 0 = no se muestra.
+  final double ahorro;
+  final VoidCallback onCheckout;
   final bool isLoading;
   final String checkoutLabel;
-  final IconData? checkoutIcon;
   final VoidCallback? onSecondary;
-  final String? secondaryLabel;
-  final IconData? secondaryIcon;
+  final String secondaryLabel;
 
   const CarritoTotalBar({
     super.key,
     required this.total,
-    this.onCheckout,
+    required this.onCheckout,
+    this.ahorro = 0,
     this.isLoading = false,
     this.checkoutLabel = 'Continuar',
-    this.checkoutIcon,
     this.onSecondary,
-    this.secondaryLabel,
-    this.secondaryIcon,
+    this.secondaryLabel = '',
   });
+
+  static const _forma = RoundedRectangleBorder(
+    borderRadius: BorderRadius.all(Radius.circular(10)),
+  );
 
   @override
   Widget build(BuildContext context) {
-    final colorScheme = context.colorScheme;
-    final isDark = context.isDark;
-    final dosBotones = onSecondary != null && secondaryLabel != null;
-
-    final totalWidget = Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      mainAxisSize: MainAxisSize.min,
-      children: [
-        Text('Total a pagar', style: TextStyle(color: colorScheme.onSurfaceVariant)),
-        const SizedBox(height: 4),
-        Text(
-          'Bs ${total.toStringAsFixed(2)}',
-          style: TextStyle(
-            fontWeight: FontWeight.bold,
-            color: colorScheme.secondary,
-            fontSize: 20,
-          ),
-        ),
-      ],
-    );
-
-    final botonPrincipal = onCheckout == null
-        ? null
-        : ElevatedButton(
-            onPressed: isLoading ? null : onCheckout,
-            style: ElevatedButton.styleFrom(
-              backgroundColor: colorScheme.secondary,
-              foregroundColor: Colors.white,
-              padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 12),
-              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
-            ),
-            child: isLoading
-                ? SizedBox(
-                    width: 20,
-                    height: 20,
-                    child: CircularProgressIndicator(
-                      strokeWidth: 2,
-                      valueColor: AlwaysStoppedAnimation<Color>(colorScheme.onSecondary),
-                    ),
-                  )
-                : Row(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      if (checkoutIcon != null) ...[
-                        Icon(checkoutIcon, size: 18),
-                        const SizedBox(width: 6),
-                      ],
-                      Flexible(
-                        child: Text(
-                          checkoutLabel,
-                          overflow: TextOverflow.ellipsis,
-                          style: const TextStyle(fontWeight: FontWeight.bold),
-                        ),
-                      ),
-                    ],
-                  ),
-          );
+    final oscuro = Theme.of(context).brightness == Brightness.dark;
+    final acento = HomeEstilo.acento(context);
 
     return Container(
       decoration: BoxDecoration(
-        color: isDark ? colorScheme.surface : Colors.white,
-        border: Border(top: BorderSide(color: colorScheme.outline.withAlpha(50), width: 1)),
+        color: Theme.of(context).cardColor,
+        border: Border(top: BorderSide(color: HomeEstilo.borde(context))),
       ),
-      padding: EdgeInsets.only(
-        left: 16,
-        right: 16,
-        top: 12,
-        bottom: 12 + MediaQuery.of(context).viewInsets.bottom,
+      padding: EdgeInsets.fromLTRB(
+        16,
+        12,
+        16,
+        12 + MediaQuery.viewInsetsOf(context).bottom,
       ),
       child: SafeArea(
         top: false,
-        child: dosBotones
-            ? Column(
-                mainAxisSize: MainAxisSize.min,
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: [
-                  totalWidget,
-                  const SizedBox(height: 10),
-                  Row(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Row(
+              children: [
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                      Expanded(
-                        child: OutlinedButton.icon(
-                          onPressed: isLoading ? null : onSecondary,
-                          icon: Icon(secondaryIcon ?? Icons.local_shipping_outlined, size: 18),
-                          label: Text(secondaryLabel!, overflow: TextOverflow.ellipsis),
-                          style: OutlinedButton.styleFrom(
-                            padding: const EdgeInsets.symmetric(vertical: 12),
-                            shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
-                          ),
+                      const Text(
+                        'Total a pagar',
+                        style: TextStyle(
+                          fontSize: 15,
+                          fontWeight: FontWeight.w600,
                         ),
                       ),
-                      if (botonPrincipal != null) ...[
-                        const SizedBox(width: 10),
-                        Expanded(child: botonPrincipal),
-                      ],
+                      if (ahorro >= 0.01)
+                        Text(
+                          'Ahorras Bs ${ahorro.toStringAsFixed(2)}',
+                          style: TextStyle(
+                            fontSize: 13,
+                            fontWeight: FontWeight.w600,
+                            color: oscuro
+                                ? AppColors.success
+                                : const Color(0xFF15803D),
+                          ),
+                        ),
                     ],
                   ),
+                ),
+                const SizedBox(width: 12),
+                Text(
+                  'Bs ${total.toStringAsFixed(2)}',
+                  style: TextStyle(
+                    fontSize: 22,
+                    fontWeight: FontWeight.w700,
+                    color: acento,
+                  ),
+                ),
+              ],
+            ),
+            const SizedBox(height: 10),
+            Row(
+              children: [
+                if (onSecondary != null) ...[
+                  Expanded(
+                    child: SizedBox(
+                      height: 48,
+                      child: OutlinedButton(
+                        onPressed: isLoading ? null : onSecondary,
+                        style: OutlinedButton.styleFrom(
+                          padding: const EdgeInsets.symmetric(horizontal: 8),
+                          foregroundColor: acento,
+                          side: BorderSide(color: acento),
+                          shape: _forma,
+                        ),
+                        child: _buildTexto(secondaryLabel),
+                      ),
+                    ),
+                  ),
+                  const SizedBox(width: 12),
                 ],
-              )
-            : Row(
-                mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                children: [
-                  totalWidget,
-                  if (botonPrincipal != null) botonPrincipal,
-                ],
-              ),
+                Expanded(
+                  child: SizedBox(
+                    height: 48,
+                    child: FilledButton(
+                      onPressed: isLoading ? null : onCheckout,
+                      style: FilledButton.styleFrom(
+                        padding: const EdgeInsets.symmetric(horizontal: 8),
+                        backgroundColor: AppColors.secondaryLight,
+                        foregroundColor: AppColors.primaryDark,
+                        shape: _forma,
+                      ),
+                      child: isLoading
+                          ? SizedBox.square(
+                              dimension: 20,
+                              child: CircularProgressIndicator(
+                                strokeWidth: 2,
+                                color: acento,
+                              ),
+                            )
+                          : _buildTexto(checkoutLabel),
+                    ),
+                  ),
+                ),
+              ],
+            ),
+          ],
+        ),
       ),
     );
   }
+
+  Widget _buildTexto(String texto) => FittedBox(
+    fit: BoxFit.scaleDown,
+    child: Text(
+      texto,
+      style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w700),
+    ),
+  );
 }

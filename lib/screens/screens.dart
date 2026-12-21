@@ -20,7 +20,6 @@ export 'pedidos/pedido_detalle_screen.dart';
 export 'pedidos/pedido_tracking_screen.dart';
 export 'notifications_screen.dart';
 export 'visitas/orden_del_dia_screen.dart';
-export 'ventas/mis_ventas_screen.dart';
 export 'ventas/venta_detalle_screen.dart';
 export 'ventas/ventas_list_screen.dart'; // ✅ NUEVO: Pantalla de listado de ventas para preventistas/admins
 export 'cuentas_por_cobrar/cuentas_por_cobrar_list_screen.dart'; // ✅ NUEVO: Pantalla de cuentas por cobrar

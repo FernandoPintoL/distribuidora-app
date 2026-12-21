@@ -1,279 +1,178 @@
 import 'package:flutter/material.dart';
-import 'package:url_launcher/url_launcher.dart';
-import '../../../config/app_text_styles.dart';
 import '../../../models/models.dart';
+import '../../../utils/mapa_externo.dart';
+import '../../cliente/widgets/home/home_estilo.dart';
+import '../../pedidos/widgets/direccion_widget.dart';
+import '../../pedidos/widgets/pedido_estado_etiqueta.dart';
+import '../../pedidos/widgets/pedido_piezas.dart';
+import '../../products/widgets/catalogo_grilla.dart';
 
+/// Direcciones de entrega del cliente, la principal primero.
 class DireccionesTabWidget extends StatelessWidget {
-  final List<ClientAddress>? addresses;
-  final VoidCallback? onAdd;
-  final Function(ClientAddress)? onEdit;
-  final Function(ClientAddress)? onDelete;
-  final Function(ClientAddress)? onSetPrincipal;
-  final Future<void> Function()? onRefresh;
+  /// null = aún no se sabe cuáles tiene.
+  final List<ClientAddress>? direcciones;
+  final String? error;
+
+  /// Se está guardando un cambio.
+  final bool ocupado;
+  final Future<void> Function() onRefresh;
+  final VoidCallback onReintentar;
+  final ValueChanged<ClientAddress> onEditar;
+  final ValueChanged<ClientAddress> onEliminar;
+  final ValueChanged<int> onUsarComoPrincipal;
 
   const DireccionesTabWidget({
     super.key,
-    required this.addresses,
-    this.onAdd,
-    this.onEdit,
-    this.onDelete,
-    this.onSetPrincipal,
-    this.onRefresh,
+    required this.direcciones,
+    required this.error,
+    required this.ocupado,
+    required this.onRefresh,
+    required this.onReintentar,
+    required this.onEditar,
+    required this.onEliminar,
+    required this.onUsarComoPrincipal,
   });
 
   @override
   Widget build(BuildContext context) {
-    if (addresses == null) {
-      return Center(
-        child: Column(
-          mainAxisAlignment: MainAxisAlignment.center,
-          children: [
-            const CircularProgressIndicator(),
-            const SizedBox(height: 16),
-            Text(
-              'Cargando direcciones...',
-              style: TextStyle(
-                color: Theme.of(context).colorScheme.onSurface.withOpacity(0.6),
-              ),
-            ),
-          ],
-        ),
+    final acento = HomeEstilo.acento(context);
+    final todas = direcciones;
+
+    if (todas == null) {
+      final motivo = error;
+      return motivo == null
+          ? Center(child: CircularProgressIndicator(color: acento))
+          : CatalogoMensaje(
+              icono: Icons.cloud_off_outlined,
+              titulo: 'No se pudieron cargar las direcciones',
+              detalle: motivo,
+              accion: 'Reintentar',
+              onAccion: onReintentar,
+            );
+    }
+    if (todas.isEmpty) {
+      return CatalogoMensaje(
+        icono: Icons.location_off_outlined,
+        titulo: 'Sin direcciones',
+        detalle: 'Este cliente aún no tiene dónde recibir sus pedidos',
+        accion: 'Actualizar',
+        onAccion: onRefresh,
       );
     }
-
-    if (addresses!.isEmpty) {
-      return _buildEmptyDireccionesState(context);
-    }
+    final ordenadas = [
+      ...todas.where((d) => d.esPrincipal),
+      ...todas.where((d) => !d.esPrincipal),
+    ];
 
     return RefreshIndicator(
-      onRefresh: onRefresh ?? (() => Future.value()),
-      child: ListView.builder(
+      onRefresh: onRefresh,
+      color: acento,
+      child: ListView.separated(
+        key: const PageStorageKey('cliente-direcciones'),
+        physics: const AlwaysScrollableScrollPhysics(),
         padding: const EdgeInsets.all(16),
-        itemCount: addresses!.length,
-        itemBuilder: (context, index) {
-          final direccion = addresses![index];
-          return _DireccionCardWidget(
-            direccion: direccion,
-            onEdit: onEdit,
-            onDelete: onDelete,
-            onSetPrincipal: onSetPrincipal,
-          );
-        },
+        itemCount: ordenadas.length,
+        separatorBuilder: (_, _) => const SizedBox(height: 12),
+        itemBuilder: (_, i) => _buildDireccion(context, ordenadas[i]),
       ),
     );
   }
 
-  Widget _buildEmptyDireccionesState(BuildContext context) {
-    final colorScheme = Theme.of(context).colorScheme;
-    final isDark = Theme.of(context).brightness == Brightness.dark;
-
-    return Center(
-      child: Padding(
-        padding: const EdgeInsets.all(24.0),
-        child: Column(
-          mainAxisAlignment: MainAxisAlignment.center,
-          children: [
-            Icon(
-              Icons.location_off,
-              size: 80,
-              color: colorScheme.onSurface.withOpacity(0.2),
-            ),
-            const SizedBox(height: 24),
-            Text(
-              'No hay direcciones registradas',
-              style: TextStyle(
-                fontWeight: FontWeight.w500,
-                color: colorScheme.onSurface,
-              ),
-            ),
-            const SizedBox(height: 8),
-            Text(
-              'Agrega la primera dirección para este cliente',
-              style: TextStyle(color: colorScheme.onSurface.withOpacity(0.6)),
-              textAlign: TextAlign.center,
-            ),
-            const SizedBox(height: 32),
-            ElevatedButton.icon(
-              onPressed: onAdd,
-              icon: const Icon(Icons.add_location),
-              label: const Text('Agregar Primera Dirección'),
-              style: ElevatedButton.styleFrom(
-                padding: const EdgeInsets.symmetric(
-                  horizontal: 32,
-                  vertical: 16,
-                ),
-                backgroundColor: colorScheme.primary,
-                foregroundColor: colorScheme.onPrimary,
-              ),
-            ),
-          ],
-        ),
-      ),
-    );
-  }
-}
-
-class _DireccionCardWidget extends StatelessWidget {
-  final ClientAddress direccion;
-  final Function(ClientAddress)? onEdit;
-  final Function(ClientAddress)? onDelete;
-  final Function(ClientAddress)? onSetPrincipal;
-
-  const _DireccionCardWidget({
-    required this.direccion,
-    this.onEdit,
-    this.onDelete,
-    this.onSetPrincipal,
-  });
-
-  @override
-  Widget build(BuildContext context) {
-    final colorScheme = Theme.of(context).colorScheme;
-    final isDark = Theme.of(context).brightness == Brightness.dark;
+  Widget _buildDireccion(BuildContext context, ClientAddress direccion) {
+    final acento = HomeEstilo.acento(context);
+    final estilo = TextButton.styleFrom(foregroundColor: acento);
+    final principal = direccion.esPrincipal;
+    final id = direccion.id;
+    // La ciudad ya la muestra DireccionTexto
+    final zona = {
+      direccion.localidad?.nombre ?? '',
+      direccion.departamento ?? '',
+    }.where((dato) => dato.isNotEmpty && dato != direccion.ciudad).join(' · ');
 
     return Container(
-      margin: const EdgeInsets.only(bottom: 16),
-      decoration: BoxDecoration(
-        borderRadius: BorderRadius.circular(16),
-        color: isDark ? colorScheme.surface : Colors.white,
-        border: direccion.esPrincipal
-            ? Border.all(color: Colors.green.shade400, width: 2)
-            : null,
-      ),
-      child: Material(
-        color: Colors.transparent,
-        child: InkWell(
-          onTap: () => onEdit?.call(direccion),
-          borderRadius: BorderRadius.circular(16),
-          child: Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Row(
+      padding: const EdgeInsets.fromLTRB(14, 14, 14, 4),
+      decoration: HomeEstilo.tarjeta(context),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Icon(
+                principal ? Icons.home_outlined : Icons.location_on_outlined,
+                color: acento,
+              ),
+              const SizedBox(width: 12),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    Container(
-                      padding: const EdgeInsets.all(10),
-                      decoration: BoxDecoration(
-                        color: direccion.esPrincipal
-                            ? Colors.green
-                            : colorScheme.primary,
-                        borderRadius: BorderRadius.circular(12),
-                      ),
-                      child: Icon(
-                        direccion.esPrincipal ? Icons.home : Icons.location_on,
-                        color: Colors.white,
-                        size: 22,
-                      ),
-                    ),
-                    const SizedBox(width: 12),
-                    Expanded(
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Text(
-                            direccion.observaciones!.toUpperCase() ?? '',
-                            style: TextStyle(
-                              fontWeight: FontWeight.w600,
-                              color: colorScheme.onSurface,
-                            ),
-                            maxLines: 2,
-                            overflow: TextOverflow.ellipsis,
-                          ),
-                          Text(
-                            "📍${direccion.localidad!.nombre}" ?? '',
-                            style: TextStyle(
-                              color: colorScheme.onSurface.withOpacity(0.8),
-                            ),
-                          ),
-                        ],
-                      ),
-                    ),
-                    if (direccion.esPrincipal)
-                      Container(
-                        padding: const EdgeInsets.symmetric(
-                          horizontal: 10,
-                          vertical: 6,
-                        ),
-                        decoration: BoxDecoration(
-                          color: Colors.green,
-                          borderRadius: BorderRadius.circular(12),
-                        ),
-                        child: Row(
-                          mainAxisSize: MainAxisSize.min,
-                          children: [
-                            const Icon(
-                              Icons.star,
-                              size: 12,
-                              color: Colors.white,
-                            ),
-                            const SizedBox(width: 4),
-                            Text(
-                              'Principal',
-                              style: TextStyle(
-                                fontWeight: FontWeight.bold,
-                                color: Colors.white,
-                              ),
-                            ),
-                          ],
+                    if (principal) ...[
+                      const EstadoEtiqueta('Principal', '#16A34A'),
+                      const SizedBox(height: 6),
+                    ],
+                    DireccionTexto(direccion),
+                    if (zona.isNotEmpty)
+                      Text(
+                        zona,
+                        style: TextStyle(
+                          fontSize: 13,
+                          color: HomeEstilo.textoSuave(context),
                         ),
                       ),
+                    if (!direccion.tienePunto) ...[
+                      const SizedBox(height: 6),
+                      Text(
+                        'Falta marcarla en el mapa',
+                        style: TextStyle(
+                          fontSize: 13,
+                          fontWeight: FontWeight.w600,
+                          color: PedidoAviso.rojo(context),
+                        ),
+                      ),
+                    ],
                   ],
                 ),
-                Divider(height: 12, color: Theme.of(context).dividerColor),
-                Wrap(
-                  alignment: WrapAlignment.end,
-                  spacing: 8,
-                  children: [
-                    if (!direccion.esPrincipal)
-                      TextButton.icon(
-                        onPressed: () => onSetPrincipal?.call(direccion),
-                        icon: const Icon(Icons.star_border, size: 18),
-                        label: const Text('Marcar como principal'),
-                        style: TextButton.styleFrom(
-                          foregroundColor: colorScheme.primary,
-                        ),
-                      ),
-                    TextButton.icon(
-                      onPressed: () => onEdit?.call(direccion),
-                      icon: const Icon(Icons.edit, size: 18),
-                      label: const Text('Editar'),
-                      style: TextButton.styleFrom(
-                        foregroundColor: colorScheme.secondaryContainer,
-                      ),
-                    ),
-                    TextButton.icon(
-                      onPressed: () => onDelete?.call(direccion),
-                      icon: const Icon(Icons.delete_outline, size: 18),
-                      label: const Text('Eliminar'),
-                      style: TextButton.styleFrom(foregroundColor: Colors.red),
-                    ),
-                    //   ver en google maps con _abrirEnMaps
-                    TextButton.icon(
-                      onPressed: () => _abrirEnMaps(
-                        direccion.latitud ?? 0,
-                        direccion.longitud ?? 0,
-                      ),
-                      icon: const Icon(Icons.map, size: 18),
-                      label: const Text('Ver en Google Maps'),
-                      style: TextButton.styleFrom(
-                        foregroundColor: colorScheme.secondaryContainer,
-                      ),
-                    ),
-                  ],
+              ),
+            ],
+          ),
+          const SizedBox(height: 4),
+          Wrap(
+            children: [
+              if (direccion.tienePunto)
+                TextButton(
+                  onPressed: () => abrirEnMapa(
+                    context,
+                    direccion.latitud!,
+                    direccion.longitud!,
+                  ),
+                  style: estilo,
+                  child: const Text('Ver en el mapa'),
+                ),
+              TextButton(
+                onPressed: ocupado ? null : () => onEditar(direccion),
+                style: estilo,
+                child: const Text('Editar'),
+              ),
+              // La principal se cambia o se quita eligiendo otra antes
+              if (!principal && id != null) ...[
+                TextButton(
+                  onPressed: ocupado ? null : () => onUsarComoPrincipal(id),
+                  style: estilo,
+                  child: const Text('Usar como principal'),
+                ),
+                TextButton(
+                  onPressed: ocupado ? null : () => onEliminar(direccion),
+                  style: TextButton.styleFrom(
+                    foregroundColor: PedidoAviso.rojo(context),
+                  ),
+                  child: const Text('Eliminar'),
                 ),
               ],
-            ),
+            ],
           ),
-        ),
+        ],
       ),
     );
-  }
-
-  Future<void> _abrirEnMaps(double lat, double lng) async {
-    final url = 'https://www.google.com/maps/search/?api=1&query=$lat,$lng';
-    if (await canLaunchUrl(Uri.parse(url))) {
-      await launchUrl(Uri.parse(url), mode: LaunchMode.externalApplication);
-    }
   }
 }

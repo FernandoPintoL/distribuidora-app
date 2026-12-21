@@ -1,322 +1,304 @@
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 
-import '../../config/app_gradients.dart';
-import '../../providers/auth_provider.dart';
-import '../../providers/visita_provider.dart';
-import '../home_screen.dart';
-import '../chofer/home_chofer_screen.dart';
+import '../../config/app_colors.dart';
+import '../../models/models.dart';
+import '../../providers/providers.dart';
+import '../chofer/entregas_asignadas_screen.dart';
+import '../chofer/mis_visitas_historial_screen.dart';
 import '../chofer/prestamos_asignados_screen.dart';
+import '../cliente/widgets/home/home_accesos.dart';
+import '../cliente/widgets/home/home_cabecera.dart';
+import '../cliente/widgets/home/home_estilo.dart';
+import '../perfil/widgets/perfil_opciones.dart';
+import '../products/product_list_screen.dart';
 import 'dashboard_preventista_widgets.dart';
 import 'stock_download_service.dart';
 
-/// Dashboard para Preventistas
+/// Inicio del preventista y del administrador.
+///
+/// Los números del día, las visitas, las ventas del mes y la cartera son del
+/// preventista: a quien no lo es no se le muestran en cero, no aparecen.
 class DashboardPreventista extends StatefulWidget {
-  const DashboardPreventista({super.key});
+  final VoidCallback onVerClientes;
+
+  const DashboardPreventista({super.key, required this.onVerClientes});
 
   @override
-  State<DashboardPreventista> createState() => _DashboardPreventistaState();
+  State<DashboardPreventista> createState() => DashboardPreventistaState();
 }
 
-class _DashboardPreventistaState extends State<DashboardPreventista>
-    with SingleTickerProviderStateMixin {
-  late AnimationController _animationController;
-  Future<Map<String, dynamic>?>? _estadisticasLocalidadesFuture;
+class DashboardPreventistaState extends State<DashboardPreventista>
+    with WidgetsBindingObserver {
+  /// Visitas de hoy por localidad. null = no cargaron todavía (o fallaron).
+  Map<String, dynamic>? _visitas;
+  bool _refrescando = false;
+  DateTime? _ultimoRefresco;
+
+  final _busquedaFocus = FocusNode();
 
   @override
   void initState() {
     super.initState();
-    _animationController = AnimationController(
-      duration: const Duration(milliseconds: 800),
-      vsync: this,
-    );
-    _animationController.forward();
+    WidgetsBinding.instance.addObserver(this);
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      // Las estadísticas ya llegaron con el usuario al abrir la app
+      if (mounted) _cargarVisitas();
+    });
   }
-
-  /// Cargar orden del día (solo cuando sea llamado explícitamente)
-  /*void _loadOrdenDelDia() {
-    if (mounted) {
-      final visitaProvider = context.read<VisitaProvider>();
-      setState(() {
-        _ordenDelDiaFuture = visitaProvider.obtenerOrdenDelDia();
-      });
-    }
-  }*/
 
   @override
   void dispose() {
-    _animationController.dispose();
+    WidgetsBinding.instance.removeObserver(this);
+    _busquedaFocus.dispose();
     super.dispose();
   }
 
-  /// ✅ NUEVO: Construir lista de cards dinámicamente según permisos
-  List<Widget> _buildDashboardCards(
-    BuildContext context,
-    AuthProvider authProvider,
-  ) {
-    final List<Widget> cards = [];
-
-    // Card: Crear Pedido (siempre visible)
-    cards.add(
-      DashboardPreventistaWidgets.buildGradientCard(
-        context,
-        title: 'Crear Pedido',
-        subtitle: 'Crear Proformas',
-        icon: Icons.shopping_cart_outlined,
-        color: AppGradients.orange,
-        onTap: () {
-          Navigator.pushNamed(context, '/products');
-        },
-      ),
-    );
-
-    // Card: Clientes (siempre visible)
-    final stats = authProvider.preventistaStats;
-    cards.add(
-      DashboardPreventistaWidgets.buildClientesCard(
-        context,
-        totalBd: stats?.totalClientesBd ?? 0,
-        asignados: stats?.totalClientesAsignados ?? 0,
-        sinAsignar: stats?.clientesSinAsignar ?? 0,
-        activos: stats?.clientesActivos ?? 0,
-        inactivos: stats?.clientesInactivos ?? 0,
-        color: AppGradients.blue,
-        onTap: () {
-          final homeState = context.findAncestorStateOfType<HomeScreenState>();
-          homeState?.navigateToIndex(1);
-        },
-      ),
-    );
-
-    // Card: Pedidos (siempre visible)
-    cards.add(
-      DashboardPreventistaWidgets.buildPedidosCard(
-        context,
-        proformasPendientes: stats?.proformasCredasHoy.pendientes ?? 0,
-        proformasConvertidas: stats?.proformasCredasHoy.convertidas ?? 0,
-        proformasRechazadas: stats?.proformasCredasHoy.rechazadas ?? 0,
-        entregaPendientes: stats?.proformasEntregaSolicitadaHoy.pendientes ?? 0,
-        entregaConvertidas:
-            stats?.proformasEntregaSolicitadaHoy.convertidas ?? 0,
-        entregaRechazadas: stats?.proformasEntregaSolicitadaHoy.rechazadas ?? 0,
-        ventasAprobadas: stats?.ventasAprobadas ?? 0,
-        ventasAnuladas: stats?.ventasAnuladas ?? 0,
-        totalVentas: stats?.totalVentas ?? 0,
-        color: AppGradients.greenDark,
-        onTap: () {
-          Navigator.pushNamed(context, '/mis-pedidos');
-        },
-      ),
-    );
-
-    // Card: Ventas (solo si tiene permiso)
-    if (authProvider.hasPermission('ventas.index.app')) {
-      cards.add(
-        DashboardPreventistaWidgets.buildGradientCard(
-          context,
-          title: 'Ventas',
-          subtitle: 'Listado Completo',
-          icon: Icons.receipt_long_outlined,
-          color: AppGradients.teal,
-          onTap: () {
-            Navigator.pushNamed(context, '/ventas-list');
-          },
-        ),
-      );
+  /// Al volver la app al primer plano (máximo 1 vez por minuto).
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state != AppLifecycleState.resumed) return;
+    final ultimo = _ultimoRefresco;
+    if (ultimo != null &&
+        DateTime.now().difference(ultimo) < const Duration(minutes: 1)) {
+      return;
     }
+    refrescar();
+  }
 
-    // Card: Cuentas por Cobrar (solo si tiene permiso)
-    if (authProvider.hasPermission('cuentas_por_cobrar.index.app')) {
-      cards.add(
-        DashboardPreventistaWidgets.buildGradientCard(
-          context,
-          title: 'Cuentas por Cobrar',
-          subtitle: 'Seguimiento',
-          icon: Icons.account_balance_wallet_outlined,
-          color: AppGradients.red,
-          onTap: () {
-            Navigator.pushNamed(context, '/cuentas-por-cobrar-list');
-          },
-        ),
-      );
+  /// Vuelve a pedir todos los números. Lo que falla conserva lo anterior.
+  Future<void> refrescar() async {
+    if (_refrescando || !mounted) return;
+    _refrescando = true;
+    _ultimoRefresco = DateTime.now();
+    final pedidos = context.read<PedidoProvider>();
+    final notificaciones = context.read<NotificationProvider>();
+    final auth = context.read<AuthProvider>();
+    try {
+      await Future.wait([
+        auth.refrescarPreventistaStats(),
+        pedidos.loadStats(refresh: true),
+        notificaciones.loadStats(),
+        _cargarVisitas(),
+      ]);
+    } finally {
+      _refrescando = false;
     }
+  }
 
-    // Card: Entregas (solo si tiene permiso o es chofer)
-    if (authProvider.hasPermission('entregas.index.app') ||
-        (authProvider.user?.roles?.contains('chofer') ?? false) ||
-        (authProvider.user?.roles?.contains('Chofer') ?? false)) {
-      cards.add(
-        DashboardPreventistaWidgets.buildGradientCard(
-          context,
-          title: 'Entregas',
-          subtitle: 'Ver todas',
-          icon: Icons.local_shipping_outlined,
-          color: AppGradients.blue,
-          onTap: () {
-            Navigator.of(context).push(
-              MaterialPageRoute(
-                builder: (context) => const HomeChoferScreen(
-                  showBackButton: true,
-                  showOnlyDeliveries: true,
-                ),
-              ),
-            );
-          },
-        ),
-      );
-    }
+  Future<void> _cargarVisitas() async {
+    // El servidor solo las tiene para quien es preventista; a los demás les
+    // responde 401, que la app toma como sesión vencida
+    if (context.read<AuthProvider>().preventistaStats == null) return;
+    final visitas = await context
+        .read<VisitaProvider>()
+        .obtenerEstadisticasLocalidades();
+    if (mounted && visitas != null) setState(() => _visitas = visitas);
+  }
 
-    // Card: Préstamos (solo si tiene permiso)
-    if (authProvider.hasPermission('prestamos.index.app')) {
-      cards.add(
-        DashboardPreventistaWidgets.buildGradientCard(
-          context,
-          title: 'Préstamos',
-          subtitle: 'Ver asignados',
-          icon: Icons.inventory_outlined,
-          color: AppGradients.orange,
-          onTap: () {
-            Navigator.of(context).push(
-              MaterialPageRoute(
-                builder: (context) =>
-                    const PrestamosAsignadosScreen(showAppBar: true),
-              ),
-            );
-          },
-        ),
-      );
-    }
+  /// Abre una pantalla y, al volver, actualiza los números.
+  Future<void> _abrir(String ruta) async {
+    await Navigator.pushNamed(context, ruta);
+    refrescar();
+  }
 
-    // Card: Reporte de Ventas (siempre visible)
-    cards.add(
-      DashboardPreventistaWidgets.buildReportVentasCard(
-        context,
-        cantidadProductos: stats?.cantidadProductosVendidos ?? 0,
-        sumaProductos: stats?.sumatiorProductosVendidos ?? 0,
-        cantidadItems: stats?.cantidadTotalItemsVendidos ?? 0,
-        color: AppGradients.teal,
-        onTap: () {
-          Navigator.pushNamed(context, '/reporte-productos-vendidos');
-        },
-      ),
-    );
+  Future<void> _abrirPantalla(Widget pantalla) async {
+    await Navigator.push(context, MaterialPageRoute(builder: (_) => pantalla));
+    refrescar();
+  }
 
-    // ✅ NUEVO: Card de Visitas por Localidad con FutureBuilder
-    cards.add(
-      Consumer<VisitaProvider>(
-        builder: (context, visitaProvider, _) {
-          return FutureBuilder<Map<String, dynamic>?>(
-            future: _estadisticasLocalidadesFuture ??= visitaProvider.obtenerEstadisticasLocalidades(),
-            builder: (context, snapshot) {
-              if (snapshot.connectionState == ConnectionState.waiting) {
-                return DashboardPreventistaWidgets.buildGradientCard(
-                  context,
-                  title: 'Orden del Día',
-                  subtitle: 'Cargando...',
-                  icon: Icons.checklist_rtl,
-                  color: AppGradients.teal,
-                  onTap: () {
-                    Navigator.pushNamed(context, '/orden-del-dia');
-                  },
-                );
-              }
-
-              if (snapshot.hasData && snapshot.data != null) {
-                return DashboardPreventistaWidgets.buildVisitasLocalidadesCard(
-                  context,
-                  visitasPorLocalidad: snapshot.data!,
-                  color: AppGradients.teal,
-                  onTap: () {
-                    Navigator.pushNamed(context, '/orden-del-dia');
-                  },
-                );
-              }
-
-              // Fallback si hay error
-              return DashboardPreventistaWidgets.buildGradientCard(
-                context,
-                title: 'Orden del Día',
-                subtitle: 'Clientes Hoy',
-                icon: Icons.checklist_rtl,
-                color: AppGradients.teal,
-                onTap: () {
-                  Navigator.pushNamed(context, '/orden-del-dia');
-                },
-              );
-            },
-          );
-        },
-      ),
-    );
-
-    cards.add(
-      DashboardPreventistaWidgets.buildGradientCard(
-        context,
-        title: 'Stock Disponible',
-        subtitle: 'Descargar',
-        icon: Icons.file_download_outlined,
-        color: AppGradients.red,
-        onTap: () => _mostrarOpcionesDescargarStock(),
-      ),
-    );
-
-    return cards;
+  void _buscarProductos() {
+    _abrirPantalla(ProductListScreen(searchFocusNode: _busquedaFocus));
+    // El campo recién acepta el foco cuando la pantalla ya existe
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) _busquedaFocus.requestFocus();
+    });
   }
 
   @override
   Widget build(BuildContext context) {
-    return Scaffold(
-      body: RefreshIndicator(
-        onRefresh: () async {
-          // ✅ OPTIMIZADO: Refrescar orden del día + animación
-          // _loadOrdenDelDia();
-          await Future.delayed(const Duration(milliseconds: 500));
-          if (mounted) {
-            setState(() {
-              _animationController.reset();
-              _animationController.forward();
-            });
-          }
-        },
-        child: SingleChildScrollView(
-          physics: const AlwaysScrollableScrollPhysics(),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Padding(
-                padding: const EdgeInsets.all(20),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Consumer<AuthProvider>(
-                      builder: (context, authProvider, _) {
-                        final cards = _buildDashboardCards(
-                          context,
-                          authProvider,
-                        );
-                        return GridView.count(
-                          shrinkWrap: true,
-                          physics: const NeverScrollableScrollPhysics(),
-                          crossAxisCount: 2,
-                          mainAxisSpacing: 16,
-                          crossAxisSpacing: 16,
-                          childAspectRatio: 0.7,
-                          children: cards,
-                        );
-                      },
+    final auth = context.watch<AuthProvider>();
+    final pedidos = context.watch<PedidoProvider>();
+    final stats = auth.preventistaStats;
+    final nombre = auth.user?.name.trim() ?? '';
+
+    return RefreshIndicator(
+      onRefresh: refrescar,
+      color: HomeEstilo.acento(context),
+      // El indicador sale por debajo de la barra fija
+      edgeOffset: MediaQuery.paddingOf(context).top + HomeBarraSuperior.alto,
+      child: CustomScrollView(
+        physics: const AlwaysScrollableScrollPhysics(),
+        slivers: [
+          HomeBarraSuperior(onBuscar: _buscarProductos),
+          SliverToBoxAdapter(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                HomeCabecera(
+                  nombre: nombre.isEmpty ? 'Usuario' : nombre,
+                  subtitulo: stats == null
+                      ? 'Así van los pedidos'
+                      : 'Tus números de hoy',
+                  stats: pedidos.stats,
+                  cargandoStats: pedidos.isLoadingStats,
+                  datos: stats == null
+                      ? null
+                      : [
+                          (stats.proformasCredasHoy.total, 'Pedidos'),
+                          (
+                            stats.proformasEntregaSolicitadaHoy.total,
+                            'Entregas',
+                          ),
+                          (stats.ventasAprobadas, 'Ventas'),
+                        ],
+                  onVerPedidos: () => _abrir('/mis-pedidos'),
+                ),
+                HomeAccesosRapidos(
+                  accesos: [
+                    HomeAcceso(
+                      Icons.add_shopping_cart,
+                      'Crear pedido',
+                      () => _abrir('/products'),
                     ),
-                    const SizedBox(height: 16),
+                    HomeAcceso(
+                      Icons.people_outline,
+                      'Clientes',
+                      widget.onVerClientes,
+                    ),
+                    HomeAcceso(
+                      Icons.receipt_long_outlined,
+                      'Pedidos',
+                      () => _abrir('/mis-pedidos'),
+                    ),
+                    HomeAcceso(
+                      Icons.checklist_rtl,
+                      'Orden del día',
+                      () => _abrir('/orden-del-dia'),
+                    ),
                   ],
                 ),
-              ),
-            ],
+                if (stats != null) ..._buildPreventista(stats),
+                const SizedBox(height: 20),
+                const Padding(
+                  padding: EdgeInsets.symmetric(horizontal: HomeEstilo.margen),
+                  child: Text(
+                    'Más opciones',
+                    style: TextStyle(fontSize: 17, fontWeight: FontWeight.w700),
+                  ),
+                ),
+                const SizedBox(height: 10),
+                Padding(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: HomeEstilo.margen,
+                  ),
+                  child: PerfilOpciones(_buildOpciones(auth)),
+                ),
+                const SizedBox(height: 24),
+              ],
+            ),
           ),
-        ),
+        ],
       ),
     );
   }
 
-  void _mostrarOpcionesDescargarStock() {
-    StockDownloadService(context).mostrarOpcionesDescargar();
+  List<Widget> _buildPreventista(PreventistStats stats) {
+    final visitas = _visitas;
+    return [
+      const SizedBox(height: 12),
+      HomeTituloSeccion(
+        titulo: 'Tus pedidos de hoy',
+        accion: 'Ver todos',
+        onAccion: () => _abrir('/mis-pedidos'),
+      ),
+      PreventistaPedidosHoy(stats),
+      if (visitas != null && visitas.isNotEmpty) ...[
+        const SizedBox(height: 12),
+        HomeTituloSeccion(
+          titulo: 'Visitas de hoy',
+          accion: 'Orden del día',
+          onAccion: () => _abrir('/orden-del-dia'),
+        ),
+        PreventistaVisitas(visitas),
+      ],
+      const SizedBox(height: 12),
+      HomeTituloSeccion(
+        titulo: 'Tus ventas del mes',
+        accion: 'Ver reporte',
+        onAccion: () => _abrir('/reporte-productos-vendidos'),
+      ),
+      PreventistaVentasMes(stats),
+      const SizedBox(height: 12),
+      HomeTituloSeccion(
+        titulo: 'Tus clientes',
+        accion: 'Ver todos',
+        onAccion: widget.onVerClientes,
+      ),
+      PreventistaClientes(stats),
+    ];
+  }
+
+  List<Widget> _buildOpciones(AuthProvider auth) {
+    final roles = auth.user?.roles ?? const <String>[];
+    final esChofer = roles.any((r) => r.toLowerCase() == 'chofer');
+
+    return [
+      PerfilOpcion(
+        icono: Icons.history,
+        color: Colors.indigo,
+        titulo: 'Historial de visitas',
+        detalle: 'Las registradas a los clientes',
+        onTap: () => _abrirPantalla(const MisVisitasHistorialScreen()),
+      ),
+      if (auth.hasPermission('ventas.index.app'))
+        PerfilOpcion(
+          icono: Icons.receipt_long_outlined,
+          color: Colors.teal,
+          titulo: 'Ventas',
+          detalle: 'Listado completo',
+          onTap: () => _abrir('/ventas-list'),
+        ),
+      if (auth.hasPermission('cuentas_por_cobrar.index.app'))
+        PerfilOpcion(
+          icono: Icons.account_balance_wallet_outlined,
+          color: Colors.red,
+          titulo: 'Cuentas por cobrar',
+          detalle: 'Lo que deben los clientes',
+          onTap: () => _abrir('/cuentas-por-cobrar-list'),
+        ),
+      if (auth.hasPermission('entregas.index.app') || esChofer)
+        PerfilOpcion(
+          icono: Icons.local_shipping_outlined,
+          color: Colors.blue,
+          titulo: 'Entregas',
+          detalle: 'Ver todas',
+          onTap: () =>
+              _abrirPantalla(const EntregasAsignadasScreen(showAppBar: true)),
+        ),
+      if (auth.hasPermission('prestamos.index.app'))
+        PerfilOpcion(
+          icono: Icons.inventory_outlined,
+          color: Colors.orange,
+          titulo: 'Préstamos',
+          detalle: 'Ver asignados',
+          onTap: () =>
+              _abrirPantalla(const PrestamosAsignadosScreen(showAppBar: true)),
+        ),
+      PerfilOpcion(
+        icono: Icons.bar_chart,
+        color: Colors.green,
+        titulo: 'Reporte de ventas',
+        detalle: 'Productos vendidos por fecha',
+        onTap: () => _abrir('/reporte-productos-vendidos'),
+      ),
+      PerfilOpcion(
+        icono: Icons.file_download_outlined,
+        color: AppColors.secondary,
+        titulo: 'Lista de precios y stock',
+        detalle: 'Descargar o compartir con clientes',
+        onTap: () => StockDownloadService(context).mostrarOpcionesDescargar(),
+      ),
+    ];
   }
 }

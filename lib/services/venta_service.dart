@@ -2,6 +2,8 @@ import 'package:dio/dio.dart';
 import 'package:flutter/material.dart';
 import '../models/models.dart';
 import 'api_service.dart';
+import 'pedido_service.dart'
+    show PersonasParaFiltrar, leerPersonasParaFiltrar;
 
 /// Servicio para gestionar ventas (órdenes confirmadas)
 ///
@@ -29,18 +31,22 @@ class VentaService {
           response.data as Map<String, dynamic>;
 
       if (responseData['success'] == true && responseData['data'] != null) {
-        final venta =
-            Venta.fromJson(responseData['data'] as Map<String, dynamic>);
+        final venta = Venta.fromJson(
+          responseData['data'] as Map<String, dynamic>,
+        );
 
         return ApiResponse<Venta>(
           success: true,
-          message: responseData['message'] as String? ?? 'Venta obtenida exitosamente',
+          message:
+              responseData['message'] as String? ??
+              'Venta obtenida exitosamente',
           data: venta,
         );
       } else {
         return ApiResponse<Venta>(
           success: false,
-          message: responseData['message'] as String? ?? 'Error al obtener venta',
+          message:
+              responseData['message'] as String? ?? 'Error al obtener venta',
           data: null,
         );
       }
@@ -73,9 +79,7 @@ class VentaService {
 
       final response = await _apiService.get(
         '/ventas',
-        queryParameters: {
-          'proforma_id': proformaId,
-        },
+        queryParameters: {'proforma_id': proformaId},
       );
 
       final Map<String, dynamic> responseData =
@@ -88,7 +92,8 @@ class VentaService {
           final venta = Venta.fromJson(dataList.first as Map<String, dynamic>);
           return ApiResponse<Venta>(
             success: true,
-            message: responseData['message'] as String? ??
+            message:
+                responseData['message'] as String? ??
                 'Venta obtenida exitosamente',
             data: venta,
           );
@@ -134,8 +139,9 @@ class VentaService {
     try {
       debugPrint('💳 Obteniendo estado de pago para venta #$ventaId');
 
-      final response =
-          await _apiService.get('/app/ventas/$ventaId/estado-pago');
+      final response = await _apiService.get(
+        '/app/ventas/$ventaId/estado-pago',
+      );
 
       final Map<String, dynamic> responseData =
           response.data as Map<String, dynamic>;
@@ -143,14 +149,16 @@ class VentaService {
       if (responseData['success'] == true && responseData['data'] != null) {
         return ApiResponse<Map<String, dynamic>>(
           success: true,
-          message: responseData['message'] as String? ??
+          message:
+              responseData['message'] as String? ??
               'Estado de pago obtenido exitosamente',
           data: responseData['data'] as Map<String, dynamic>,
         );
       } else {
         return ApiResponse<Map<String, dynamic>>(
           success: false,
-          message: responseData['message'] as String? ??
+          message:
+              responseData['message'] as String? ??
               'Error al obtener estado de pago',
           data: null,
         );
@@ -191,7 +199,8 @@ class VentaService {
   }) async {
     try {
       debugPrint(
-          '💰 Registrando pago para venta #$ventaId: Bs. $monto ($tipoPago)');
+        '💰 Registrando pago para venta #$ventaId: Bs. $monto ($tipoPago)',
+      );
 
       final response = await _apiService.post(
         '/app/ventas/$ventaId/pagos',
@@ -209,15 +218,16 @@ class VentaService {
       if (responseData['success'] == true) {
         return ApiResponse<Map<String, dynamic>>(
           success: true,
-          message: responseData['message'] as String? ??
+          message:
+              responseData['message'] as String? ??
               'Pago registrado exitosamente',
           data: responseData['data'] as Map<String, dynamic>?,
         );
       } else {
         return ApiResponse<Map<String, dynamic>>(
           success: false,
-          message: responseData['message'] as String? ??
-              'Error al registrar pago',
+          message:
+              responseData['message'] as String? ?? 'Error al registrar pago',
           data: null,
         );
       }
@@ -236,90 +246,65 @@ class VentaService {
     }
   }
 
-  /// Obtener lista de ventas del cliente con paginación
-  ///
-  /// Parámetros:
-  /// - page: Número de página (default: 1)
-  /// - perPage: Items por página (default: 20)
-  /// - estado: Filtrar por estado de pago (opcional): PAGADO, PARCIAL, PENDIENTE
-  /// - estadoLogistico: Filtrar por estado logístico (opcional)
-  /// - busqueda: Búsqueda por ID, número de venta o nombre de cliente (opcional)
-  /// - fechaDesde: Filtrar por fecha desde (opcional)
-  /// - fechaHasta: Filtrar por fecha hasta (opcional)
-  ///
-  /// Retorna:
-  /// - Success: Map con 'data' (lista de ventas), 'total', 'per_page', 'current_page'
-  /// - Error: Mensaje de error descriptivo
-  Future<ApiResponse<Map<String, dynamic>>> getVentas({
-    int page = 1,
-    int perPage = 20, // ✅ MODIFICADO: 20 registros por página para mejor UX
-    String? estado,
-    String? estadoLogistico,
-    String? busqueda,
-    DateTime? fechaDesde,
-    DateTime? fechaHasta,
+  /// Una página de ventas, la última primero. A un cliente el servidor le da
+  /// solo las suyas. Sin fechas, las de siempre.
+  Future<ApiResponse<PaginaVentas>> getVentas({
+    int pagina = 1,
+    String? estadoPago,
+    String busqueda = '',
+    DateTime? desde,
+    DateTime? hasta,
+    int? preventistaId,
+    int? creadorId,
   }) async {
     try {
-      debugPrint('📋 Obteniendo ventas - página $page');
-
-      final queryParams = {
-        'page': page,
-        'per_page': perPage,
-        if (estado != null) 'estado_pago': estado,
-        if (estadoLogistico != null) 'estado_logistico': estadoLogistico,
-        if (busqueda != null) 'busqueda': busqueda,
-        if (fechaDesde != null) 'fecha_desde': fechaDesde.toIso8601String(),
-        if (fechaHasta != null) 'fecha_hasta': fechaHasta.toIso8601String(),
-      };
-
-      // Usar endpoint /api/ventas (filtra automáticamente por cliente autenticado)
       final response = await _apiService.get(
         '/ventas',
-        queryParameters: queryParams,
+        queryParameters: {
+          'page': pagina,
+          'per_page': 20,
+          'estado_pago': ?estadoPago,
+          if (busqueda.isNotEmpty) 'busqueda': busqueda,
+          'preventista_id': ?preventistaId,
+          'usuario_id': ?creadorId,
+          // Solo el día: con la hora el servidor falla
+          'fecha_desde': ?desde?.toIso8601String().split('T').first,
+          'fecha_hasta': ?hasta?.toIso8601String().split('T').first,
+          // Si no se le pide, sin filtros devuelve únicamente las de hoy
+          if (desde == null && hasta == null) 'todas_fechas': 1,
+        },
       );
-
-      final Map<String, dynamic> responseData =
-          response.data as Map<String, dynamic>;
-
-      if (responseData['success'] == true && responseData['data'] != null) {
-        // Parsear lista de ventas
-        final dataList = responseData['data'] as List<dynamic>;
-        final ventas = dataList
-            .map((v) => Venta.fromJson(v as Map<String, dynamic>))
-            .toList();
-
-        return ApiResponse<Map<String, dynamic>>(
+      final datos = response.data as Map<String, dynamic>;
+      if (datos['success'] == true) {
+        return ApiResponse(
           success: true,
-          message: responseData['message'] as String? ?? 'Ventas obtenidas',
-          data: {
-            'data': ventas,
-            'total': responseData['total'] ?? dataList.length,
-            'per_page': responseData['per_page'] ?? perPage,
-            'current_page': responseData['current_page'] ?? page,
-            'has_more_pages':
-                (responseData['current_page'] ?? page) * (responseData['per_page'] ?? perPage) <
-                    (responseData['total'] ?? dataList.length),
-          },
-        );
-      } else {
-        return ApiResponse<Map<String, dynamic>>(
-          success: false,
-          message: responseData['message'] as String? ?? 'Error al obtener ventas',
-          data: null,
+          message: '',
+          data: (
+            ventas: [
+              for (final venta in datos['data'] as List) Venta.fromJson(venta),
+            ],
+            total: datos['total'] as int,
+            hayMas: datos['has_more_pages'] == true,
+          ),
         );
       }
-    } on DioException catch (e) {
-      return ApiResponse<Map<String, dynamic>>(
-        success: false,
-        message: _getErrorMessage(e),
-        data: null,
-      );
     } catch (e) {
-      return ApiResponse<Map<String, dynamic>>(
-        success: false,
-        message: 'Error inesperado al obtener ventas: ${e.toString()}',
-        data: null,
-      );
+      debugPrint('Error al obtener las ventas: $e');
+    }
+    return ApiResponse(
+      success: false,
+      message: 'Revisa tu conexión e intenta de nuevo',
+    );
+  }
+
+  /// Preventistas y quienes registraron ventas, para filtrar. null si falló.
+  Future<PersonasParaFiltrar?> getPersonasFiltro() async {
+    try {
+      final response = await _apiService.get('/ventas/filtros/personas');
+      return leerPersonasParaFiltrar(response.statusCode, response.data);
+    } catch (e) {
+      debugPrint('⚠️ No se pudieron cargar las personas para filtrar: $e');
+      return null;
     }
   }
 

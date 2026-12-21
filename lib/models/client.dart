@@ -239,6 +239,10 @@ class ClientAddress {
     this.updatedAt,
   });
 
+  /// Está marcada en el mapa; el servidor a veces manda 0, 0 si no lo está.
+  bool get tienePunto =>
+      latitud != null && longitud != null && (latitud != 0 || longitud != 0);
+
   factory ClientAddress.fromJson(Map<String, dynamic> json) {
     return ClientAddress(
       id: json['id'] != null
