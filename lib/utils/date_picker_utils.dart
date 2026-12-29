@@ -12,6 +12,7 @@ class DatePickerUtils {
     String? helpText,
     String? cancelText,
     String? confirmText,
+    SelectableDayPredicate? selectableDayPredicate,
   }) {
     return showDatePicker(
       context: context,
@@ -22,6 +23,7 @@ class DatePickerUtils {
       helpText: helpText,
       cancelText: cancelText,
       confirmText: confirmText,
+      selectableDayPredicate: selectableDayPredicate,
       builder: (context, child) {
         return Theme(
           data: Theme.of(context),

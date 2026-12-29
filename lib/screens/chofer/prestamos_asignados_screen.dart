@@ -291,6 +291,7 @@ class _ListaState extends State<_Lista> with AutomaticKeepAliveClientMixin {
               _filtro.incluye(v.$2) &&
               (texto.isEmpty ||
                   v.$2.nombre.toLowerCase().contains(texto) ||
+                  v.$2.referencia.toLowerCase().contains(texto) ||
                   '${v.$2.id}' == texto.replaceFirst('#', '')),
         )
         .toList();
@@ -330,7 +331,7 @@ class _ListaState extends State<_Lista> with AutomaticKeepAliveClientMixin {
           textInputAction: TextInputAction.search,
           onChanged: (_) => setState(() {}),
           decoration: InputDecoration(
-            hintText: 'Buscar por nombre o folio',
+            hintText: 'Buscar por nombre, folio o referencia',
             prefixIcon: const Icon(Icons.search),
             suffixIcon: _busqueda.text.isEmpty
                 ? null
@@ -434,6 +435,13 @@ class _Tarjeta extends StatelessWidget {
                               'Folio #${p.id}',
                               style: TextStyle(fontSize: 13, color: suave),
                             ),
+                            if (p.referencia.isNotEmpty)
+                              Text(
+                                'Ref. ${p.referencia}',
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: TextStyle(fontSize: 13, color: suave),
+                              ),
                             EstadoEtiqueta(estado, color),
                           ],
                         ),

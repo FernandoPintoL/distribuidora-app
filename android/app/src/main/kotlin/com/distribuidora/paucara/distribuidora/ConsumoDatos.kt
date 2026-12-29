@@ -52,7 +52,16 @@ object ConsumoDatos {
         return mapOf(
             "tramos" to tramos,
             // Antes de Android 10 los datos móviles pueden venir incompletos
-            "movilConfiable" to (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q)
+            "movilConfiable" to (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q),
+            // Para reconocer el teléfono en el reporte de la web
+            "modelo" to "${Build.MANUFACTURER} ${Build.MODEL}".trim(),
+            "version" to (versionApp(context) ?: "")
         )
+    }
+
+    private fun versionApp(context: Context): String? = try {
+        context.packageManager.getPackageInfo(context.packageName, 0).versionName
+    } catch (e: Exception) {
+        null
     }
 }

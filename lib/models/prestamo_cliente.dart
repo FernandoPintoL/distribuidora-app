@@ -15,6 +15,9 @@ class PrestamoCliente {
   final int? choferId;
   final String? estado;
   final String? fechaPrestamo;
+
+  /// Número que ya tenía el préstamo antes del sistema.
+  final String? referencia;
   final String? fechaEsperadaDevolucion;
   final String? createdAt;
   final String? updatedAt;
@@ -55,6 +58,7 @@ class PrestamoCliente {
     this.choferId,
     this.estado,
     this.fechaPrestamo,
+    this.referencia,
     this.fechaEsperadaDevolucion,
     this.createdAt,
     this.updatedAt,
@@ -90,6 +94,7 @@ class PrestamoCliente {
       choferId: json['chofer_id'] as int?,
       estado: json['estado'] as String?,
       fechaPrestamo: json['fecha_prestamo'] as String?,
+      referencia: json['referencia'] as String?,
       fechaEsperadaDevolucion: json['fecha_esperada_devolucion'] as String?,
       createdAt: json['created_at'] as String?,
       updatedAt: json['updated_at'] as String?,

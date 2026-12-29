@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'dias_bloqueados_service.dart';
 
 /// Servicio de utilidades para manejo de fechas, horas y turnos
 /// Contiene funciones puras sin efectos secundarios
@@ -6,26 +7,39 @@ class DateTimeUtilService {
   static const String TURNO_MORNING = 'MORNING';
   static const String TURNO_AFTERNOON = 'AFTERNOON';
 
-  /// Obtener fechas disponibles (Hoy, Mañana, Lunes)
-  static Map<String, DateTime> obtenerFechasDisponibles() {
-    final DateTime now = DateTime.now();
-    final DateTime hoy = DateTime(now.year, now.month, now.day);
-    final DateTime manana = hoy.add(const Duration(days: 1));
+  static const _diasSemana = [
+    'Lunes',
+    'Martes',
+    'Miércoles',
+    'Jueves',
+    'Viernes',
+    'Sábado',
+    'Domingo',
+  ];
 
-    final Map<String, DateTime> fechas = {'Hoy': hoy};
-
-    if (manana.weekday < 7) {
-      fechas['Mañana'] = manana;
-    } else if (manana.weekday == 7) {
-      fechas['Lunes'] = hoy.add(const Duration(days: 2));
-    }
-
-    return fechas;
+  /// Fechas que se ofrecen en el pedido: hoy y el siguiente día con entregas.
+  /// Qué días no hay entregas (domingos incluidos) se decide en el panel
+  /// "Días bloqueados" de la web, nunca aquí.
+  static Map<String, DateTime> obtenerFechasParaEntrega(
+    DiasBloqueados bloqueados, {
+    DateTime? ahora,
+  }) {
+    final now = ahora ?? DateTime.now();
+    final manana = DateTime(now.year, now.month, now.day + 1);
+    final siguiente = bloqueados.siguienteLibre(manana);
+    return {
+      'Hoy': DateTime(now.year, now.month, now.day),
+      siguiente == manana ? 'Mañana' : _diasSemana[siguiente.weekday - 1]:
+          siguiente,
+    };
   }
 
   /// Verificar si la fecha es estándar (está en la lista de fechas disponibles)
-  static bool esFechaEstandar(DateTime fecha) {
-    final fechasDisponibles = obtenerFechasDisponibles();
+  static bool esFechaEstandar(
+    DateTime fecha, [
+    DiasBloqueados bloqueados = const DiasBloqueados(),
+  ]) {
+    final fechasDisponibles = obtenerFechasParaEntrega(bloqueados);
     return fechasDisponibles.values.any(
       (f) =>
           f.year == fecha.year && f.month == fecha.month && f.day == fecha.day,
@@ -77,17 +91,7 @@ class DateTimeUtilService {
       'Diciembre',
     ];
 
-    final dias = [
-      'Lunes',
-      'Martes',
-      'Miércoles',
-      'Jueves',
-      'Viernes',
-      'Sábado',
-      'Domingo',
-    ];
-
-    final diaSemana = dias[fecha.weekday - 1];
+    final diaSemana = _diasSemana[fecha.weekday - 1];
     final dia = fecha.day;
     final mes = meses[fecha.month - 1];
     final anio = fecha.year;

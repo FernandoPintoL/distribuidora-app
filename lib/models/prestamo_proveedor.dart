@@ -11,6 +11,9 @@ class PrestamoProveedor {
   final int? proveedorId;
   final bool esCompra;
   final String? fechaPrestamo;
+
+  /// Número que ya tenía el préstamo antes del sistema.
+  final String? referencia;
   final String? fechaEsperadaDevolucion;
   final String? estado;
   final String? createdAt;
@@ -36,6 +39,7 @@ class PrestamoProveedor {
     this.proveedorId,
     this.esCompra = false,
     this.fechaPrestamo,
+    this.referencia,
     this.fechaEsperadaDevolucion,
     this.estado,
     this.createdAt,
@@ -67,6 +71,7 @@ class PrestamoProveedor {
       proveedorId: json['proveedor_id'] as int?,
       esCompra: json['es_compra'] as bool? ?? false,
       fechaPrestamo: json['fecha_prestamo'] as String?,
+      referencia: json['referencia'] as String?,
       fechaEsperadaDevolucion: json['fecha_esperada_devolucion'] as String?,
       estado: json['estado'] as String?,
       createdAt: json['created_at'] as String?,

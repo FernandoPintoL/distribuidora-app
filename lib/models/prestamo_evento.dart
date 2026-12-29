@@ -14,6 +14,9 @@ class PrestamoEvento {
   final int cantidad;
   final double? montoGarantia;
   final String? fechaPrestamo;
+
+  /// Número que ya tenía el préstamo antes del sistema.
+  final String? referencia;
   final String? fechaEsperadaDevolucion;
   final String? estado;
   final String? createdAt;
@@ -46,6 +49,7 @@ class PrestamoEvento {
     required this.cantidad,
     this.montoGarantia,
     this.fechaPrestamo,
+    this.referencia,
     this.fechaEsperadaDevolucion,
     this.estado,
     this.createdAt,
@@ -84,6 +88,7 @@ class PrestamoEvento {
       cantidad: json['cantidad'] as int? ?? 0,
       montoGarantia: parseMontoGarantia(json['monto_garantia']),
       fechaPrestamo: json['fecha_prestamo'] as String?,
+      referencia: json['referencia'] as String?,
       fechaEsperadaDevolucion: json['fecha_esperada_devolucion'] as String?,
       estado: json['estado'] as String?,
       createdAt: json['created_at'] as String?,

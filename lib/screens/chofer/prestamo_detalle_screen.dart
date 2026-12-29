@@ -259,6 +259,7 @@ class _PrestamoDetalleScreenState extends State<PrestamoDetalleScreen> {
           const ResumenTitulo('Datos'),
           PedidoDatos([
             for (final (nombre, valor) in [
+              if (p.referencia.isNotEmpty) ('Referencia', p.referencia),
               ...p.datos,
               ('Prestado el', fechaCorta(p.prestadoEl)),
               if (p.devolverEl != null)

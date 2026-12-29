@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 import '../providers/providers.dart';
+import '../services/consumo_datos_service.dart';
 import '../services/role_based_router.dart';
 import 'realtime_notifications_listener.dart';
 import 'splash_carga.dart';
@@ -52,6 +53,18 @@ class _AuthWrapperState extends State<AuthWrapper> with WidgetsBindingObserver {
     if (habiaUsuario) {
       context.read<NotificationProvider>().reset();
     }
+    // Al entrar un usuario, enviar ya aunque se haya enviado hace poco:
+    // el consumo del teléfono queda a nombre de quien tiene la sesión
+    if (actual != null) {
+      ConsumoDatosService().reportar(forzar: true);
+    }
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.resumed && _authProvider.isLoggedIn) {
+      ConsumoDatosService().reportar();
+    }
   }
 
   Future<void> _checkAuthStatus() async {
@@ -74,6 +87,9 @@ class _AuthWrapperState extends State<AuthWrapper> with WidgetsBindingObserver {
       debugPrint('❌ Error loading user: $e');
     } finally {
       if (mounted) setState(() => _restaurandoSesion = false);
+    }
+    if (authProvider.isLoggedIn) {
+      ConsumoDatosService().reportar();
     }
   }
 

@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import '../../../services/datetime_util_service.dart';
+import '../../../services/dias_bloqueados_service.dart';
 import '../../cliente/widgets/home/home_estilo.dart';
 import 'resumen_piezas.dart';
 
@@ -13,6 +14,9 @@ class FechaHoraWidget extends StatelessWidget {
 
   /// El preventista puede elegir cualquier fecha.
   final bool permitirOtraFecha;
+
+  /// Días sin entregas; vacío si el cliente retira en tienda.
+  final DiasBloqueados bloqueados;
   final ValueChanged<DateTime> onFecha;
   final ValueChanged<int> onHora;
   final VoidCallback onOtraFecha;
@@ -23,6 +27,7 @@ class FechaHoraWidget extends StatelessWidget {
     required this.inicio,
     required this.fin,
     required this.permitirOtraFecha,
+    this.bloqueados = const DiasBloqueados(),
     required this.onFecha,
     required this.onHora,
     required this.onOtraFecha,
@@ -41,7 +46,10 @@ class FechaHoraWidget extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final otraFecha = !DateTimeUtilService.esFechaEstandar(fecha);
+    final otraFecha = !DateTimeUtilService.esFechaEstandar(
+      fecha,
+      bloqueados,
+    );
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
@@ -49,16 +57,20 @@ class FechaHoraWidget extends StatelessWidget {
         Row(
           children: [
             for (final (i, MapEntry(key: nombre, value: dia))
-                in DateTimeUtilService.obtenerFechasDisponibles()
+                in DateTimeUtilService.obtenerFechasParaEntrega(bloqueados)
                     .entries
                     .indexed) ...[
               if (i > 0) const SizedBox(width: 10),
               Expanded(
                 child: ResumenOpcion(
                   titulo: nombre,
-                  detalle: _corta(dia),
+                  detalle: bloqueados.contiene(dia)
+                      ? 'Sin entregas'
+                      : _corta(dia),
                   elegido: DateUtils.isSameDay(dia, fecha),
-                  onTap: DateTimeUtilService.primeraHora(dia) == null
+                  onTap:
+                      bloqueados.contiene(dia) ||
+                          DateTimeUtilService.primeraHora(dia) == null
                       ? null
                       : () => onFecha(dia),
                 ),
@@ -77,6 +89,20 @@ class FechaHoraWidget extends StatelessWidget {
             ],
           ],
         ),
+        if (bloqueados.contiene(fecha))
+          Padding(
+            padding: const EdgeInsets.only(top: 12),
+            child: Text(
+              'No hay entregas el ${_corta(fecha)}'
+              '${bloqueados.motivo(fecha) == null ? '' : ' (${bloqueados.motivo(fecha)})'}'
+              '. Elige otra fecha.',
+              style: TextStyle(
+                fontSize: 14,
+                fontWeight: FontWeight.w600,
+                color: Theme.of(context).colorScheme.error,
+              ),
+            ),
+          ),
         if (inicio != null && fin != null && !_esHoraExacta)
           Padding(
             padding: const EdgeInsets.only(top: 12),

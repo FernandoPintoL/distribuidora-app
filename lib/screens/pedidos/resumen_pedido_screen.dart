@@ -44,6 +44,14 @@ class _ResumenPedidoScreenState extends State<ResumenPedidoScreen> {
   final PedidoService _pedidoService = PedidoService();
   final ProformaService _proformaService = ProformaService();
 
+  /// Todos los días sin entregas; vacío mientras carga.
+  DiasBloqueados _diasBloqueados = const DiasBloqueados();
+
+  /// Los que aplican a este pedido: el retiro en tienda no se bloquea.
+  DiasBloqueados get _bloqueados => _tipoEntrega == 'DELIVERY'
+      ? _diasBloqueados
+      : const DiasBloqueados();
+
   bool get _esPreventista =>
       (context.read<AuthProvider>().user?.roles ?? const []).any(
         (rol) => rol.toLowerCase() == 'preventista',
@@ -53,7 +61,9 @@ class _ResumenPedidoScreenState extends State<ResumenPedidoScreen> {
   void initState() {
     super.initState();
     // Primer día con alguna hora libre: hoy o, si ya es tarde, el siguiente
-    final fechas = DateTimeUtilService.obtenerFechasDisponibles().values;
+    final fechas = DateTimeUtilService.obtenerFechasParaEntrega(
+      _diasBloqueados,
+    ).values;
     _fecha = fechas.firstWhere(
       (f) => DateTimeUtilService.primeraHora(f) != null,
       orElse: () => fechas.last,
@@ -67,6 +77,34 @@ class _ResumenPedidoScreenState extends State<ResumenPedidoScreen> {
     } else {
       _direccion = _direccionPrincipal();
     }
+    _cargarDiasBloqueados();
+  }
+
+  Future<void> _cargarDiasBloqueados() async {
+    final dias = await DiasBloqueadosService().obtener();
+    if (!mounted) return;
+    setState(() => _diasBloqueados = dias);
+    _evitarDiaBloqueado();
+  }
+
+  /// En un pedido nuevo pasa al primer día con entregas. Al editar se respeta
+  /// la fecha que ya tenía la proforma (el servidor también la acepta).
+  void _evitarDiaBloqueado() {
+    if (!_bloqueados.contiene(_fecha) ||
+        context.read<CarritoProvider>().editandoProforma) {
+      return;
+    }
+    final fechas = DateTimeUtilService.obtenerFechasParaEntrega(
+      _bloqueados,
+    ).values;
+    _cambiarFecha(
+      fechas.firstWhere(
+        (f) =>
+            !_bloqueados.contiene(f) &&
+            DateTimeUtilService.primeraHora(f) != null,
+        orElse: () => fechas.last,
+      ),
+    );
   }
 
   void _precargarDesdeProforma(Pedido proforma) {
@@ -144,9 +182,12 @@ class _ResumenPedidoScreenState extends State<ResumenPedidoScreen> {
 
   Future<void> _elegirOtraFecha() async {
     final hoy = DateTime.now();
+    final bloqueados = _bloqueados;
     final elegida = await DatePickerUtils.showThemedDatePicker(
       context: context,
-      initialDate: _fecha,
+      // El calendario exige que la fecha inicial se pueda elegir
+      initialDate: bloqueados.siguienteLibre(_fecha),
+      selectableDayPredicate: (dia) => !bloqueados.contiene(dia),
       firstDate: DateUtils.dateOnly(hoy),
       lastDate: hoy.add(const Duration(days: 365)),
       helpText: 'Elige la fecha de entrega',
@@ -383,10 +424,13 @@ class _ResumenPedidoScreenState extends State<ResumenPedidoScreen> {
             ResumenTitulo('Entrega', arriba: esPreventista ? 20 : 0),
             TipoEntregaWidget(
               tipoEntregaSeleccionado: _tipoEntrega,
-              onTipoEntregaChanged: (tipo) => setState(() {
-                _tipoEntrega = tipo;
-                if (tipo == 'DELIVERY') _direccion ??= _direccionPrincipal();
-              }),
+              onTipoEntregaChanged: (tipo) {
+                setState(() {
+                  _tipoEntrega = tipo;
+                  if (tipo == 'DELIVERY') _direccion ??= _direccionPrincipal();
+                });
+                _evitarDiaBloqueado();
+              },
             ),
             if (_tipoEntrega == 'DELIVERY') ...[
               const SizedBox(height: 10),
@@ -407,6 +451,7 @@ class _ResumenPedidoScreenState extends State<ResumenPedidoScreen> {
               inicio: _horaInicio,
               fin: _horaFin,
               permitirOtraFecha: esPreventista,
+              bloqueados: _bloqueados,
               onFecha: _cambiarFecha,
               onHora: (hora) => setState(() => _ponerHora(hora)),
               onOtraFecha: _elegirOtraFecha,

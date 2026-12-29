@@ -15,3 +15,4 @@ export 'visita_service.dart';
 export 'reporte_producto_danado_service.dart';
 export 'banner_publicitario_service.dart';
 export 'datetime_util_service.dart';
+export 'dias_bloqueados_service.dart';

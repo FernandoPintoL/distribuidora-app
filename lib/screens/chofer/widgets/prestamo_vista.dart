@@ -153,6 +153,9 @@ class PrestamoVista {
   final DateTime? prestadoEl;
   final DateTime? devolverEl;
   final double garantia;
+
+  /// Número que ya tenía el préstamo antes del sistema; vacío si no tiene.
+  final String referencia;
   final String? almacen;
   final String? chofer;
   final String? vehiculo;
@@ -176,6 +179,7 @@ class PrestamoVista {
     required String? prestadoEl,
     required String? devolverEl,
     required double? garantia,
+    required String? referencia,
     required this.almacen,
     required this.chofer,
     required this.vehiculo,
@@ -189,6 +193,7 @@ class PrestamoVista {
        prestadoEl = fechaPrestamo(prestadoEl),
        devolverEl = fechaPrestamo(devolverEl),
        garantia = garantia ?? 0,
+       referencia = (referencia ?? '').trim(),
        observaciones = (observaciones ?? '').trim(),
        telefonos = {
          for (final t in telefonos)
@@ -218,6 +223,7 @@ class PrestamoVista {
       estado: p.estado,
       prestadoEl: p.fechaPrestamo,
       devolverEl: p.fechaEsperadaDevolucion,
+      referencia: p.referencia,
       garantia: p.montoGarantia,
       almacen: p.almacen?.nombre,
       chofer: p.chofer?.name,
@@ -254,6 +260,7 @@ class PrestamoVista {
       estado: p.estado,
       prestadoEl: p.fechaPrestamo,
       devolverEl: p.fechaEsperadaDevolucion,
+      referencia: p.referencia,
       garantia: p.montoGarantia,
       almacen: p.almacen?.nombre,
       chofer: p.chofer?.name,
@@ -286,6 +293,7 @@ class PrestamoVista {
       estado: p.estado,
       prestadoEl: p.fechaPrestamo,
       devolverEl: p.fechaEsperadaDevolucion,
+      referencia: p.referencia,
       garantia: p.montoGarantia,
       almacen: p.almacen?.nombre,
       chofer: p.chofer?.name,
