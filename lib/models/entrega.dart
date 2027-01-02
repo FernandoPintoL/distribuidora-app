@@ -123,6 +123,9 @@ class Entrega {
   final String? entregador;
   final int? entregadorId;
 
+  /// Se consulta sin gestionarla: la ve el preventista por sus ventas.
+  final bool soloLectura;
+
   // Historial de estados (viene en la respuesta principal)
   final List<EntregaEstadoHistorial> historialEstados;
 
@@ -185,6 +188,7 @@ class Entrega {
     // Entregador
     this.entregador,
     this.entregadorId,
+    this.soloLectura = false,
     // Historial de estados
     this.historialEstados = const [],
     // Ventas
@@ -423,6 +427,7 @@ class Entrega {
       // ✅ NUEVO: Entregador
       entregador: json['entregador'] as String?,
       entregadorId: json['entregador_id'] as int?,
+      soloLectura: json['solo_lectura'] == true,
       // Historial de estados
       historialEstados: historial,
       // Ventas

@@ -3,7 +3,7 @@ import 'package:flutter/services.dart';
 import 'package:provider/provider.dart';
 import '../config/app_colors.dart';
 import '../providers/providers.dart';
-import '../widgets/loading_overlay.dart';
+import '../widgets/splash_carga.dart';
 import 'cliente/widgets/home/home_cabecera.dart' show CamionReparto;
 import 'cliente/widgets/home/home_estilo.dart';
 
@@ -23,6 +23,7 @@ class _LoginScreenState extends State<LoginScreen>
   final _loginController = TextEditingController();
   final _passwordController = TextEditingController();
   bool _obscurePassword = true;
+  bool _iniciandoSesion = false;
 
   late AnimationController _animationController;
   late Animation<double> _fadeAnimation;
@@ -75,28 +76,38 @@ class _LoginScreenState extends State<LoginScreen>
     return AnnotatedRegion<SystemUiOverlayStyle>(
       value: SystemUiOverlayStyle.light,
       child: Scaffold(
-        body: LoadingOverlay(
-          child: SingleChildScrollView(
-            child: Column(
-              children: [
-                _buildCabecera(context),
-                FadeTransition(
-                  opacity: _fadeAnimation,
-                  child: SlideTransition(
-                    position: _slideAnimation,
-                    child: Center(
-                      child: ConstrainedBox(
-                        constraints: const BoxConstraints(
-                          maxWidth: _anchoMaximo,
+        body: Stack(
+          children: [
+            SingleChildScrollView(
+              child: Column(
+                children: [
+                  _buildCabecera(context),
+                  FadeTransition(
+                    opacity: _fadeAnimation,
+                    child: SlideTransition(
+                      position: _slideAnimation,
+                      child: Center(
+                        child: ConstrainedBox(
+                          constraints: const BoxConstraints(
+                            maxWidth: _anchoMaximo,
+                          ),
+                          child: _buildFormulario(),
                         ),
-                        child: _buildFormulario(),
                       ),
                     ),
                   ),
-                ),
-              ],
+                ],
+              ),
             ),
-          ),
+            Positioned.fill(
+              child: AnimatedSwitcher(
+                duration: const Duration(milliseconds: 300),
+                child: _iniciandoSesion
+                    ? const SplashCarga(mensaje: 'Iniciando sesión…')
+                    : const SizedBox.shrink(),
+              ),
+            ),
+          ],
         ),
       ),
     );
@@ -366,7 +377,7 @@ class _LoginScreenState extends State<LoginScreen>
   }
 
   /// Dorado con texto azul oscuro, como la franja de avisos del inicio.
-  /// Mientras carga lo indica el LoadingOverlay; el botón solo se desactiva.
+  /// Mientras carga lo indica SplashCarga; el botón solo se desactiva.
   Widget _buildLoginButton(AuthProvider authProvider) {
     return SizedBox(
       height: 54,
@@ -395,16 +406,16 @@ class _LoginScreenState extends State<LoginScreen>
   void _login() async {
     if (_formKey.currentState?.validate() ?? false) {
       final authProvider = context.read<AuthProvider>();
-      // Mostrar el LoadingOverlay
-      LoadingOverlay.show(context, message: 'Iniciando sesión...');
+      FocusScope.of(context).unfocus();
+      setState(() => _iniciandoSesion = true);
 
-      await authProvider.login(
+      final exito = await authProvider.login(
         _loginController.text.trim(),
         _passwordController.text,
       );
 
-      // Ocultar el LoadingOverlay
-      LoadingOverlay.hide();
+      // Si entró, la carga sigue visible mientras AuthWrapper pasa al inicio
+      if (!exito && mounted) setState(() => _iniciandoSesion = false);
     }
   }
 }

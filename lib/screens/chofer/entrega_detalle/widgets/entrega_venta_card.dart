@@ -3,6 +3,7 @@ import '../../../../config/app_colors.dart';
 import '../../../../models/models.dart';
 import '../../../../services/print_service.dart';
 import '../../../../utils/phone_utils.dart';
+import '../../../../widgets/splash_carga.dart';
 import '../../../cliente/widgets/home/home_estilo.dart';
 import '../../../pedidos/widgets/pedido_estado_etiqueta.dart';
 import '../../../pedidos/widgets/pedido_piezas.dart';
@@ -15,7 +16,11 @@ import 'entrega_resumen.dart';
 
 /// Una venta de la entrega: a quién, dónde, cuánto y cómo fue la visita.
 class EntregaVentaCard extends StatelessWidget {
+  final int entregaId;
   final Venta venta;
+
+  /// Su lugar en el orden y a cuánto queda, si se ordenó por cercanía.
+  final ({int numero, String distancia})? cercania;
 
   /// Abre el detalle.
   final VoidCallback onTap;
@@ -26,6 +31,8 @@ class EntregaVentaCard extends StatelessWidget {
   const EntregaVentaCard(
     this.venta, {
     super.key,
+    required this.entregaId,
+    this.cercania,
     required this.onTap,
     required this.onEntregar,
   });
@@ -33,10 +40,14 @@ class EntregaVentaCard extends StatelessWidget {
   Future<void> _descargarNota(BuildContext context) async {
     var bien = false;
     try {
-      bien = await PrintService().downloadDocument(
-        documentoId: venta.id,
-        documentType: PrintDocumentType.venta,
-        format: PrintFormat.ticket58,
+      bien = await SplashCarga.mientras(
+        context,
+        'Descargando la nota de venta…',
+        PrintService().downloadDocument(
+          documentoId: venta.id,
+          documentType: PrintDocumentType.venta,
+          format: PrintFormat.ticket58,
+        ),
       );
     } catch (e) {
       debugPrint('❌ Error al descargar la nota ${venta.id}: $e');
@@ -75,6 +86,10 @@ class EntregaVentaCard extends StatelessWidget {
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
+              if (cercania case (:final numero, :final distancia)) ...[
+                _Orden(numero, distancia),
+                const SizedBox(height: 12),
+              ],
               Row(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
@@ -149,6 +164,8 @@ class EntregaVentaCard extends StatelessWidget {
                 ],
               ),
               if (visita != null) _Visita(visita),
+              if (visita?.confirmadoPorNombre case final nombre?)
+                PrestamoDato(Icons.how_to_reg_outlined, 'Registrada por $nombre'),
               const SizedBox(height: 6),
               Row(
                 mainAxisAlignment: MainAxisAlignment.spaceAround,
@@ -170,7 +187,7 @@ class EntregaVentaCard extends StatelessWidget {
                       (
                         Icons.map_outlined,
                         'Ver en el mapa',
-                        () => verVentasEnMapa(context, [venta]),
+                        () => verVentasEnMapa(context, entregaId, [venta]),
                       ),
                     (
                       Icons.download_outlined,
@@ -207,6 +224,67 @@ class EntregaVentaCard extends StatelessWidget {
             ],
           ),
         ),
+      ),
+    );
+  }
+}
+
+/// El número de orden, bien a la vista, y la distancia.
+class _Orden extends StatelessWidget {
+  final int numero;
+  final String distancia;
+
+  const _Orden(this.numero, this.distancia);
+
+  @override
+  Widget build(BuildContext context) {
+    final acento = HomeEstilo.acento(context);
+    final oscuro = Theme.of(context).brightness == Brightness.dark;
+    return Container(
+      padding: const EdgeInsets.all(8),
+      decoration: BoxDecoration(
+        color: acento.withValues(alpha: 0.12),
+        borderRadius: BorderRadius.circular(10),
+      ),
+      child: Row(
+        children: [
+          CircleAvatar(
+            radius: 20,
+            backgroundColor: acento,
+            child: Text(
+              '$numero',
+              textScaler: TextScaler.noScaling,
+              style: TextStyle(
+                fontSize: 20,
+                fontWeight: FontWeight.w800,
+                color: oscuro ? AppColors.primaryDark : Colors.white,
+              ),
+            ),
+          ),
+          const SizedBox(width: 12),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  distancia,
+                  style: TextStyle(
+                    fontSize: 16,
+                    fontWeight: FontWeight.w700,
+                    color: acento,
+                  ),
+                ),
+                Text(
+                  'En línea recta',
+                  style: TextStyle(
+                    fontSize: 12,
+                    color: HomeEstilo.textoSuave(context),
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ],
       ),
     );
   }

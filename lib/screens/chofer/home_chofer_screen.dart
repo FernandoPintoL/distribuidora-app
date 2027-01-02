@@ -69,10 +69,26 @@ class _HomeChoferScreenState extends BaseHomeScreenState<HomeChoferScreen>
 
   @override
   List<NavigationItem> get navigationItems => [
-    NavigationItem(icon: Icons.home, label: 'Inicio'),
-    NavigationItem(icon: Icons.local_shipping, label: 'Entregas'),
-    NavigationItem(icon: Icons.inventory, label: 'Préstamos'),
-    NavigationItem(icon: Icons.person, label: 'Perfil'),
+    NavigationItem(
+      icon: Icons.home,
+      outlinedIcon: Icons.home_outlined,
+      label: 'Inicio',
+    ),
+    NavigationItem(
+      icon: Icons.local_shipping,
+      outlinedIcon: Icons.local_shipping_outlined,
+      label: 'Entregas',
+    ),
+    NavigationItem(
+      icon: Icons.inventory,
+      outlinedIcon: Icons.inventory_outlined,
+      label: 'Préstamos',
+    ),
+    NavigationItem(
+      icon: Icons.person,
+      outlinedIcon: Icons.person_outlined,
+      label: 'Perfil',
+    ),
   ];
 
   @override

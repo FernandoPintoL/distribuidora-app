@@ -16,7 +16,7 @@ import 'widgets/pedidos_filtros.dart';
 /// que se usó para la lista, aunque la pantalla esté abierta dos veces (tab
 /// del inicio y '/mis-pedidos').
 class PedidosHistorialScreen extends StatefulWidget {
-  /// Argumento de la ruta para abrir sin el filtro inicial del preventista.
+  /// Argumento de la ruta para abrir sin el filtro inicial del día.
   static const String verTodos = 'todos';
 
   /// Dentro de un tab: la barra superior la pone la pantalla que lo contiene.
@@ -42,6 +42,14 @@ class _PedidosHistorialScreenState extends State<PedidosHistorialScreen>
 
   PedidoProvider get _pedidos => context.read<PedidoProvider>();
 
+  /// Con lo que arranca la lista: lo que se entrega hoy. Por fecha del pedido
+  /// saldría vacía: casi todos se piden para el día siguiente.
+  static PedidosFechas get _delDia =>
+      PedidosFechas(entrega: PedidosFechas.dias(0, 0));
+
+  /// El [_delDia] con que se abrió, para pasarlo a hoy si cambia la fecha.
+  late PedidosFechas _inicial = _delDia;
+
   @override
   void initState() {
     super.initState();
@@ -52,21 +60,29 @@ class _PedidosHistorialScreenState extends State<PedidosHistorialScreen>
       context.read<EstadosProvider>().loadEstadosYEstadisticas();
       // Para mostrar los nombres de los filtros elegidos
       if (!_esCliente) _pedidos.cargarPersonasFiltro();
-      // El preventista arranca con lo que se entrega hoy
       final todos =
-          _esCliente ||
           ModalRoute.of(context)?.settings.arguments ==
-              PedidosHistorialScreen.verTodos;
-      _pedidos.loadPedidos(
-        fechaEntregaSolicitadaDesde: todos ? null : PedidosFechas.hoy(),
-        fechaEntregaSolicitadaHasta: todos ? null : PedidosFechas.hoy(),
+          PedidosHistorialScreen.verTodos;
+      _cargar(
+        estado: null,
+        busqueda: null,
+        fechas: todos ? const PedidosFechas() : _inicial,
+        personas: (preventista: null, creador: null),
       );
     });
   }
 
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
-    if (state == AppLifecycleState.resumed) _recargar();
+    if (state != AppLifecycleState.resumed) return;
+    final anterior = _inicial;
+    _inicial = _delDia;
+    // Quedó abierta desde otro día: "hoy" ya es otra fecha
+    if (anterior != _inicial && PedidosFechas.de(_pedidos) == anterior) {
+      _elegirFechas(_inicial);
+    } else {
+      _recargar();
+    }
   }
 
   @override
@@ -123,33 +139,43 @@ class _PedidosHistorialScreenState extends State<PedidosHistorialScreen>
     personas: personas,
   );
 
-  /// Los mismos filtros, sin tapar la lista.
-  Future<void> _recargar() async {
+  /// Los mismos filtros. Con [refresh] no se tapa la lista ni se ve que carga.
+  Future<void> _recargar({bool refresh = true}) async {
     await Future.wait([
       context.read<EstadosProvider>().refreshEstadisticas(),
       _cargar(
         estado: _pedidos.filtroEstado,
         busqueda: _pedidos.filtroBusqueda,
         fechas: PedidosFechas.de(_pedidos),
-        refresh: true,
+        refresh: refresh,
       ),
     ]);
   }
 
-  void _elegirEstado(String? estado) => _cargar(
-    estado: estado,
-    busqueda: _pedidos.filtroBusqueda,
-    fechas: PedidosFechas.de(_pedidos),
-  );
+  void _elegirEstado(String? estado) {
+    final fechas = PedidosFechas.de(_pedidos);
+    _cargar(
+      estado: estado,
+      busqueda: _pedidos.filtroBusqueda,
+      // Ninguno de los que se entregan hoy está atrasado
+      fechas: estado == EtapaPedido.atrasados && fechas == _inicial
+          ? const PedidosFechas()
+          : fechas,
+    );
+  }
 
   void _buscar() {
     _searchFocusNode.unfocus();
     // Los pedidos se muestran como "#125"
     final texto = _searchController.text.trim().replaceFirst('#', '');
+    final fechas = PedidosFechas.de(_pedidos);
     _cargar(
       estado: _pedidos.filtroEstado,
       busqueda: texto.isEmpty ? null : texto,
-      fechas: PedidosFechas.de(_pedidos),
+      // Lo que se busca puede ser de cualquier día
+      fechas: texto.isNotEmpty && fechas == _inicial
+          ? const PedidosFechas()
+          : fechas,
     );
   }
 
@@ -212,19 +238,34 @@ class _PedidosHistorialScreenState extends State<PedidosHistorialScreen>
               _searchController.clear();
               _buscar();
             },
-            accion: IconButton(
-              onPressed: _abrirFechas,
-              tooltip: 'Filtrar por fecha',
-              color: Colors.white,
-              icon: Badge(
-                isLabelVisible: fechas.hay,
-                backgroundColor: AppColors.secondaryLight,
-                child: const Icon(Icons.calendar_month_outlined),
-              ),
+            accion: Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                IconButton(
+                  onPressed: _abrirFechas,
+                  tooltip: 'Filtrar por fecha',
+                  color: Colors.white,
+                  icon: Badge(
+                    isLabelVisible: fechas.hay,
+                    backgroundColor: AppColors.secondaryLight,
+                    child: const Icon(Icons.calendar_month_outlined),
+                  ),
+                ),
+                IconButton(
+                  onPressed: provider.isLoading
+                      ? null
+                      : () => _recargar(refresh: false),
+                  tooltip: 'Recargar',
+                  color: Colors.white,
+                  disabledColor: Colors.white54,
+                  icon: const Icon(Icons.refresh),
+                ),
+              ],
             ),
           ),
           PedidosEstados(
             elegido: provider.filtroEstado,
+            paraCliente: _esCliente,
             conTotales:
                 !fechas.hay && !conPersonas && provider.filtroBusqueda == null,
             onElegir: _elegirEstado,
@@ -236,6 +277,19 @@ class _PedidosHistorialScreenState extends State<PedidosHistorialScreen>
                 creador: provider.filtroCreadorId,
               ),
               onCambio: _elegirPersonas,
+            ),
+          if (_esCliente)
+            Padding(
+              padding: const EdgeInsets.fromLTRB(16, 4, 16, 8),
+              child: Text(
+                'Aquí está todo lo que pediste. Cuando aprobamos un pedido, '
+                'pasa a ser una compra.',
+                style: TextStyle(
+                  fontSize: 13,
+                  height: 1.4,
+                  color: HomeEstilo.textoSuave(context),
+                ),
+              ),
             ),
           if (fechas.hay)
             Align(
@@ -268,12 +322,23 @@ class _PedidosHistorialScreenState extends State<PedidosHistorialScreen>
           onAccion: () => _elegirEstado(provider.filtroEstado),
         );
       }
-      final filtrado =
-          fechas.hay ||
+      final otroFiltro =
           provider.filtroPreventistaId != null ||
           provider.filtroCreadorId != null ||
           provider.filtroEstado != null ||
           provider.filtroBusqueda != null;
+      if (!otroFiltro && fechas == _inicial) {
+        return CatalogoMensaje(
+          icono: Icons.today_outlined,
+          titulo: _esCliente
+              ? 'No tienes entregas para hoy'
+              : 'No hay pedidos para entregar hoy',
+          detalle: 'Puedes ver los de otros días',
+          accion: 'Ver todos',
+          onAccion: _quitarFiltros,
+        );
+      }
+      final filtrado = fechas.hay || otroFiltro;
       return CatalogoMensaje(
         icono: filtrado ? Icons.search_off : Icons.receipt_long_outlined,
         titulo: filtrado ? 'No encontramos pedidos' : 'Aún no hay pedidos',

@@ -59,7 +59,10 @@ class CreditoClienteScreen extends StatefulWidget {
 class _CreditoClienteScreenState extends State<CreditoClienteScreen> {
   DetallesCreditoCliente? _credito;
   String? _error;
-  _Filtro _filtro = _Filtro.todas;
+  bool _cargando = true;
+
+  /// Arranca con lo que se debe: pendientes y pagadas en parte.
+  _Filtro _filtro = _Filtro.porPagar;
 
   @override
   void initState() {
@@ -73,6 +76,7 @@ class _CreditoClienteScreenState extends State<CreditoClienteScreen> {
     if (!mounted) return;
     final error = creditos.errorMessage;
     setState(() {
+      _cargando = false;
       _error = error;
       // El provider conserva al cliente anterior si la carga falla
       if (error == null) _credito = creditos.detallesCreditoCliente;
@@ -84,6 +88,14 @@ class _CreditoClienteScreenState extends State<CreditoClienteScreen> {
     }
   }
 
+  Future<void> _recargar() {
+    setState(() {
+      _cargando = true;
+      _error = null;
+    });
+    return _cargar();
+  }
+
   @override
   Widget build(BuildContext context) {
     final propio =
@@ -93,6 +105,22 @@ class _CreditoClienteScreenState extends State<CreditoClienteScreen> {
     return Scaffold(
       appBar: CustomGradientAppBar(
         title: propio ? 'Mis créditos' : 'Créditos del cliente',
+        actions: [
+          IconButton(
+            onPressed: _cargando ? null : _recargar,
+            tooltip: 'Recargar',
+            color: Colors.white,
+            icon: _cargando
+                ? const SizedBox.square(
+                    dimension: 20,
+                    child: CircularProgressIndicator(
+                      strokeWidth: 2,
+                      color: Colors.white,
+                    ),
+                  )
+                : const Icon(Icons.refresh),
+          ),
+        ],
       ),
       body: credito != null
           ? _buildCredito(credito, propio)
@@ -102,10 +130,7 @@ class _CreditoClienteScreenState extends State<CreditoClienteScreen> {
               titulo: 'No se pudo cargar el crédito',
               detalle: _error,
               accion: 'Reintentar',
-              onAccion: () {
-                setState(() => _error = null);
-                _cargar();
-              },
+              onAccion: _recargar,
             )
           : const Center(child: CircularProgressIndicator()),
     );
@@ -115,7 +140,7 @@ class _CreditoClienteScreenState extends State<CreditoClienteScreen> {
     final cuentas = credito.cuentas.where(_filtro.incluye).toList();
 
     return RefreshIndicator(
-      onRefresh: _cargar,
+      onRefresh: _recargar,
       color: HomeEstilo.acento(context),
       child: ListView.builder(
         physics: const AlwaysScrollableScrollPhysics(),
@@ -193,7 +218,9 @@ class _CreditoClienteScreenState extends State<CreditoClienteScreen> {
           const SizedBox(height: 12),
           if (!hay)
             Text(
-              'No hay cuentas aquí',
+              _filtro == _Filtro.porPagar
+                  ? 'No hay nada por pagar'
+                  : 'No hay cuentas aquí',
               style: TextStyle(fontSize: 14, color: suave),
             ),
         ],
@@ -319,9 +346,11 @@ class _CuentaState extends State<_Cuenta> {
       _ when cuenta.anulada => ('Anulada', '#64748B'),
       _ when cuenta.pagada => ('Pagada', '#16A34A'),
       _ when cuenta.vencida => (
-        'Vencida hace ${_dias(cuenta.diasVencido ?? 0)}',
+        '${cuenta.pagadaEnParte ? 'Pagada en parte · ' : ''}'
+            'Vencida hace ${_dias(cuenta.diasVencido ?? 0)}',
         '#EF4444',
       ),
+      _ when cuenta.pagadaEnParte => ('Pagada en parte', '#3B82F6'),
       _ => ('Por pagar', '#F59E0B'),
     };
 

@@ -1,10 +1,55 @@
+import 'dart:async';
 import 'package:flutter/foundation.dart';
 import '../models/models.dart';
 import '../services/services.dart';
 
 /// Ventas: la lista y el detalle de una.
 class VentasProvider with ChangeNotifier {
-  final VentaService _ventaService = VentaService();
+  final VentaService _ventaService;
+  late final StreamSubscription _ventaSubscription;
+  late final StreamSubscription _proformaSubscription;
+  final _cambios = StreamController<void>.broadcast();
+  int _consultaRecarga = 0;
+
+  VentasProvider({
+    VentaService? ventaService,
+    WebSocketService? webSocketService,
+  }) : _ventaService = ventaService ?? VentaService() {
+    final socket = webSocketService ?? WebSocketService();
+    _ventaSubscription = socket.ventaStream.listen((event) {
+      _cambios.add(null);
+      _recargarDetalle(event['data']['venta_id']);
+    });
+    _proformaSubscription = socket.proformaStream.listen((event) {
+      if (event['type'] == 'converted') _cambios.add(null);
+    });
+  }
+
+  /// Avisa que cambió una venta o que un pedido se convirtió en venta.
+  Stream<void> get cambios => _cambios.stream;
+
+  /// Si la venta que cambió es la del detalle, la trae de nuevo sin mostrar carga.
+  Future<void> _recargarDetalle(dynamic ventaId) async {
+    if (ventaId == null || _ventaDetalle?.id != ventaId) return;
+
+    // Un cambio puede avisarse varias veces: vale solo la última respuesta
+    final consulta = ++_consultaRecarga;
+    final response = await _ventaService.getVenta(ventaId);
+    if (consulta != _consultaRecarga || _ventaDetalle?.id != ventaId) return;
+
+    if (response.success && response.data != null) {
+      _ventaDetalle = response.data;
+      notifyListeners();
+    }
+  }
+
+  @override
+  void dispose() {
+    _ventaSubscription.cancel();
+    _proformaSubscription.cancel();
+    _cambios.close();
+    super.dispose();
+  }
 
   String? _errorMessage;
   String? get errorMessage => _errorMessage;
@@ -55,6 +100,7 @@ class VentasProvider with ChangeNotifier {
     DateTime? hasta,
     int? preventistaId,
     int? creadorId,
+    String? etapa,
   }) => _ventaService.getVentas(
     pagina: pagina,
     estadoPago: estadoPago,
@@ -63,6 +109,7 @@ class VentasProvider with ChangeNotifier {
     hasta: hasta,
     preventistaId: preventistaId,
     creadorId: creadorId,
+    etapa: etapa,
   );
 
   Future<PersonasParaFiltrar?> personasParaFiltrar() =>

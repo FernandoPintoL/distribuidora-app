@@ -3,17 +3,20 @@ import 'package:provider/provider.dart';
 import '../../models/models.dart';
 import '../../providers/providers.dart';
 import '../../services/services.dart';
+import '../../services/role_based_router.dart';
 import '../../utils/date_picker_utils.dart';
 import '../../widgets/carrito/carrito_editando_proforma_banner.dart';
 import '../../widgets/carrito/carrito_linea.dart';
 import '../../widgets/carrito/carrito_total_bar.dart';
 import '../../widgets/pedidos/direccion_selector_modal.dart';
+import '../../widgets/splash_carga.dart';
 import '../../widgets/widgets.dart';
 import '../clients/direccion_form_screen_for_client.dart';
 import '../cliente/widgets/home/home_estilo.dart';
 import 'widgets/direccion_widget.dart';
 import 'widgets/fecha_hora_widget.dart';
 import 'widgets/pago_widget.dart';
+import 'widgets/pedidos_previos.dart';
 import 'widgets/resumen_piezas.dart';
 import 'widgets/stock_insuficiente_dialog.dart';
 import 'widgets/tipo_entrega_widget.dart';
@@ -21,7 +24,9 @@ import 'widgets/tipo_entrega_widget.dart';
 /// Último paso del pedido: entrega, pago y confirmación. También guarda los
 /// cambios de una proforma que se está editando.
 class ResumenPedidoScreen extends StatefulWidget {
-  const ResumenPedidoScreen({super.key});
+  final PedidoService? pedidoService;
+
+  const ResumenPedidoScreen({super.key, this.pedidoService});
 
   @override
   State<ResumenPedidoScreen> createState() => _ResumenPedidoScreenState();
@@ -29,6 +34,9 @@ class ResumenPedidoScreen extends StatefulWidget {
 
 class _ResumenPedidoScreenState extends State<ResumenPedidoScreen> {
   bool _enviando = false;
+
+  /// Fijo mientras se envía: al terminar bien se deja de editar.
+  String _mensajeEnvio = '';
 
   String _tipoEntrega = 'DELIVERY';
   ClientAddress? _direccion;
@@ -41,7 +49,8 @@ class _ResumenPedidoScreenState extends State<ResumenPedidoScreen> {
   /// La que traía la proforma, para poder volver a ella tras probar otra.
   String? _politicaOriginal;
 
-  final PedidoService _pedidoService = PedidoService();
+  late final PedidoService _pedidoService =
+      widget.pedidoService ?? PedidoService();
   final ProformaService _proformaService = ProformaService();
 
   /// Todos los días sin entregas; vacío mientras carga.
@@ -258,7 +267,14 @@ class _ResumenPedidoScreenState extends State<ResumenPedidoScreen> {
       return _avisar('Elige una hora de entrega que no haya pasado');
     }
 
-    setState(() => _enviando = true);
+    FocusScope.of(context).unfocus();
+    setState(() {
+      _enviando = true;
+      _mensajeEnvio = editando
+          ? 'Guardando los cambios…'
+          : 'Enviando el pedido…';
+    });
+    var enviado = false;
     try {
       final respuesta = _esPreventista
           ? await _enviarComoPreventista(carrito)
@@ -267,6 +283,7 @@ class _ResumenPedidoScreenState extends State<ResumenPedidoScreen> {
 
       final pedido = respuesta.data;
       if (respuesta.success && pedido != null) {
+        enviado = true;
         carrito.limpiarCarrito();
         if (editando) carrito.limpiarProformaEditando();
         Navigator.pushNamedAndRemoveUntil(
@@ -289,7 +306,8 @@ class _ResumenPedidoScreenState extends State<ResumenPedidoScreen> {
     } catch (e) {
       if (mounted) _avisar('Error inesperado: $e');
     } finally {
-      if (mounted) setState(() => _enviando = false);
+      // Si salió bien, el camión sigue hasta que se ve la pantalla siguiente
+      if (mounted && !enviado) setState(() => _enviando = false);
     }
   }
 
@@ -407,9 +425,15 @@ class _ResumenPedidoScreenState extends State<ResumenPedidoScreen> {
     final carrito = context.watch<CarritoProvider>();
     final cliente = carrito.clienteSeleccionado;
     final editando = carrito.editandoProforma;
+    // Los trae el carrito antes de abrir esta pantalla
+    final previos = ModalRoute.of(context)?.settings.arguments;
     final esPreventista = _esPreventista;
+    final esCliente = RoleBasedRouter.hasRole(
+      context.read<AuthProvider>().user,
+      'cliente',
+    );
 
-    return Scaffold(
+    final resumen = Scaffold(
       appBar: const CustomGradientAppBar(title: 'Resumen del pedido'),
       body: SingleChildScrollView(
         padding: const EdgeInsets.fromLTRB(16, 16, 16, 24),
@@ -421,6 +445,16 @@ class _ResumenPedidoScreenState extends State<ResumenPedidoScreen> {
               const SizedBox(height: 12),
             ],
             if (esPreventista && cliente != null) _buildCliente(cliente),
+            if (cliente != null)
+              PedidosPrevios(
+                clienteId: cliente.id,
+                excepto: carrito.proformaEditandoId,
+                propio: esCliente,
+                pedidos: previos is List<Pedido> ? previos : null,
+                margen: esPreventista
+                    ? const EdgeInsets.only(top: 12)
+                    : const EdgeInsets.only(bottom: 20),
+              ),
             ResumenTitulo('Entrega', arriba: esPreventista ? 20 : 0),
             TipoEntregaWidget(
               tipoEntregaSeleccionado: _tipoEntrega,
@@ -438,7 +472,8 @@ class _ResumenPedidoScreenState extends State<ResumenPedidoScreen> {
                 direccion: _direccion,
                 cantidadDirecciones: cliente?.direcciones?.length ?? 0,
                 onCambiar: _elegirDireccion,
-                onAgregar: _agregarDireccion,
+                // Por ahora solo la empresa registra direcciones nuevas
+                onAgregar: esCliente ? null : _agregarDireccion,
               ),
             ],
             ResumenTitulo(
@@ -479,6 +514,11 @@ class _ResumenPedidoScreenState extends State<ResumenPedidoScreen> {
         checkoutLabel: editando ? 'Guardar cambios' : 'Confirmar pedido',
         onCheckout: _confirmar,
       ),
+    );
+
+    return SplashEncima(
+      mensaje: _enviando ? _mensajeEnvio : null,
+      child: resumen,
     );
   }
 

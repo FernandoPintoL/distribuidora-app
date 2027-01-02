@@ -7,7 +7,9 @@ class DireccionWidget extends StatelessWidget {
   final ClientAddress? direccion;
   final int cantidadDirecciones;
   final VoidCallback onCambiar;
-  final VoidCallback onAgregar;
+
+  /// null = no puede agregar direcciones.
+  final VoidCallback? onAgregar;
 
   const DireccionWidget({
     super.key,
@@ -22,9 +24,12 @@ class DireccionWidget extends StatelessWidget {
     final elegida = direccion;
     final acento = HomeEstilo.acento(context);
     final estilo = TextButton.styleFrom(foregroundColor: acento);
+    final puedeCambiar =
+        cantidadDirecciones > 1 || (elegida == null && cantidadDirecciones > 0);
+    final conBotones = puedeCambiar || onAgregar != null;
 
     return Container(
-      padding: const EdgeInsets.fromLTRB(12, 12, 12, 4),
+      padding: EdgeInsets.fromLTRB(12, 12, 12, conBotones ? 4 : 12),
       decoration: HomeEstilo.tarjeta(context),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
@@ -44,7 +49,9 @@ class DireccionWidget extends StatelessWidget {
                     ? DireccionTexto(elegida)
                     : Text(
                         cantidadDirecciones == 0
-                            ? 'No hay ninguna dirección registrada. Agrega una para continuar.'
+                            ? onAgregar != null
+                                  ? 'No hay ninguna dirección registrada. Agrega una para continuar.'
+                                  : 'No tienes ninguna dirección registrada. Comunícate con la empresa para que la registre.'
                             : 'Elige dónde entregar el pedido',
                         style: const TextStyle(
                           fontSize: 14,
@@ -57,18 +64,18 @@ class DireccionWidget extends StatelessWidget {
           Wrap(
             alignment: WrapAlignment.end,
             children: [
-              if (cantidadDirecciones > 1 ||
-                  (elegida == null && cantidadDirecciones > 0))
+              if (puedeCambiar)
                 TextButton(
                   onPressed: onCambiar,
                   style: estilo,
                   child: Text(elegida == null ? 'Elegir' : 'Cambiar'),
                 ),
-              TextButton(
-                onPressed: onAgregar,
-                style: estilo,
-                child: const Text('Agregar dirección'),
-              ),
+              if (onAgregar != null)
+                TextButton(
+                  onPressed: onAgregar,
+                  style: estilo,
+                  child: const Text('Agregar dirección'),
+                ),
             ],
           ),
         ],

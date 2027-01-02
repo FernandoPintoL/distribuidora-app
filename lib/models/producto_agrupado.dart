@@ -70,6 +70,10 @@ class VentaProducto {
   final int ventaId;
   final String numeroVenta;
   final double cantidad;
+  final double cantidadEntregada;
+
+  /// ENTREGADO, PARCIAL, NO_ENTREGADO, PENDIENTE o POR_REVISAR.
+  final String? estadoEntrega;
   final int clienteId;
   final String nombreCliente;
 
@@ -77,6 +81,8 @@ class VentaProducto {
     required this.ventaId,
     required this.numeroVenta,
     required this.cantidad,
+    this.cantidadEntregada = 0,
+    this.estadoEntrega,
     required this.clienteId,
     required this.nombreCliente,
   });
@@ -87,6 +93,8 @@ class VentaProducto {
       ventaId: json['venta_id'] as int? ?? 0,
       numeroVenta: json['venta_numero'] as String? ?? 'N/A',
       cantidad: (json['cantidad'] as num?)?.toDouble() ?? 0.0,
+      cantidadEntregada: (json['cantidad_entregada'] as num?)?.toDouble() ?? 0,
+      estadoEntrega: json['estado_entrega'] as String?,
       clienteId: json['cliente_id'] as int? ?? 0,
       nombreCliente: json['cliente_nombre'] as String? ?? 'Sin cliente',
     );
@@ -102,8 +110,7 @@ class VentaProducto {
   };
 
   @override
-  String toString() =>
-      'VentaProducto($numeroVenta: $nombreCliente x$cantidad)';
+  String toString() => 'VentaProducto($numeroVenta: $nombreCliente x$cantidad)';
 }
 
 /// Respuesta del servidor con productos agrupados

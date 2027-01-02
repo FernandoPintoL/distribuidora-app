@@ -146,12 +146,15 @@ class HomeCabecera extends StatelessWidget {
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 Stack(
+                  clipBehavior: Clip.none,
                   children: [
-                    // Las ruedas quedan apoyadas sobre la tarjeta
+                    // Las ruedas quedan apoyadas sobre la tarjeta. Compensa el
+                    // margen de 16 para entrar y salir por el borde de la pantalla
                     const Positioned(
-                      right: 4,
+                      left: -16,
+                      right: -16,
                       bottom: 0,
-                      child: CamionReparto(),
+                      child: _CamionEnMarcha(),
                     ),
                     Container(
                       width: double.infinity,
@@ -351,6 +354,83 @@ class _Dato extends StatelessWidget {
           ),
         ),
       ],
+    );
+  }
+}
+
+/// El camión entra por la izquierda, se detiene junto al saludo, sigue viaje
+/// por la derecha y vuelve a empezar.
+class _CamionEnMarcha extends StatefulWidget {
+  const _CamionEnMarcha();
+
+  @override
+  State<_CamionEnMarcha> createState() => _CamionEnMarchaState();
+}
+
+class _CamionEnMarchaState extends State<_CamionEnMarcha>
+    with SingleTickerProviderStateMixin {
+  late final AnimationController _viaje = AnimationController(
+    vsync: this,
+    duration: const Duration(seconds: 9),
+  )..repeat();
+
+  /// 0 = fuera por la izquierda, 1 = detenido, 2 = fuera por la derecha.
+  late final Animation<double> _tramo = TweenSequence<double>([
+    TweenSequenceItem(
+      tween: Tween(
+        begin: 0.0,
+        end: 1.0,
+      ).chain(CurveTween(curve: Curves.easeOutCubic)),
+      weight: 30,
+    ),
+    TweenSequenceItem(tween: ConstantTween(1), weight: 50),
+    TweenSequenceItem(
+      tween: Tween(
+        begin: 1.0,
+        end: 2.0,
+      ).chain(CurveTween(curve: Curves.easeInCubic)),
+      weight: 20,
+    ),
+  ]).animate(_viaje);
+
+  @override
+  void dispose() {
+    _viaje.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    // Con las animaciones desactivadas en el teléfono, queda detenido
+    final quieto = MediaQuery.disableAnimationsOf(context);
+
+    return ClipRect(
+      // Al moverse no se vuelve a dibujar el resto de la cabecera
+      child: RepaintBoundary(
+        child: LayoutBuilder(
+          builder: (context, constraints) {
+            final ancho = constraints.maxWidth;
+            final anchoCamion = _CamionPainter._medida.width;
+            final parada = ancho - anchoCamion - 20;
+
+            return AnimatedBuilder(
+              animation: quieto ? kAlwaysCompleteAnimation : _tramo,
+              builder: (context, child) {
+                final tramo = quieto ? 1.0 : _tramo.value;
+                final x = tramo <= 1
+                    ? -anchoCamion + (parada + anchoCamion) * tramo
+                    : parada + (ancho - parada) * (tramo - 1);
+                return Transform.translate(offset: Offset(x, 0), child: child);
+              },
+              child: const Align(
+                alignment: Alignment.bottomLeft,
+                heightFactor: 1,
+                child: RepaintBoundary(child: CamionReparto()),
+              ),
+            );
+          },
+        ),
+      ),
     );
   }
 }

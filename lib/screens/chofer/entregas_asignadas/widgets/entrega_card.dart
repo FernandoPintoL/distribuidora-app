@@ -157,7 +157,7 @@ class _EntregaCardState extends State<EntregaCard> {
                     child: BotonSuave(
                       Icons.map_outlined,
                       'Mapa',
-                      onTap: () => verVentasEnMapa(context, ventas),
+                      onTap: () => verVentasEnMapa(context, entrega.id, ventas),
                     ),
                   ),
                 ],

@@ -10,6 +10,7 @@ import '../../screens/products/widgets/catalogo_grilla.dart';
 import '../../screens/products/widgets/rangos_precio.dart';
 import '../../screens/reportes/widgets/reporte_ventas_piezas.dart'
     show montoTexto;
+import '../../screens/visitas/widgets/orden_piezas.dart' show AvanceVisitas;
 
 /// Los productos de toda la entrega, sumados. Al tocar uno se ve a qué
 /// clientes va.
@@ -67,6 +68,17 @@ class _ProductosAgrupadsWidgetState extends State<ProductosAgrupadsWidget> {
       (suma, producto) => suma + (double.tryParse(producto.subtotal) ?? 0),
     );
 
+    final entregadas = productos.fold(
+      0.0,
+      (suma, producto) => suma + producto.cantidadEntregada,
+    );
+    final noEntregadas = productos.fold(
+      0.0,
+      (suma, producto) => suma + producto.cantidadNoEntregada,
+    );
+    // Antes de la primera visita no hay nada que contar
+    final empezo = entregadas + noEntregadas > 0;
+
     return Container(
       decoration: HomeEstilo.tarjeta(context),
       clipBehavior: Clip.antiAlias,
@@ -96,12 +108,21 @@ class _ProductosAgrupadsWidgetState extends State<ProductosAgrupadsWidget> {
                       color: HomeEstilo.textoSuave(context),
                     ),
                   ),
+                  if (empezo) ...[
+                    const SizedBox(height: 10),
+                    _buildAvance(
+                      entregadas,
+                      noEntregadas,
+                      datos.cantidadTotal,
+                      letra: 15,
+                    ),
+                  ],
                 ],
               ),
             ),
             for (final producto in productos) ...[
               Divider(height: 1, color: borde),
-              _buildProducto(producto),
+              _buildProducto(producto, empezo: empezo),
             ],
           ],
         ),
@@ -109,14 +130,87 @@ class _ProductosAgrupadsWidgetState extends State<ProductosAgrupadsWidget> {
     );
   }
 
-  Widget _buildProducto(ProductoAgrupado producto) {
+  /// "12 de 23 entregadas", con su barra, lo que falta y lo no entregado.
+  Widget _buildAvance(
+    double entregadas,
+    double noEntregadas,
+    double total, {
+    double letra = 13,
+  }) {
+    String cantidad(double valor) => PedidoLinea.cantidadTexto(valor);
+    final faltan = total - entregadas - noEntregadas;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Wrap(
+          alignment: WrapAlignment.spaceBetween,
+          spacing: 12,
+          children: [
+            Text(
+              '${cantidad(entregadas)} de ${cantidad(total)} entregadas',
+              style: TextStyle(
+                fontSize: letra,
+                fontWeight: FontWeight.w700,
+                color: entregadas > 0 ? RangoEnCarrito.verde(context) : null,
+              ),
+            ),
+            if (faltan > 0)
+              Text(
+                faltan == 1 ? 'Falta 1' : 'Faltan ${cantidad(faltan)}',
+                style: TextStyle(
+                  fontSize: letra,
+                  fontWeight: FontWeight.w600,
+                  color: PrestamoCuenta.naranja(context),
+                ),
+              ),
+          ],
+        ),
+        const SizedBox(height: 6),
+        AvanceVisitas(hechas: entregadas.floor(), total: total.ceil()),
+        if (noEntregadas > 0)
+          PrestamoDato(
+            Icons.undo,
+            '${cantidad(noEntregadas)} no entregadas',
+            color: PedidoAviso.rojo(context),
+          ),
+      ],
+    );
+  }
+
+  /// Qué pasó con el producto en la visita a un cliente.
+  Widget _buildEstado(VentaProducto venta) {
+    final (icono, color, lectura) = switch (venta.estadoEntrega) {
+      'ENTREGADO' => (
+        Icons.check_circle,
+        RangoEnCarrito.verde(context),
+        'Entregado',
+      ),
+      'PARCIAL' => (
+        Icons.remove_circle,
+        PrestamoCuenta.naranja(context),
+        'Entregado en parte',
+      ),
+      'NO_ENTREGADO' => (
+        Icons.cancel,
+        PedidoAviso.rojo(context),
+        'No entregado',
+      ),
+      'POR_REVISAR' => (
+        Icons.error,
+        PrestamoCuenta.naranja(context),
+        'Por revisar',
+      ),
+      _ => (Icons.schedule, HomeEstilo.textoSuave(context), 'Falta entregar'),
+    };
+    return Icon(icono, size: 18, color: color, semanticLabel: lectura);
+  }
+
+  Widget _buildProducto(ProductoAgrupado producto, {required bool empezo}) {
     final suave = TextStyle(
       fontSize: 13,
       color: HomeEstilo.textoSuave(context),
     );
     final abierto = _abiertos.contains(producto.productoId);
-    final entregada = producto.cantidadEntregada;
-    final devuelta = producto.cantidadNoEntregada;
     String cantidad(double valor) => PedidoLinea.cantidadTexto(valor);
 
     return InkWell(
@@ -172,18 +266,6 @@ class _ProductosAgrupadsWidgetState extends State<ProductosAgrupadsWidget> {
                       ),
                       if (producto.codigoProducto.isNotEmpty)
                         Text('Código ${producto.codigoProducto}', style: suave),
-                      if (entregada > 0)
-                        PrestamoDato(
-                          Icons.check_circle_outline,
-                          '${cantidad(entregada)} entregadas',
-                          color: RangoEnCarrito.verde(context),
-                        ),
-                      if (devuelta > 0)
-                        PrestamoDato(
-                          Icons.undo,
-                          '${cantidad(devuelta)} no entregadas',
-                          color: PedidoAviso.rojo(context),
-                        ),
                     ],
                   ),
                 ),
@@ -206,6 +288,14 @@ class _ProductosAgrupadsWidgetState extends State<ProductosAgrupadsWidget> {
                 ),
               ],
             ),
+            if (empezo) ...[
+              const SizedBox(height: 10),
+              _buildAvance(
+                producto.cantidadEntregada,
+                producto.cantidadNoEntregada,
+                producto.cantidadTotal,
+              ),
+            ],
             if (abierto) ...[
               const SizedBox(height: 10),
               for (final venta in producto.ventas)
@@ -213,6 +303,10 @@ class _ProductosAgrupadsWidgetState extends State<ProductosAgrupadsWidget> {
                   padding: const EdgeInsets.symmetric(vertical: 4),
                   child: Row(
                     children: [
+                      if (empezo) ...[
+                        _buildEstado(venta),
+                        const SizedBox(width: 8),
+                      ],
                       Expanded(
                         child: Text(
                           '${venta.nombreCliente} · #${venta.ventaId}',
@@ -221,7 +315,9 @@ class _ProductosAgrupadsWidgetState extends State<ProductosAgrupadsWidget> {
                       ),
                       const SizedBox(width: 12),
                       Text(
-                        cantidad(venta.cantidad),
+                        venta.estadoEntrega == 'PARCIAL'
+                            ? '${cantidad(venta.cantidadEntregada)} de ${cantidad(venta.cantidad)}'
+                            : cantidad(venta.cantidad),
                         style: const TextStyle(
                           fontSize: 14,
                           fontWeight: FontWeight.w700,

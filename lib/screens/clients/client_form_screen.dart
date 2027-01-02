@@ -54,6 +54,7 @@ class _ClientFormScreenState extends State<ClientFormScreen> {
   int? _localidadId;
   bool _activo = true;
   bool _puedeTenerCredito = false;
+  bool _aceptaWhatsapp = false;
   bool _crearUsuario = true;
   List<VentanaEntregaCliente> _ventanas = [];
   final Set<int> _categorias = {};
@@ -96,6 +97,7 @@ class _ClientFormScreenState extends State<ClientFormScreen> {
       c.text.trim(),
     _puedeTenerCredito ? _limiteIngresado : 0,
     _puedeTenerCredito,
+    _aceptaWhatsapp,
     _activo,
     _localidadId,
     _foto?.path,
@@ -186,6 +188,7 @@ class _ClientFormScreenState extends State<ClientFormScreen> {
     _localidadId = cliente.localidadId;
     _activo = cliente.activo;
     _puedeTenerCredito = cliente.puedeTenerCredito;
+    _aceptaWhatsapp = cliente.aceptaWhatsapp;
     final limite = cliente.limiteCredito ?? 0;
     _limite.text = limite <= 0
         ? ''
@@ -341,6 +344,7 @@ class _ClientFormScreenState extends State<ClientFormScreen> {
     telefono: _telefono.text.trim(),
     localidadId: _localidadId,
     activo: _activo,
+    aceptaWhatsapp: _aceptaWhatsapp,
     puedeTenerCredito: _cambiaCredito ? _puedeTenerCredito : null,
     limiteCredito: !_cambiaCredito
         ? null
@@ -366,6 +370,7 @@ class _ClientFormScreenState extends State<ClientFormScreen> {
       localidadId: _localidadId,
       latitud: _latitud,
       longitud: _longitud,
+      aceptaWhatsapp: _aceptaWhatsapp,
       crearUsuario: _crearUsuario,
       password: _crearUsuario ? telefono : null,
       direcciones: [
@@ -518,6 +523,15 @@ class _ClientFormScreenState extends State<ClientFormScreen> {
           ? 'Para crear su usuario debe tener al menos 8 números'
           : null,
     ),
+    const SizedBox(height: 14),
+    _Opciones([
+      _Interruptor(
+        titulo: 'Acepta avisos por WhatsApp',
+        detalle: 'Actívalo solo si el cliente dijo que sí',
+        valor: _aceptaWhatsapp,
+        onCambio: (valor) => setState(() => _aceptaWhatsapp = valor),
+      ),
+    ]),
     const SizedBox(height: 14),
     _campo(
       _email,

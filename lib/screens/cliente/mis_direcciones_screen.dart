@@ -5,14 +5,13 @@ import '../../providers/providers.dart';
 import '../../widgets/widgets.dart';
 import '../clients/direccion_form_screen_for_client.dart';
 import '../pedidos/widgets/direccion_widget.dart';
-import '../pedidos/widgets/entrega_piezas.dart';
 import '../pedidos/widgets/pedido_estado_etiqueta.dart';
 import '../pedidos/widgets/pedido_piezas.dart';
 import '../products/widgets/catalogo_grilla.dart';
 import 'widgets/home/home_estilo.dart';
 
-/// Direcciones de entrega del cliente: agregar, corregir, quitar y elegir la
-/// principal.
+/// Direcciones de entrega del cliente: corregirlas y elegir la principal.
+/// Por ahora solo la empresa las agrega o elimina.
 class MisDireccionesScreen extends StatefulWidget {
   const MisDireccionesScreen({super.key});
 
@@ -24,7 +23,7 @@ class _MisDireccionesScreenState extends State<MisDireccionesScreen> {
   Client? _cliente;
   String? _error;
 
-  /// Se está borrando una o cambiando la principal.
+  /// Se está cambiando la principal.
   bool _ocupado = false;
 
   @override
@@ -59,11 +58,7 @@ class _MisDireccionesScreenState extends State<MisDireccionesScreen> {
       ..showSnackBar(SnackBar(content: Text(mensaje)));
   }
 
-  /// Agrega una o, con [direccion], la corrige.
-  Future<void> _abrirFormulario(
-    int clienteId, [
-    ClientAddress? direccion,
-  ]) async {
+  Future<void> _editar(int clienteId, ClientAddress direccion) async {
     final guardada = await Navigator.of(context).push(
       MaterialPageRoute(
         builder: (_) => DireccionFormScreenForClient(
@@ -75,50 +70,20 @@ class _MisDireccionesScreenState extends State<MisDireccionesScreen> {
     if (guardada == true && mounted) await _cargar();
   }
 
-  Future<void> _cambiar(
-    Future<bool> Function(ClientProvider clientes) accion, {
-    required String bien,
-    required String mal,
-  }) async {
+  Future<void> _usarComoPrincipal(int clienteId, int direccionId) async {
     setState(() => _ocupado = true);
-    final listo = await accion(context.read<ClientProvider>());
+    final listo = await context.read<ClientProvider>().setPrincipalAddress(
+      clienteId,
+      direccionId,
+    );
     if (!mounted) return;
-    _avisar(listo ? bien : mal);
+    _avisar(
+      listo
+          ? 'Ahora es tu dirección principal'
+          : 'No se pudo cambiar la dirección principal',
+    );
     if (listo) await _cargar();
     if (mounted) setState(() => _ocupado = false);
-  }
-
-  Future<void> _eliminar(int clienteId, ClientAddress direccion) async {
-    final confirmado = await showDialog<bool>(
-      context: context,
-      builder: (dialogo) => AlertDialog(
-        title: const Text('¿Eliminar esta dirección?'),
-        content: DireccionTexto(direccion),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(dialogo),
-            style: TextButton.styleFrom(
-              foregroundColor: HomeEstilo.acento(dialogo),
-            ),
-            child: const Text('Cancelar'),
-          ),
-          FilledButton(
-            onPressed: () => Navigator.pop(dialogo, true),
-            style: FilledButton.styleFrom(
-              backgroundColor: const Color(0xFFDC2626),
-              foregroundColor: Colors.white,
-            ),
-            child: const Text('Eliminar'),
-          ),
-        ],
-      ),
-    );
-    if (confirmado != true || !mounted) return;
-    await _cambiar(
-      (clientes) => clientes.deleteClientAddress(clienteId, direccion.id!),
-      bien: 'Dirección eliminada',
-      mal: 'No se pudo eliminar la dirección',
-    );
   }
 
   @override
@@ -146,14 +111,6 @@ class _MisDireccionesScreenState extends State<MisDireccionesScreen> {
                 color: HomeEstilo.acento(context),
               ),
             ),
-      bottomNavigationBar:
-          cliente == null || (cliente.direcciones ?? const []).isEmpty
-          ? null
-          : BarraAccion(
-              texto: 'Agregar dirección',
-              ocupado: _ocupado,
-              onTap: () => _abrirFormulario(cliente.id),
-            ),
     );
   }
 
@@ -163,9 +120,9 @@ class _MisDireccionesScreenState extends State<MisDireccionesScreen> {
       return CatalogoMensaje(
         icono: Icons.location_off_outlined,
         titulo: 'Aún no tienes direcciones',
-        detalle: 'Agrega una para que podamos llevarte tus pedidos',
-        accion: 'Agregar dirección',
-        onAccion: () => _abrirFormulario(cliente.id),
+        detalle: 'Comunícate con la empresa para que registre la tuya',
+        accion: 'Actualizar',
+        onAccion: _cargar,
       );
     }
     final direcciones = [
@@ -236,36 +193,18 @@ class _MisDireccionesScreenState extends State<MisDireccionesScreen> {
               TextButton(
                 onPressed: _ocupado
                     ? null
-                    : () => _abrirFormulario(clienteId, direccion),
+                    : () => _editar(clienteId, direccion),
                 style: estilo,
                 child: const Text('Editar'),
               ),
-              // La principal se cambia o se quita eligiendo otra antes
-              if (!principal && direccion.id != null) ...[
+              if (!principal && direccion.id != null)
                 TextButton(
                   onPressed: _ocupado
                       ? null
-                      : () => _cambiar(
-                          (clientes) => clientes.setPrincipalAddress(
-                            clienteId,
-                            direccion.id!,
-                          ),
-                          bien: 'Ahora es tu dirección principal',
-                          mal: 'No se pudo cambiar la dirección principal',
-                        ),
+                      : () => _usarComoPrincipal(clienteId, direccion.id!),
                   style: estilo,
                   child: const Text('Usar como principal'),
                 ),
-                TextButton(
-                  onPressed: _ocupado
-                      ? null
-                      : () => _eliminar(clienteId, direccion),
-                  style: TextButton.styleFrom(
-                    foregroundColor: PedidoAviso.rojo(context),
-                  ),
-                  child: const Text('Eliminar'),
-                ),
-              ],
             ],
           ),
         ],

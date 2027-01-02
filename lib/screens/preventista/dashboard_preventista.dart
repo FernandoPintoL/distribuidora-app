@@ -21,8 +21,13 @@ import 'stock_download_service.dart';
 /// preventista: a quien no lo es no se le muestran en cero, no aparecen.
 class DashboardPreventista extends StatefulWidget {
   final VoidCallback onVerClientes;
+  final VoidCallback onVerPedidos;
 
-  const DashboardPreventista({super.key, required this.onVerClientes});
+  const DashboardPreventista({
+    super.key,
+    required this.onVerClientes,
+    required this.onVerPedidos,
+  });
 
   @override
   State<DashboardPreventista> createState() => DashboardPreventistaState();
@@ -152,7 +157,7 @@ class DashboardPreventistaState extends State<DashboardPreventista>
                           ),
                           (stats.ventasAprobadas, 'Ventas'),
                         ],
-                  onVerPedidos: () => _abrir('/mis-pedidos'),
+                  onVerPedidos: widget.onVerPedidos,
                 ),
                 HomeAccesosRapidos(
                   accesos: [
@@ -169,7 +174,7 @@ class DashboardPreventistaState extends State<DashboardPreventista>
                     HomeAcceso(
                       Icons.receipt_long_outlined,
                       'Pedidos',
-                      () => _abrir('/mis-pedidos'),
+                      widget.onVerPedidos,
                     ),
                     HomeAcceso(
                       Icons.checklist_rtl,
@@ -210,7 +215,7 @@ class DashboardPreventistaState extends State<DashboardPreventista>
       HomeTituloSeccion(
         titulo: 'Tus pedidos de hoy',
         accion: 'Ver todos',
-        onAccion: () => _abrir('/mis-pedidos'),
+        onAccion: widget.onVerPedidos,
       ),
       PreventistaPedidosHoy(stats),
       if (visitas != null && visitas.isNotEmpty) ...[

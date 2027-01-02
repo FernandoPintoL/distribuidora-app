@@ -3,6 +3,8 @@ import 'package:intl/intl.dart';
 import '../../../models/models.dart';
 import '../../cliente/widgets/home/home_estilo.dart';
 import '../../ventas/venta_detalle/cliente_avatar_widget.dart';
+import '../../products/widgets/rangos_precio.dart';
+import '../helpers/estado_cliente.dart';
 import '../helpers/formatters.dart';
 import 'pedido_estado_etiqueta.dart';
 import 'pedido_piezas.dart';
@@ -35,6 +37,9 @@ class PedidoCard extends StatelessWidget {
     final suave = HomeEstilo.textoSuave(context);
     final n = pedido.cantidadItems;
     final entrega = pedido.venta?.entrega;
+    // Al cliente se le muestra como compra desde que se aprueba
+    final compra = conCliente ? null : EstadoCliente.compraDe(pedido);
+    final estado = conCliente ? null : EstadoCliente.dePedido(pedido);
     final preventista = pedido.preventista;
     final creador = pedido.usuarioCreador?.name;
 
@@ -54,8 +59,20 @@ class PedidoCard extends StatelessWidget {
             children: [
               Row(
                 children: [
+                  if (!conCliente) ...[
+                    Icon(
+                      compra == null
+                          ? Icons.assignment_outlined
+                          : Icons.shopping_bag_outlined,
+                      size: 20,
+                      color: compra == null
+                          ? HomeEstilo.acento(context)
+                          : RangoEnCarrito.verde(context),
+                    ),
+                    const SizedBox(width: 6),
+                  ],
                   Text(
-                    'Pedido #${pedido.id}',
+                    compra == null ? 'Pedido #${pedido.id}' : 'Compra #$compra',
                     style: const TextStyle(
                       fontSize: 16,
                       fontWeight: FontWeight.w700,
@@ -65,7 +82,10 @@ class PedidoCard extends StatelessWidget {
                   Expanded(
                     child: Align(
                       alignment: Alignment.centerRight,
-                      child: PedidoEstadoEtiqueta(pedido),
+                      child: PedidoEstadoEtiqueta(
+                        pedido,
+                        paraCliente: !conCliente,
+                      ),
                     ),
                   ),
                 ],
@@ -87,6 +107,10 @@ class PedidoCard extends StatelessWidget {
                 ),
               ],
               const SizedBox(height: 10),
+              if (estado?.ayuda case final ayuda? when !estado!.terminado) ...[
+                Text(ayuda, style: const TextStyle(fontSize: 14, height: 1.4)),
+                const SizedBox(height: 10),
+              ],
               if (pedido.fechaEntregaSolicitada != null)
                 _dato(
                   context,
@@ -96,7 +120,13 @@ class PedidoCard extends StatelessWidget {
                   _entrega,
                 ),
               if (pedido.puedeVencer) _buildVencimiento(context),
-              if (pedido.esVenta)
+              if (compra != null)
+                _dato(
+                  context,
+                  Icons.assignment_outlined,
+                  'Viene de tu pedido #${pedido.id}',
+                ),
+              if (conCliente && pedido.esVenta)
                 _dato(
                   context,
                   Icons.receipt_long_outlined,

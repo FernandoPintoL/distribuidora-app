@@ -12,7 +12,14 @@ import 'entrega_info.dart';
 import 'estado_documento.dart';
 
 /// Una página de ventas y cuántas hay en total.
-typedef PaginaVentas = ({List<Venta> ventas, int total, bool hayMas});
+///
+/// porEtapa: cuántas hay en cada EtapaPedido; solo viene para el cliente.
+typedef PaginaVentas = ({
+  List<Venta> ventas,
+  int total,
+  bool hayMas,
+  Map<String, dynamic>? porEtapa,
+});
 
 class Venta {
   final int id;

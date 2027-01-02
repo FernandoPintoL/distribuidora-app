@@ -121,6 +121,7 @@ class CreditoClienteCuenta {
   bool get anulada => estado?.toUpperCase() == 'ANULADO';
   bool get debe => saldoPendiente > 0 && !anulada;
   bool get pagada => !debe && !anulada;
+  bool get pagadaEnParte => debe && saldoPendiente < montoOriginal;
   bool get vencida => debe && (diasVencido ?? 0) > 0;
   String get nombre => venta?.numero ?? referencia ?? 'Cuenta #$id';
 

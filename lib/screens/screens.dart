@@ -6,6 +6,7 @@ export 'clients/client_list_screen.dart';
 export 'clients/client_form_screen.dart';
 export 'cliente/home_cliente_screen.dart';
 export 'cliente/credito_cliente_screen.dart';
+export 'cliente/mis_prestamos_screen.dart';
 export 'chofer/home_chofer_screen.dart';
 export 'chofer/entrega_detalle_screen.dart';
 // ✅ ELIMINADO 2026-03-05: confirmacion_entrega_screen.dart (obsoleto, usar ConfirmarEntregaVentaScreen en su lugar)

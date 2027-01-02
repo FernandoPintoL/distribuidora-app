@@ -198,6 +198,7 @@ class ClientService {
     String? telefono,
     double? limiteCredito,
     bool puedeTenerCredito = false,
+    bool aceptaWhatsapp = false,
     int? localidadId,
     double? latitud,
     double? longitud,
@@ -221,6 +222,7 @@ class ClientService {
         'telefono': telefono,
         'limite_credito': limiteCredito,
         'puede_tener_credito': puedeTenerCredito,
+        'acepta_whatsapp': aceptaWhatsapp,
         'localidad_id': localidadId,
         // Solo enviar coordenadas en nivel principal si NO hay direcciones con coordenadas
         'latitud':
@@ -293,6 +295,9 @@ class ClientService {
             MapEntry('crear_usuario', crearUsuario ? '1' : '0'),
           );
         }
+        formData.fields.add(
+          MapEntry('acepta_whatsapp', aceptaWhatsapp ? '1' : '0'),
+        );
         if (password != null) {
           formData.fields.add(MapEntry('password', password));
           formData.fields.add(MapEntry('password_confirmation', password));
@@ -525,6 +530,7 @@ class ClientService {
     String? telefono,
     double? limiteCredito,
     bool? puedeTenerCredito,
+    bool? aceptaWhatsapp,
     int? localidadId,
     double? latitud,
     double? longitud,
@@ -577,6 +583,7 @@ class ClientService {
       if (limiteCredito != null) data['limite_credito'] = limiteCredito;
       if (puedeTenerCredito != null)
         data['puede_tener_credito'] = puedeTenerCredito;
+      if (aceptaWhatsapp != null) data['acepta_whatsapp'] = aceptaWhatsapp;
       if (localidadId != null) data['localidad_id'] = localidadId;
 
       // Solo enviar coordenadas en nivel principal si NO hay direcciones con coordenadas
@@ -657,6 +664,11 @@ class ClientService {
         if (puedeTenerCredito != null) {
           formData.fields.add(
             MapEntry('puede_tener_credito', puedeTenerCredito ? '1' : '0'),
+          );
+        }
+        if (aceptaWhatsapp != null) {
+          formData.fields.add(
+            MapEntry('acepta_whatsapp', aceptaWhatsapp ? '1' : '0'),
           );
         }
         if (activo != null) {

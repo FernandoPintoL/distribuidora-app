@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import 'package:intl/intl.dart';
 import '../../../config/app_colors.dart';
 import '../../../models/models.dart';
+import '../../chofer/widgets/prestamo_piezas.dart' show PrestamoDato;
 import '../../cliente/widgets/home/home_estilo.dart';
 import '../../pedidos/widgets/entrega_piezas.dart';
 import '../../pedidos/widgets/pedido_estado_etiqueta.dart';
@@ -12,12 +13,16 @@ import '../../pedidos/widgets/pedido_piezas.dart';
 /// fotos.
 class ConfirmacionTarjeta extends StatelessWidget {
   final EntregaVentaConfirmacion confirmacion;
-  final VoidCallback onEditar;
+
+  /// null = quien la ve no puede cambiarla.
+  final VoidCallback? onEditar;
+  final VoidCallback? onEliminar;
 
   const ConfirmacionTarjeta({
     super.key,
     required this.confirmacion,
-    required this.onEditar,
+    this.onEditar,
+    this.onEliminar,
   });
 
   /// Cómo terminó la visita, y su color.
@@ -79,6 +84,8 @@ class ConfirmacionTarjeta extends StatelessWidget {
               ],
             ),
           ),
+          if (confirmacion.confirmadoPorNombre case final nombre?)
+            PrestamoDato(Icons.person_outline, 'Registrada por $nombre'),
           if (pagos.isNotEmpty) ...[
             _titulo('Pagos'),
             for (final pago in pagos)
@@ -106,8 +113,20 @@ class ConfirmacionTarjeta extends StatelessWidget {
             const SizedBox(height: 12),
             _buildFotos(context, fotos),
           ],
-          const SizedBox(height: 14),
-          BotonSuave(Icons.edit_outlined, 'Editar entrega', onTap: onEditar),
+          if (onEditar != null) ...[
+            const SizedBox(height: 14),
+            BotonSuave(Icons.edit_outlined, 'Editar entrega', onTap: onEditar),
+          ],
+          if (onEliminar != null)
+            TextButton.icon(
+              onPressed: onEliminar,
+              style: TextButton.styleFrom(
+                minimumSize: const Size.fromHeight(44),
+                foregroundColor: rojo,
+              ),
+              icon: const Icon(Icons.delete_outline, size: 20),
+              label: const Text('Eliminar entrega'),
+            ),
         ],
       ),
     );

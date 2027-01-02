@@ -1,15 +1,21 @@
 import 'package:flutter/material.dart';
+import 'package:provider/provider.dart';
 import 'package:share_plus/share_plus.dart';
 import 'package:url_launcher/url_launcher.dart';
 import '../../config/app_colors.dart';
 import '../../models/models.dart';
+import '../../providers/providers.dart';
 import '../../services/api_service.dart';
 import '../../services/datetime_util_service.dart';
 import '../../services/estados_helpers.dart';
 import '../../services/print_service.dart';
+import '../../services/role_based_router.dart';
 import '../cliente/widgets/home/home_estilo.dart';
+import 'helpers/estado_cliente.dart';
 import 'pedidos_historial_screen.dart';
 import 'widgets/pedido_piezas.dart';
+import 'widgets/recorrido_pedido.dart';
+import 'widgets/resumen_piezas.dart' show ResumenTitulo;
 
 /// Confirmación después de crear un pedido o guardar cambios en una proforma.
 class PedidoCreadoScreen extends StatefulWidget {
@@ -31,6 +37,13 @@ class _PedidoCreadoScreenState extends State<PedidoCreadoScreen> {
   bool _ocupado = false;
 
   Pedido get _pedido => widget.pedido;
+
+  late final bool _esCliente = RoleBasedRouter.hasRole(
+    context.read<AuthProvider>().user,
+    'cliente',
+  );
+
+  String get _documento => _esCliente ? 'Pedido' : 'Proforma';
 
   String get _urlProforma => '${ApiService().baseUrl}/proformas/${_pedido.id}';
 
@@ -87,8 +100,8 @@ class _PedidoCreadoScreenState extends State<PedidoCreadoScreen> {
 
   Future<void> _compartir() => _hacer(() async {
     await Share.share(
-      'Proforma: ${_pedido.numero}\n\nDescargar PDF: ${_urlPdf('compartir')}',
-      subject: 'Proforma ${_pedido.numero}',
+      '$_documento: ${_pedido.numero}\n\nDescargar PDF: ${_urlPdf('compartir')}',
+      subject: '$_documento ${_pedido.numero}',
     );
     return true;
   }, 'No se pudo compartir');
@@ -107,7 +120,17 @@ class _PedidoCreadoScreenState extends State<PedidoCreadoScreen> {
                 children: [
                   _buildDatos(),
                   const SizedBox(height: 12),
-                  _buildAviso(),
+                  if (!_esCliente || widget.esActualizacion) _buildAviso(),
+                  if (_esCliente) ...[
+                    const ResumenTitulo('Qué sigue'),
+                    RecorridoPedido(
+                      estado: EstadoCliente.dePedido(_pedido),
+                      pedidoId: _pedido.id,
+                      pedidoFecha: _pedido.fechaCreacion,
+                      compraId: EstadoCliente.compraDe(_pedido),
+                      retiro: _pedido.tipoEntrega == 'PICKUP',
+                    ),
+                  ],
                   const SizedBox(height: 24),
                   const Text(
                     'Comprobante',
@@ -166,7 +189,9 @@ class _PedidoCreadoScreenState extends State<PedidoCreadoScreen> {
           const SizedBox(height: 4),
           Text(
             widget.esActualizacion
-                ? 'La proforma quedó actualizada'
+                ? (_esCliente
+                      ? 'Tu pedido quedó actualizado'
+                      : 'La proforma quedó actualizada')
                 : 'Ya recibimos el pedido',
             textAlign: TextAlign.center,
             style: const TextStyle(fontSize: 15, color: Colors.white70),
@@ -181,8 +206,9 @@ class _PedidoCreadoScreenState extends State<PedidoCreadoScreen> {
         ?.toLocal();
     final hora = _pedido.horaEntregaSolicitada ?? '';
     final filas = [
-      ('Folio', PedidoDatos.texto('#${_pedido.id}')),
-      ('Estado', _buildEstado()),
+      (_esCliente ? 'Pedido' : 'Folio', PedidoDatos.texto('#${_pedido.id}')),
+      // El cliente lo ve en el recorrido
+      if (!_esCliente) ('Estado', _buildEstado()),
       if (fecha != null)
         (
           _pedido.tipoEntrega == 'PICKUP' ? 'Retiro' : 'Entrega',

@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import '../../config/app_colors.dart';
 import '../../models/navigation_item.dart';
+import '../cliente/widgets/home/home_estilo.dart';
 
 /// Clase base abstracta para todas las pantallas de home por rol
 ///
@@ -64,21 +65,51 @@ abstract class BaseHomeScreenState<T extends BaseHomeScreen> extends State<T> {
   /// Obtiene la pantalla actual
   Widget get currentScreen => screens[_currentIndex];
 
-  /// Construye el BottomNavigationBar
-  BottomNavigationBar buildBottomNavigationBar() {
-    final colorScheme = Theme.of(context).colorScheme;
-    final isDarkMode = Theme.of(context).brightness == Brightness.dark;
+  /// Barra inferior: la pestaña elegida va con relleno sobre una píldora dorada
+  Widget buildBottomNavigationBar() {
+    final suave = HomeEstilo.textoSuave(context);
+    final acento = HomeEstilo.acento(context);
 
-    return BottomNavigationBar(
-      currentIndex: _currentIndex,
-      onTap: onNavigationItemTapped,
-      type: BottomNavigationBarType.fixed,
-      selectedItemColor: AppColors.secondary,
-      unselectedItemColor: isDarkMode
-          ? Colors.grey.shade600
-          : Colors.grey.shade500,
-      backgroundColor: colorScheme.surface,
-      items: navigationItems.map((item) => item.toBottomNavItem()).toList(),
+    return DecoratedBox(
+      decoration: BoxDecoration(
+        border: Border(top: BorderSide(color: HomeEstilo.borde(context))),
+      ),
+      child: NavigationBarTheme(
+        data: NavigationBarThemeData(
+          iconTheme: WidgetStateProperty.resolveWith(
+            (estados) => IconThemeData(
+              color: estados.contains(WidgetState.selected)
+                  ? AppColors.primaryDark
+                  : suave,
+            ),
+          ),
+          labelTextStyle: WidgetStateProperty.resolveWith((estados) {
+            final elegido = estados.contains(WidgetState.selected);
+            return TextStyle(
+              fontSize: 12,
+              fontWeight: elegido ? FontWeight.w700 : FontWeight.w500,
+              color: elegido ? acento : suave,
+            );
+          }),
+        ),
+        child: NavigationBar(
+          height: 68,
+          elevation: 0,
+          backgroundColor: Theme.of(context).colorScheme.surface,
+          surfaceTintColor: Colors.transparent,
+          indicatorColor: AppColors.secondaryLight,
+          selectedIndex: _currentIndex,
+          onDestinationSelected: onNavigationItemTapped,
+          destinations: [
+            for (final item in navigationItems)
+              NavigationDestination(
+                icon: Icon(item.outlinedIcon ?? item.icon),
+                selectedIcon: Icon(item.icon),
+                label: item.label,
+              ),
+          ],
+        ),
+      ),
     );
   }
 
@@ -107,7 +138,11 @@ abstract class BaseHomeScreenState<T extends BaseHomeScreen> extends State<T> {
       // en lugar de screens[_currentIndex] que destruye/recrea widgets
       body: IndexedStack(
         index: _currentIndex,
-        children: screens,
+        children: [
+          // Las pestañas ocultas no gastan batería en animaciones
+          for (final (i, pantalla) in screens.indexed)
+            TickerMode(enabled: i == _currentIndex, child: pantalla),
+        ],
       ),
       bottomNavigationBar: buildBottomNavigationBar(),
       floatingActionButton: floatingActionButton,

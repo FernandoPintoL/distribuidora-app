@@ -1,8 +1,8 @@
 import 'package:flutter/material.dart';
 import '../../../../models/models.dart';
-import '../../../../widgets/map_location_selector.dart';
 import '../../../products/widgets/rangos_precio.dart';
 import '../../../visitas/widgets/orden_piezas.dart' show AvanceVisitas;
+import '../../ventas_mapa_screen.dart';
 import '../../widgets/prestamo_piezas.dart';
 
 /// Cuántas ventas ya se atendieron y, si son todas, qué falta.
@@ -40,8 +40,12 @@ extension VentaEnMapa on Venta {
       direccionCliente?.latitud != null && direccionCliente?.longitud != null;
 }
 
-/// Las ventas en el mapa; al tocar una se abre.
-void verVentasEnMapa(BuildContext context, Iterable<Venta> ventas) {
+/// Las ventas de una entrega en el mapa, con el recorrido desde el almacén.
+void verVentasEnMapa(
+  BuildContext context,
+  int entregaId,
+  Iterable<Venta> ventas,
+) {
   final puntos = ventas.where((venta) => venta.tieneMapa).toList();
   if (puntos.isEmpty) {
     avisarPrestamo(
@@ -54,28 +58,7 @@ void verVentasEnMapa(BuildContext context, Iterable<Venta> ventas) {
   Navigator.push(
     context,
     MaterialPageRoute(
-      builder: (mapa) => MapLocationSelector(
-        // Solo para mirar: no se elige ninguna ubicación
-        onLocationSelected: (_, _, _) => Navigator.pop(mapa),
-        additionalLocations: [
-          for (final venta in puntos)
-            MapLocation(
-              latitude: venta.direccionCliente!.latitud!,
-              longitude: venta.direccionCliente!.longitud!,
-              title: venta.cliente?.nombre ?? 'Venta #${venta.id}',
-              subtitle: venta.numero,
-              razonSocial: venta.cliente?.razonSocial,
-              telefono: venta.cliente?.telefono,
-              ventaId: venta.id,
-              markerColor: venta.estadoLogisticoColor,
-            ),
-        ],
-        onVentaSelected: (id) => Navigator.pushReplacementNamed(
-          mapa,
-          '/venta-detalle',
-          arguments: id,
-        ),
-      ),
+      builder: (_) => VentasMapaScreen(entregaId: entregaId, ventas: puntos),
     ),
   );
 }

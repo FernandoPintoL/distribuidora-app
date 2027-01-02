@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 import '../../../config/app_colors.dart';
+import '../../../models/etapa_pedido.dart';
 import '../../../providers/providers.dart';
 import '../../../services/estados_helpers.dart';
 import '../../../services/pedido_service.dart';
@@ -20,6 +21,16 @@ class PedidosFechas {
   const PedidosFechas({this.entrega, this.creacion, this.vencimiento});
 
   bool get hay => entrega != null || creacion != null || vencimiento != null;
+
+  @override
+  bool operator ==(Object other) =>
+      other is PedidosFechas &&
+      other.entrega == entrega &&
+      other.creacion == creacion &&
+      other.vencimiento == vencimiento;
+
+  @override
+  int get hashCode => Object.hash(entrega, creacion, vencimiento);
 
   static DateTimeRange? _rango(DateTime? desde, DateTime? hasta) =>
       desde == null || hasta == null
@@ -188,12 +199,16 @@ class PedidosEstados extends StatelessWidget {
   /// Los totales cuentan todos los pedidos: con otro filtro puesto no
   /// coinciden con la lista.
   final bool conTotales;
+
+  /// El cliente filtra por las etapas del recorrido, no por estados internos.
+  final bool paraCliente;
   final ValueChanged<String?> onElegir;
 
   const PedidosEstados({
     super.key,
     required this.elegido,
     required this.conTotales,
+    this.paraCliente = false,
     required this.onElegir,
   });
 
@@ -201,6 +216,7 @@ class PedidosEstados extends StatelessWidget {
   Widget build(BuildContext context) {
     final provider = context.watch<EstadosProvider>();
     final total = conTotales ? provider.stats?.total : null;
+    final porEtapa = conTotales ? provider.stats?.porEtapa : null;
 
     return SingleChildScrollView(
       scrollDirection: Axis.horizontal,
@@ -208,13 +224,30 @@ class PedidosEstados extends StatelessWidget {
       child: Row(
         children: [
           _chip('Todos', null, total),
-          for (final estado in EstadosHelper.getEstadosActivos('proforma'))
-            _chip(
-              estado.nombre,
-              estado.codigo,
-              total == null ? null : provider.getContadorEstado(estado.codigo),
-              color: PedidoEstadoEtiqueta.color(estado.color),
-            ),
+          _chip(
+            'Atrasados',
+            EtapaPedido.atrasados,
+            conTotales ? provider.stats?.atrasados : null,
+            color: PedidoEstadoEtiqueta.color('#EA580C'),
+          ),
+          if (paraCliente)
+            for (final etapa in EtapaPedido.values)
+              _chip(
+                etapa.nombre,
+                etapa.codigo,
+                porEtapa?[etapa.codigo],
+                color: PedidoEstadoEtiqueta.color(etapa.color),
+              )
+          else
+            for (final estado in EstadosHelper.getEstadosActivos('proforma'))
+              _chip(
+                estado.nombre,
+                estado.codigo,
+                total == null
+                    ? null
+                    : provider.getContadorEstado(estado.codigo),
+                color: PedidoEstadoEtiqueta.color(estado.color),
+              ),
         ],
       ),
     );

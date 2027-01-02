@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import '../../../models/models.dart';
 import '../../chofer/widgets/prestamo_piezas.dart';
 import '../../cliente/widgets/home/home_estilo.dart';
+import '../../pedidos/helpers/estado_cliente.dart';
 import '../../pedidos/widgets/pedido_estado_etiqueta.dart';
 import '../../reportes/widgets/reporte_ventas_piezas.dart' show montoTexto;
 import '../../visitas/widgets/orden_piezas.dart';
@@ -29,6 +30,7 @@ class VentaCard extends StatelessWidget {
     final direccion = venta.direccionCliente;
     final chofer = venta.entrega?.chofer?.nombre;
     final creada = venta.creada;
+    final estado = conCliente ? null : EstadoCliente.deVenta(venta);
 
     return Material(
       color: Theme.of(context).cardColor,
@@ -45,7 +47,7 @@ class VentaCard extends StatelessWidget {
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
               Text(
-                'Venta #${venta.id}',
+                '${conCliente ? 'Venta' : 'Compra'} #${venta.id}',
                 style: const TextStyle(
                   fontSize: 16,
                   fontWeight: FontWeight.w700,
@@ -68,6 +70,10 @@ class VentaCard extends StatelessWidget {
               ],
               const SizedBox(height: 8),
               Wrap(spacing: 6, runSpacing: 6, children: _estados),
+              if (estado?.ayuda case final ayuda? when !estado!.terminado) ...[
+                const SizedBox(height: 8),
+                Text(ayuda, style: const TextStyle(fontSize: 14, height: 1.4)),
+              ],
               const SizedBox(height: 4),
               if (venta.tipoPago != null)
                 PrestamoDato(Icons.payments_outlined, venta.tipoPago!.nombre),
@@ -79,13 +85,20 @@ class VentaCard extends StatelessWidget {
               if (venta.proformaId != null)
                 PrestamoDato(
                   Icons.receipt_long_outlined,
-                  'Pedido #${venta.proformaId}',
+                  '${conCliente ? 'Pedido' : 'Viene de tu pedido'} '
+                  '#${venta.proformaId}',
                 ),
               // Enlace directo a cada préstamo de la venta (solo personal)
               if (conCliente)
                 for (final prestamo in venta.prestamos)
                   _EnlacePrestamo(prestamo),
               if (conCliente) ...[
+                if (venta.ultimaConfirmacion?.confirmadoPorNombre
+                    case final nombre?)
+                  PrestamoDato(
+                    Icons.how_to_reg_outlined,
+                    'Entrega registrada por: $nombre',
+                  ),
                 if (venta.preventista != null)
                   PrestamoDato(
                     Icons.badge_outlined,
@@ -134,21 +147,23 @@ class VentaCard extends StatelessWidget {
   List<Widget> get _estados {
     final documento = venta.estadoDocumentoObj;
     final logistico = venta.estadoLogisticoObj;
+    final cliente = conCliente ? null : EstadoCliente.deVenta(venta);
     return [
-      if (documento != null) EstadoEtiqueta(documento.nombre, documento.color),
+      if (cliente != null) EstadoEtiqueta(cliente.texto, cliente.color),
+      if (conCliente && documento != null)
+        EstadoEtiqueta(documento.nombre, documento.color),
       if (!venta.anulada) ...[
         switch (venta.estadoPago.toUpperCase()) {
           'PAGADO' => const EstadoEtiqueta('Pagada', '#16A34A'),
           'PARCIAL' => const EstadoEtiqueta('Pago parcial', '#3B82F6'),
           _ => const EstadoEtiqueta('Sin pagar', '#F59E0B'),
         },
-        if (logistico != null)
+        if (conCliente && logistico != null)
           EstadoEtiqueta(logistico.nombre, logistico.color),
       ],
     ];
   }
 }
-
 
 /// "Préstamo #2 · Devuelto ›": abre el préstamo sin pasar por el detalle de la venta.
 class _EnlacePrestamo extends StatefulWidget {

@@ -6,6 +6,7 @@ import '../pedidos/widgets/pedido_estado_etiqueta.dart';
 import '../pedidos/widgets/pedido_piezas.dart';
 import '../pedidos/widgets/resumen_piezas.dart';
 import '../cliente/credito_cliente_screen.dart';
+import '../cliente/mis_prestamos_screen.dart';
 import 'consumo_datos_screen.dart';
 import 'widgets/dialogs/change_password_dialog.dart';
 import 'widgets/dialogs/logout_dialog.dart';
@@ -63,15 +64,6 @@ class PerfilScreen extends StatelessWidget {
                 PerfilOpciones([
                   if (esCliente)
                     PerfilOpcion(
-                      icono: Icons.location_on_outlined,
-                      color: const Color(0xFF3B82F6),
-                      titulo: 'Mis direcciones',
-                      detalle: 'Dónde te entregamos',
-                      onTap: () =>
-                          Navigator.pushNamed(context, '/mis-direcciones'),
-                    ),
-                  if (esCliente)
-                    PerfilOpcion(
                       icono: Icons.shopping_bag_outlined,
                       color: const Color(0xFF16A34A),
                       titulo: 'Mis compras',
@@ -94,6 +86,20 @@ class PerfilScreen extends StatelessWidget {
                         ),
                       ),
                     ),
+                  if (esCliente && clienteId != null)
+                    PerfilOpcion(
+                      icono: Icons.inventory_2_outlined,
+                      color: const Color(0xFF3B82F6),
+                      titulo: 'Mis préstamos',
+                      detalle: 'Canastillas y embases por devolver',
+                      onTap: () => Navigator.push(
+                        context,
+                        MaterialPageRoute(
+                          builder: (_) =>
+                              MisPrestamosScreen(clienteId: clienteId),
+                        ),
+                      ),
+                    ),
                   PerfilOpcion(
                     icono: Icons.lock_outline,
                     color: const Color(0xFF16A34A),
@@ -101,18 +107,19 @@ class PerfilScreen extends StatelessWidget {
                     detalle: 'La que usas para entrar a la app',
                     onTap: () => ChangePasswordDialog.show(context),
                   ),
-                  PerfilOpcion(
-                    icono: Icons.data_usage,
-                    color: const Color(0xFFF97316),
-                    titulo: 'Consumo de megas',
-                    detalle: 'Cuánto internet usa la app por día',
-                    onTap: () => Navigator.push(
-                      context,
-                      MaterialPageRoute(
-                        builder: (_) => const ConsumoDatosScreen(),
+                  if (!esCliente)
+                    PerfilOpcion(
+                      icono: Icons.data_usage,
+                      color: const Color(0xFFF97316),
+                      titulo: 'Consumo de megas',
+                      detalle: 'Cuánto internet usa la app por día',
+                      onTap: () => Navigator.push(
+                        context,
+                        MaterialPageRoute(
+                          builder: (_) => const ConsumoDatosScreen(),
+                        ),
                       ),
                     ),
-                  ),
                   PerfilOpcion(
                     icono: Icons.dark_mode_outlined,
                     color: const Color(0xFF8B5CF6),

@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:intl/intl.dart';
 import '../../../../models/models.dart';
+import '../../../pedidos/helpers/estado_cliente.dart';
 import '../../../pedidos/widgets/pedido_estado_etiqueta.dart';
 import 'home_estilo.dart';
 
@@ -56,6 +57,7 @@ class _PedidoFila extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final suave = HomeEstilo.textoSuave(context);
+    final compra = EstadoCliente.compraDe(pedido);
 
     return InkWell(
       onTap: onTap,
@@ -71,7 +73,9 @@ class _PedidoFila extends StatelessWidget {
                 borderRadius: BorderRadius.circular(10),
               ),
               child: Icon(
-                Icons.inventory_2_outlined,
+                compra == null
+                    ? Icons.assignment_outlined
+                    : Icons.shopping_bag_outlined,
                 color: HomeEstilo.acento(context),
               ),
             ),
@@ -81,7 +85,7 @@ class _PedidoFila extends StatelessWidget {
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
                   Text(
-                    'Pedido #${pedido.id}',
+                    compra == null ? 'Pedido #${pedido.id}' : 'Compra #$compra',
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
                     style: TextStyle(fontSize: 13, color: suave),
@@ -105,7 +109,7 @@ class _PedidoFila extends StatelessWidget {
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.end,
                 children: [
-                  PedidoEstadoEtiqueta(pedido),
+                  PedidoEstadoEtiqueta(pedido, paraCliente: true),
                   const SizedBox(height: 4),
                   Text(
                     DateFormat('dd/MM/yyyy').format(pedido.fechaCreacion),

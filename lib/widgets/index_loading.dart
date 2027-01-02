@@ -2,5 +2,4 @@
 // Importa todos los componentes de loading para acceso centralizado
 
 export 'loading_dialog.dart';
-export 'loading_overlay.dart';
 export 'loading_utils.dart';

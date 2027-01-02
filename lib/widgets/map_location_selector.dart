@@ -1,9 +1,9 @@
 import 'package:flutter/material.dart';
 import 'package:google_maps_flutter/google_maps_flutter.dart';
-import 'package:http/http.dart' as http;
 import 'package:geocoding/geocoding.dart';
 import 'package:geolocator/geolocator.dart' show LocationAccuracy;
 import '../services/location_service.dart';
+import 'aviso_conexion_mapa.dart';
 
 // ✅ NUEVO 2026-03-12: Helper para convertir color hex a hue de BitmapDescriptor
 double _hexToHue(String? hexColor) {
@@ -89,8 +89,6 @@ class MapLocationSelector extends StatefulWidget {
   final Function(double, double, String?) onLocationSelected;
   final List<MapLocation>?
   additionalLocations; // ✅ NUEVO 2026-02-18: Ubicaciones adicionales (ventas)
-  final Function(int ventaId)?
-  onVentaSelected; // ✅ NUEVO: Callback cuando se toca una venta en el mapa
 
   const MapLocationSelector({
     super.key,
@@ -98,7 +96,6 @@ class MapLocationSelector extends StatefulWidget {
     this.initialLongitude,
     required this.onLocationSelected,
     this.additionalLocations, // ✅ NUEVO
-    this.onVentaSelected, // ✅ NUEVO
   });
 
   @override
@@ -118,9 +115,6 @@ class _MapLocationSelectorState extends State<MapLocationSelector> {
   final _locationService = LocationService();
   // ✅ NUEVO 2026-02-17: Almacenar markerId para mostrar infoWindow automáticamente
   String? _markerIdToShowInfoWindow;
-
-  /// null mientras no se sabe o si la conexión anda bien.
-  _Conexion? _conexion;
 
   @override
   void initState() {
@@ -184,28 +178,8 @@ class _MapLocationSelectorState extends State<MapLocationSelector> {
     if (actual != null) mover(actual.latitude, actual.longitude);
   }
 
-  /// Con mala señal las calles tardan y el mapa parece roto: se avisa.
-  /// Una respuesta vacía de Google (pocos bytes) mide si la red responde.
-  Future<void> _medirConexion() async {
-    final reloj = Stopwatch()..start();
-    var respondio = false;
-    try {
-      final respuesta = await http
-          .get(Uri.parse('https://www.google.com/generate_204'))
-          .timeout(const Duration(seconds: 5));
-      respondio = respuesta.statusCode < 400;
-    } catch (_) {}
-    if (!mounted) return;
-    if (!respondio) {
-      setState(() => _conexion = _Conexion.sinRed);
-    } else if (reloj.elapsedMilliseconds > 1500) {
-      setState(() => _conexion = _Conexion.lenta);
-    }
-  }
-
   void _onMapCreated(GoogleMapController controller) {
     _mapController = controller;
-    _medirConexion();
 
     // Verificar si el mapa se cargó correctamente
     Future.delayed(const Duration(seconds: 3), () {
@@ -224,50 +198,19 @@ class _MapLocationSelectorState extends State<MapLocationSelector> {
       _hasMapError = false;
     });
 
-    // Agregar un pequeño delay para asegurar que el mapa se cargue correctamente
-    Future.delayed(const Duration(milliseconds: 500), () {
-      if (mounted) {
-        // ✅ MEJORADO 2026-02-17: Si hay ubicaciones adicionales, animar a los bounds de todos
-        if (widget.additionalLocations != null &&
-            widget.additionalLocations!.isNotEmpty) {
-          // Crear lista de todas las posiciones (adicionales + seleccionada si existe)
-          final positions = <LatLng>[
-            for (final loc in widget.additionalLocations!)
-              LatLng(loc.latitude, loc.longitude),
-          ];
-
-          // Agregar posición seleccionada si existe
-          if (_selectedLocation != null) {
-            positions.add(_selectedLocation!);
-          }
-
-          // Calcular bounds y animar
-          final bounds = _calculateBounds(positions);
-          if (bounds != null) {
-            _animateCameraToBounds(bounds);
-          }
-
-          // ✅ NUEVO 2026-02-17: Mostrar infoWindow automáticamente para todos los markers
-          Future.delayed(const Duration(milliseconds: 1000), () {
-            if (mounted && _markerIdToShowInfoWindow != null) {
-              _mapController?.showMarkerInfoWindow(
-                MarkerId(_markerIdToShowInfoWindow!),
-              );
-              debugPrint(
-                '📍 InfoWindow abierto automáticamente para: $_markerIdToShowInfoWindow',
-              );
-            }
-          });
-        } else if (_selectedLocation != null) {
-          // Animar a ubicación seleccionada
-          _mapController?.animateCamera(
-            CameraUpdate.newLatLngZoom(_selectedLocation!, 16),
+    // La cámara ya se creó en el punto; sin punto, se busca al usuario
+    if (_selectedLocation == null) {
+      _centrarEnUsuario();
+    } else if (_markerIdToShowInfoWindow != null) {
+      // El marcador tiene que estar dibujado
+      Future.delayed(const Duration(milliseconds: 500), () {
+        if (mounted) {
+          _mapController?.showMarkerInfoWindow(
+            MarkerId(_markerIdToShowInfoWindow!),
           );
-        } else {
-          _centrarEnUsuario();
         }
-      }
-    });
+      });
+    }
   }
 
   void _reloadMap() {
@@ -373,11 +316,6 @@ class _MapLocationSelectorState extends State<MapLocationSelector> {
             if (location.fotoPerfil != null &&
                 location.fotoPerfil!.isNotEmpty) {
               _mostrarDialogoFotoPerfil(location);
-            }
-
-            // ✅ NUEVO: Llamar callback si existe ventaId y se proporcionó onVentaSelected
-            if (location.ventaId != null && widget.onVentaSelected != null) {
-              widget.onVentaSelected!(location.ventaId!);
             }
           },
         ),
@@ -514,35 +452,6 @@ class _MapLocationSelectorState extends State<MapLocationSelector> {
     );
   }
 
-  /// ✅ NUEVO 2026-02-17: Calcular bounds para mostrar todos los markers
-  LatLngBounds? _calculateBounds(List<LatLng> positions) {
-    if (positions.isEmpty) return null;
-
-    double minLat = positions.first.latitude;
-    double maxLat = positions.first.latitude;
-    double minLng = positions.first.longitude;
-    double maxLng = positions.first.longitude;
-
-    for (final pos in positions) {
-      minLat = minLat > pos.latitude ? pos.latitude : minLat;
-      maxLat = maxLat < pos.latitude ? pos.latitude : maxLat;
-      minLng = minLng > pos.longitude ? pos.longitude : minLng;
-      maxLng = maxLng < pos.longitude ? pos.longitude : maxLng;
-    }
-
-    return LatLngBounds(
-      southwest: LatLng(minLat, minLng),
-      northeast: LatLng(maxLat, maxLng),
-    );
-  }
-
-  /// ✅ NUEVO 2026-02-17: Animar cámara a los bounds de todos los markers
-  void _animateCameraToBounds(LatLngBounds bounds) {
-    _mapController?.animateCamera(
-      CameraUpdate.newLatLngBounds(bounds, 100), // 100 = padding
-    );
-  }
-
   Future<void> _getAddressFromCoordinates(LatLng position) async {
     try {
       final placemarks = await placemarkFromCoordinates(
@@ -597,9 +506,9 @@ class _MapLocationSelectorState extends State<MapLocationSelector> {
     final initialPosition =
         _selectedLocation ??
         const LatLng(
-          -17.8039,
-          -60.7647,
-        ); // Posición inicial en Puerto Suárez, Bolivia
+          -18.9633,
+          -57.7989,
+        ); // Puerto Suárez, mientras se ubica al usuario
 
     // ✅ NUEVO 2026-03-12: Calcular cantidad de ubicaciones adicionales (ventas)
     final cantidadVentas = widget.additionalLocations?.length ?? 0;
@@ -664,7 +573,7 @@ class _MapLocationSelectorState extends State<MapLocationSelector> {
                   onMapCreated: _onMapCreated,
                   initialCameraPosition: CameraPosition(
                     target: initialPosition,
-                    zoom: 15,
+                    zoom: _selectedLocation == null ? 13 : 16,
                   ),
                   onTap: _onTap,
                   markers: _markers,
@@ -753,16 +662,14 @@ class _MapLocationSelectorState extends State<MapLocationSelector> {
                       ),
                     ),
                   ),
-                if (_conexion != null && !_isMapLoading && !_hasMapError)
+                if (!_isMapLoading && !_hasMapError)
                   Positioned(
                     left: 12,
                     right: 12,
                     // Debajo del aviso de permisos, si está
                     top: _hasLocationPermission ? 12 : 76,
-                    child: _AvisoConexion(
-                      conexion: _conexion!,
+                    child: AvisoConexionMapa(
                       soloMirar: widget.additionalLocations != null,
-                      onCerrar: () => setState(() => _conexion = null),
                     ),
                   ),
                 if (!_hasLocationPermission && !_isMapLoading && !_hasMapError)
@@ -872,62 +779,5 @@ class _MapLocationSelectorState extends State<MapLocationSelector> {
   void dispose() {
     _mapController?.dispose();
     super.dispose();
-  }
-}
-
-enum _Conexion { lenta, sinRed }
-
-/// Aviso sobre el mapa cuando la red no da para cargar las calles a tiempo.
-class _AvisoConexion extends StatelessWidget {
-  final _Conexion conexion;
-
-  /// Mapa para mirar puntos, no para elegir uno.
-  final bool soloMirar;
-  final VoidCallback onCerrar;
-
-  const _AvisoConexion({
-    required this.conexion,
-    required this.soloMirar,
-    required this.onCerrar,
-  });
-
-  @override
-  Widget build(BuildContext context) {
-    final sinRed = conexion == _Conexion.sinRed;
-    final texto = sinRed
-        ? 'Sin conexión: el mapa no puede mostrar las calles.'
-        : 'Conexión lenta: las calles pueden tardar en aparecer.';
-    final ayuda = soloMirar
-        ? 'Los puntos ya están en su lugar.'
-        : 'Igual puedes tocar el mapa para marcar el punto.';
-
-    return Material(
-      color: Theme.of(context).cardColor,
-      elevation: 3,
-      borderRadius: BorderRadius.circular(12),
-      child: Padding(
-        padding: const EdgeInsets.fromLTRB(12, 8, 4, 8),
-        child: Row(
-          children: [
-            Icon(
-              sinRed ? Icons.cloud_off_outlined : Icons.signal_cellular_alt_1_bar,
-              color: Colors.orange.shade700,
-            ),
-            const SizedBox(width: 10),
-            Expanded(
-              child: Text(
-                '$texto $ayuda',
-                style: const TextStyle(fontSize: 13),
-              ),
-            ),
-            IconButton(
-              onPressed: onCerrar,
-              tooltip: 'Cerrar',
-              icon: const Icon(Icons.close, size: 20),
-            ),
-          ],
-        ),
-      ),
-    );
   }
 }

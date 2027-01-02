@@ -653,7 +653,7 @@ class _RealtimeNotificationsListenerState
                 mainAxisSize: MainAxisSize.min,
                 children: [
                   Text(
-                    '¡Tu pedido está en camino!',
+                    '¡Tu pedido está en tránsito!',
                     style: TextStyle(fontWeight: FontWeight.bold, fontSize: 16),
                   ),
                   Text('El chofer ha salido a entregar tu pedido'),

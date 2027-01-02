@@ -1,6 +1,9 @@
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
+import '../../models/models.dart';
 import '../../providers/providers.dart';
+import '../../services/pedido_service.dart';
+import '../../widgets/splash_carga.dart';
 
 /// Muestra un mensaje de error si existe en el CarritoProvider
 void mostrarErrorSiExiste(
@@ -51,9 +54,8 @@ void mostrarDialogoVaciarCarrito(BuildContext context) {
   );
 }
 
-/// Navega a la pantalla de selección de tipo de entrega (DELIVERY o PICKUP)
-/// ✅ ACTUALIZADO: Carga información del cliente antes de navegar
-void continuarCompra(BuildContext context) async {
+/// Carga los datos del cliente y sus pedidos previos, y abre el resumen
+void continuarCompra(BuildContext context, {PedidoService? pedidos}) async {
   // Verificar que el carrito no esté vacío
   final carritoProvider = context.read<CarritoProvider>();
 
@@ -133,55 +135,46 @@ void continuarCompra(BuildContext context) async {
     return;
   }
 
-  // ✅ NUEVO: Mostrar loading mientras se carga la información del cliente
   if (!context.mounted) return;
+  final navigator = Navigator.of(context);
 
-  ScaffoldMessenger.of(context).showSnackBar(
-    const SnackBar(
-      content: Text('Cargando información del cliente...'),
-      duration: Duration(seconds: 1),
-    ),
+  // El camión tapa el carrito mientras se cargan los datos del cliente.
+  // Con "atrás" se cancela y se vuelve al carrito
+  final carga = PageRouteBuilder<void>(
+    transitionDuration: const Duration(milliseconds: 200),
+    reverseTransitionDuration: const Duration(milliseconds: 200),
+    pageBuilder: (_, _, _) =>
+        const SplashCarga(mensaje: 'Preparando tu pedido…'),
+    transitionsBuilder: (_, animacion, _, child) =>
+        FadeTransition(opacity: animacion, child: child),
   );
+  navigator.push(carga);
 
-  try {
-    // ✅ NUEVO: Cargar datos completos del cliente desde la API
-    debugPrint('👤 [CarritoScreen] Cargando cliente ID: $clienteId');
-    final cliente = await clientProvider.getClient(clienteId!);
+  // Un mínimo a la vista: si responde al instante solo se vería un parpadeo
+  final (cliente, previos, _) = await (
+    clientProvider.getClient(clienteId!),
+    // Son solo un aviso: si tardan, el resumen se abre y los pide él
+    (pedidos ?? PedidoService())
+        .getPedidosPorRecibir(clienteId)
+        .then<List<Pedido>?>((lista) => lista)
+        .timeout(const Duration(seconds: 3), onTimeout: () => null),
+    Future<void>.delayed(const Duration(milliseconds: 800)),
+  ).wait;
 
-    if (!context.mounted) return;
+  if (!carga.isActive || !context.mounted) return;
 
-    if (cliente == null) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(
-          content: Text('Error: No se pudo cargar la información del cliente'),
-          backgroundColor: Colors.red,
-        ),
-      );
-      return;
-    }
-
-    // ✅ NUEVO: Guardar cliente en carritoProvider para reutilizar en pantallas siguientes
-    carritoProvider.setClienteSeleccionado(cliente);
-    debugPrint('✅ [CarritoScreen] Cliente cargado en provider: ${cliente.nombre}');
-
-    // ✅ ACTUALIZADO: Navegar a ResumenPedidoScreen unificada
-    // - Ambos (Preventista y Cliente) usan la misma pantalla
-    // - La pantalla adapta su UI/lógica según el rol del usuario
-    if (context.mounted) {
-      debugPrint(
-        '🎯 Navegando a resumen de pedido (Preventista: $isPreventista)',
-      );
-      Navigator.pushNamed(context, '/resumen-pedido');
-    }
-  } catch (e) {
-    debugPrint('❌ Error al cargar cliente en continuarCompra: $e');
-    if (context.mounted) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
-          content: Text('Error al cargar cliente: ${e.toString()}'),
-          backgroundColor: Colors.red,
-        ),
-      );
-    }
+  if (cliente == null) {
+    navigator.pop();
+    ScaffoldMessenger.of(context).showSnackBar(
+      const SnackBar(
+        content: Text('Error: No se pudo cargar la información del cliente'),
+        backgroundColor: Colors.red,
+      ),
+    );
+    return;
   }
+
+  // El resumen (el mismo para cliente y preventista) lo toma de aquí
+  carritoProvider.setClienteSeleccionado(cliente);
+  navigator.pushReplacementNamed('/resumen-pedido', arguments: previos);
 }

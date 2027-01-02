@@ -1,11 +1,13 @@
 import 'package:flutter/foundation.dart';
 import 'package:dio/dio.dart';
+import 'package:google_maps_flutter/google_maps_flutter.dart' show LatLng;
 import '../models/api_response.dart';
 import '../models/entrega.dart';
 import '../models/estadisticas_chofer.dart';
 import '../models/ubicacion_tracking.dart';
 import '../models/venta.dart';
 import '../models/producto_agrupado.dart';
+import '../models/recorrido.dart';
 import 'api_service.dart';
 import 'pedido_service.dart' show PersonasParaFiltrar, leerPersonasParaFiltrar;
 
@@ -52,8 +54,9 @@ class EntregaService {
     }
   }
 
-  /// Una página de las entregas del chofer, la última primero. A un
-  /// administrador el servidor le da las de todos.
+  /// Una página de las entregas del chofer, la última primero. Al
+  /// preventista el servidor le da también las que llevan sus ventas, y a un
+  /// administrador, las de todos.
   Future<ApiResponse<PaginaEntregas>> obtenerEntregas(
     FiltroEntregas filtro,
   ) async {
@@ -96,6 +99,52 @@ class EntregaService {
       return leerPersonasParaFiltrar(response.statusCode, response.data);
     } catch (e) {
       debugPrint('⚠️ No se pudieron cargar las personas para filtrar: $e');
+      return null;
+    }
+  }
+
+  /// Camino desde el almacén a las ventas que faltan o, con [ventaId], a esa.
+  Future<ApiResponse<Recorrido>> obtenerRecorrido(
+    int entregaId, {
+    int? ventaId,
+  }) async {
+    String? motivo;
+    try {
+      final response = await _apiService.get(
+        '/chofer/entregas/$entregaId/recorrido',
+        queryParameters: {'venta_id': ?ventaId},
+      );
+      return ApiResponse(
+        success: true,
+        message: '',
+        data: Recorrido.fromJson(response.data['data'] as Map<String, dynamic>),
+      );
+    } on DioException catch (e) {
+      // El servidor dice por qué no se pudo
+      if (e.response?.statusCode == 422) {
+        motivo = (e.response?.data as Map?)?['message'] as String?;
+      }
+      debugPrint('Error al obtener el recorrido: $e');
+    } catch (e) {
+      debugPrint('Error al leer el recorrido: $e');
+    }
+    return ApiResponse(
+      success: false,
+      message: motivo ?? 'No se pudo calcular el recorrido. Revisa tu conexión',
+    );
+  }
+
+  /// Dónde queda el almacén. null si no se pudo saber.
+  Future<LatLng?> obtenerPuntoSalida() async {
+    try {
+      final response = await _apiService.get('/chofer/punto-salida');
+      final datos = response.data['data'] as Map<String, dynamic>;
+      return LatLng(
+        (datos['lat'] as num).toDouble(),
+        (datos['lng'] as num).toDouble(),
+      );
+    } catch (e) {
+      debugPrint('Error al obtener la ubicación del almacén: $e');
       return null;
     }
   }
@@ -807,6 +856,23 @@ class EntregaService {
                 '/chofer/confirmaciones/$visitaId',
                 data: datos,
               ),
+      );
+      return ApiResponse(success: true, message: '');
+    } on DioException catch (e) {
+      return ApiResponse(success: false, message: _mensaje(e));
+    }
+  }
+
+  /// Elimina lo registrado en una visita.
+  Future<ApiResponse<void>> eliminarVisita({
+    required int ventaId,
+    required int visitaId,
+  }) async {
+    try {
+      _cuerpo(
+        await _apiService.delete(
+          '/chofer/ventas/$ventaId/confirmaciones/$visitaId',
+        ),
       );
       return ApiResponse(success: true, message: '');
     } on DioException catch (e) {

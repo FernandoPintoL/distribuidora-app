@@ -5,6 +5,12 @@
 class ProformaStats {
   final int total;
   final ProformaEstadoStats porEstado;
+
+  /// Cuántos hay en cada EtapaPedido, por código. Solo viene para el cliente.
+  final Map<String, dynamic>? porEtapa;
+
+  /// Con la fecha de entrega pasada y sin terminar.
+  final int? atrasados;
   final ProformaMontosStats montosPorEstado;
   final ProformaCanalStats porCanal;
   final ProformaAlertasStats alertas;
@@ -13,6 +19,8 @@ class ProformaStats {
   ProformaStats({
     required this.total,
     required this.porEstado,
+    this.porEtapa,
+    this.atrasados,
     required this.montosPorEstado,
     required this.porCanal,
     required this.alertas,
@@ -23,6 +31,8 @@ class ProformaStats {
     return ProformaStats(
       total: json['total'] ?? 0,
       porEstado: ProformaEstadoStats.fromJson(json['por_estado'] ?? {}),
+      porEtapa: json['por_etapa'] as Map<String, dynamic>?,
+      atrasados: json['atrasados'] as int?,
       montosPorEstado: ProformaMontosStats.fromJson(json['montos_por_estado'] ?? {}),
       porCanal: ProformaCanalStats.fromJson(json['por_canal'] ?? {}),
       alertas: ProformaAlertasStats.fromJson(json['alertas'] ?? {}),
@@ -34,6 +44,8 @@ class ProformaStats {
     return {
       'total': total,
       'por_estado': porEstado.toJson(),
+      'por_etapa': porEtapa,
+      'atrasados': atrasados,
       'montos_por_estado': montosPorEstado.toJson(),
       'por_canal': porCanal.toJson(),
       'alertas': alertas.toJson(),

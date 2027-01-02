@@ -1,15 +1,30 @@
 import 'package:flutter/material.dart';
 import '../../../models/models.dart';
+import '../helpers/estado_cliente.dart';
 import '../helpers/formatters.dart';
 
 /// Estado del pedido, con su color.
 class PedidoEstadoEtiqueta extends StatelessWidget {
   final Pedido pedido;
 
-  const PedidoEstadoEtiqueta(this.pedido, {super.key});
+  /// Con las palabras para el cliente en vez de los nombres internos.
+  final bool paraCliente;
+
+  const PedidoEstadoEtiqueta(
+    this.pedido, {
+    super.key,
+    this.paraCliente = false,
+  });
 
   /// Si ya es venta importa el estado de la entrega; si no, el del pedido.
   (String, String?) get _estado {
+    if (paraCliente) {
+      final estado = EstadoCliente.dePedido(pedido);
+      return (estado.texto, estado.color);
+    }
+    if (pedido.anuladoPorCliente && EstadoCliente.compraDe(pedido) == null) {
+      return ('Anulado por el cliente', '#DC2626');
+    }
     final logistico =
         pedido.venta?.estadoLogisticoObj ?? pedido.estadoLogistico;
     return logistico != null

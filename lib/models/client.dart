@@ -23,6 +23,7 @@ class Client {
   final double? creditoTotalComprometido;
   final double? creditoDisponible;
   final bool puedeTenerCredito;
+  final bool aceptaWhatsapp;
   final int? localidadId;
   final double? latitud;
   final double? longitud;
@@ -58,6 +59,7 @@ class Client {
     this.creditoTotalComprometido,
     this.creditoDisponible,
     this.puedeTenerCredito = false,
+    this.aceptaWhatsapp = false,
     this.localidadId,
     this.latitud,
     this.longitud,
@@ -119,6 +121,7 @@ class Client {
       // ✅ Aceptar ambas variantes: puede_tener_credito y puede_atener_credito
       puedeTenerCredito:
           json['puede_tener_credito'] ?? json['puede_atener_credito'] ?? false,
+      aceptaWhatsapp: json['acepta_whatsapp'] == true,
       localidadId: json['localidad_id'] != null
           ? (json['localidad_id'] is int
                 ? json['localidad_id']
@@ -185,6 +188,7 @@ class Client {
       'credito_total_comprometido': creditoTotalComprometido,
       'credito_disponible': creditoDisponible,
       'puede_tener_credito': puedeTenerCredito,
+      'acepta_whatsapp': aceptaWhatsapp,
       'localidad_id': localidadId,
       'latitud': latitud,
       'longitud': longitud,

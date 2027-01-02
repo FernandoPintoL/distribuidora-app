@@ -6,6 +6,7 @@ import 'package:provider/provider.dart';
 import '../../../models/models.dart';
 import '../../../providers/providers.dart';
 import '../../../services/image_compression_service.dart';
+import '../../../widgets/splash_carga.dart';
 import '../../../widgets/widgets.dart';
 import '../../pedidos/widgets/entrega_piezas.dart';
 import '../../pedidos/widgets/pedido_piezas.dart';
@@ -315,6 +316,17 @@ class _ConfirmarEntregaVentaScreenState
     };
   }
 
+  String get _mensajeGuardando {
+    final conFotos =
+        _resultado != _Resultado.completa && _fotos.any((foto) => foto is File);
+    return switch ((widget.visita == null, conFotos)) {
+      (true, false) => 'Registrando la entrega…',
+      (true, true) => 'Enviando las fotos y registrando la entrega…',
+      (false, false) => 'Guardando los cambios…',
+      (false, true) => 'Enviando las fotos y guardando los cambios…',
+    };
+  }
+
   Future<void> _guardar() async {
     FocusScope.of(context).unfocus();
     final resultado = _resultado;
@@ -330,12 +342,17 @@ class _ConfirmarEntregaVentaScreenState
     setState(() => _guardando = true);
     String? error;
     try {
-      final respuesta = await entregas.guardarVisita(
-        entregaId: widget.entregaId,
-        ventaId: widget.venta.id,
-        visitaId: widget.visita?.id,
-        datos: await _datos(resultado),
-      );
+      final datos = await _datos(resultado);
+      // Un mínimo a la vista: si responde al instante solo se vería un parpadeo
+      final (respuesta, _) = await (
+        entregas.guardarVisita(
+          entregaId: widget.entregaId,
+          ventaId: widget.venta.id,
+          visitaId: widget.visita?.id,
+          datos: datos,
+        ),
+        Future<void>.delayed(const Duration(milliseconds: 800)),
+      ).wait;
       if (!respuesta.success) error = respuesta.message;
     } catch (e) {
       debugPrint('Error al guardar la visita: $e');
@@ -356,8 +373,8 @@ class _ConfirmarEntregaVentaScreenState
   }
 
   @override
-  Widget build(BuildContext context) => PopScope(
-    canPop: !_guardando,
+  Widget build(BuildContext context) => SplashEncima(
+    mensaje: _guardando ? _mensajeGuardando : null,
     child: Scaffold(
       appBar: CustomGradientAppBar(
         title: widget.visita == null ? 'Registrar entrega' : 'Editar entrega',

@@ -679,6 +679,14 @@ class WebSocketService {
       _handleEvent(WebSocketConfig.eventVentaProblema, data);
     });
 
+    _socket!.on(WebSocketConfig.eventVentaActualizada, (data) {
+      _ventaController.add({
+        'type': 'actualizada',
+        'data': data,
+      });
+      _handleEvent(WebSocketConfig.eventVentaActualizada, data);
+    });
+
     // ✅ NUEVO: Evento cuando venta entra en PREPARACION_CARGA
     _socket!.on(WebSocketConfig.eventVentaPreparacionCarga, (data) {
       debugPrint('📦 VENTA EN PREPARACION DE CARGA');

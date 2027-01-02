@@ -256,6 +256,7 @@ class VentaService {
     DateTime? hasta,
     int? preventistaId,
     int? creadorId,
+    String? etapa,
   }) async {
     try {
       final response = await _apiService.get(
@@ -267,6 +268,7 @@ class VentaService {
           if (busqueda.isNotEmpty) 'busqueda': busqueda,
           'preventista_id': ?preventistaId,
           'usuario_id': ?creadorId,
+          'etapa': ?etapa,
           // Solo el día: con la hora el servidor falla
           'fecha_desde': ?desde?.toIso8601String().split('T').first,
           'fecha_hasta': ?hasta?.toIso8601String().split('T').first,
@@ -285,6 +287,7 @@ class VentaService {
             ],
             total: datos['total'] as int,
             hayMas: datos['has_more_pages'] == true,
+            porEtapa: datos['por_etapa'] as Map<String, dynamic>?,
           ),
         );
       }

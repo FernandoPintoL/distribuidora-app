@@ -98,10 +98,26 @@ class _HomeClienteScreenState extends BaseHomeScreenState<HomeClienteScreen>
 
   @override
   List<NavigationItem> get navigationItems => [
-    NavigationItem(icon: Icons.home, label: 'Inicio'),
-    NavigationItem(icon: Icons.inventory_2, label: 'Productos'),
-    NavigationItem(icon: Icons.receipt_long, label: 'Mis Pedidos'),
-    NavigationItem(icon: Icons.person, label: 'Perfil'),
+    NavigationItem(
+      icon: Icons.home,
+      outlinedIcon: Icons.home_outlined,
+      label: 'Inicio',
+    ),
+    NavigationItem(
+      icon: Icons.inventory_2,
+      outlinedIcon: Icons.inventory_2_outlined,
+      label: 'Productos',
+    ),
+    NavigationItem(
+      icon: Icons.receipt_long,
+      outlinedIcon: Icons.receipt_long_outlined,
+      label: 'Mis Pedidos',
+    ),
+    NavigationItem(
+      icon: Icons.person,
+      outlinedIcon: Icons.person_outlined,
+      label: 'Perfil',
+    ),
   ];
 
   @override
@@ -275,14 +291,14 @@ class _HomeClienteScreenState extends BaseHomeScreenState<HomeClienteScreen>
                       () => navigateToIndex(_tabPedidos),
                     ),
                     HomeAcceso(
+                      Icons.shopping_bag_outlined,
+                      'Mis compras',
+                      () => Navigator.pushNamed(context, '/mis-ventas'),
+                    ),
+                    HomeAcceso(
                       Icons.shopping_cart_outlined,
                       'Carrito',
                       () => NavegacionCarrito.abrir(context),
-                    ),
-                    HomeAcceso(
-                      Icons.location_on_outlined,
-                      'Direcciones',
-                      () => Navigator.pushNamed(context, '/mis-direcciones'),
                     ),
                   ],
                 ),

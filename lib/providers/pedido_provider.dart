@@ -4,16 +4,20 @@ import '../models/models.dart';
 import '../services/services.dart';
 
 class PedidoProvider with ChangeNotifier {
-  final PedidoService _pedidoService = PedidoService();
+  final PedidoService _pedidoService;
   final ProformaService _proformaService = ProformaService();
   final VentaService _ventaService = VentaService();
-  final WebSocketService _webSocketService = WebSocketService();
+  final WebSocketService _webSocketService;
   StreamSubscription? _proformaSubscription;
   StreamSubscription? _envioSubscription;
   StreamSubscription? _ubicacionSubscription;
 
   // Constructor: iniciar escucha WebSocket automáticamente
-  PedidoProvider() {
+  PedidoProvider({
+    PedidoService? pedidoService,
+    WebSocketService? webSocketService,
+  }) : _pedidoService = pedidoService ?? PedidoService(),
+       _webSocketService = webSocketService ?? WebSocketService() {
     // Iniciar escucha WebSocket cuando se crea el provider
     iniciarEscuchaWebSocket();
   }
@@ -38,6 +42,8 @@ class PedidoProvider with ChangeNotifier {
   bool _hasMorePages = true;
   int _totalItems = 0;
   int _consultaPedidos = 0;
+  int _consultaRecarga = 0;
+  final Map<int, int> _ultimaRecarga = {};
   final int _perPage = 15;
 
   // Filtros
@@ -692,7 +698,7 @@ class PedidoProvider with ChangeNotifier {
           _handleProformaRejected(data);
           break;
         case 'converted':
-          _handleProformaConverted(data);
+          _recargarPedidoDelEvento(data);
           break;
       }
     });
@@ -704,29 +710,8 @@ class PedidoProvider with ChangeNotifier {
 
       debugPrint('🚛 PedidoProvider: Evento envío recibido: $type');
 
-      switch (type) {
-        case 'programado':
-          _handleEnvioProgramado(data);
-          break;
-        case 'en_preparacion':
-          _handleEnvioEnPreparacion(data);
-          break;
-        case 'en_ruta':
-          _handleEnvioEnRuta(data);
-          break;
-        case 'chofer_llego':
-          _handleChoferLlego(data);
-          break;
-        case 'proximo':
-          _handleEnvioProximo(data);
-          break;
-        case 'entregado':
-          _handleEnvioEntregado(data);
-          break;
-        case 'rechazada':
-          _handleEntregaRechazada(data);
-          break;
-      }
+      // 'proximo' solo avisa que falta poco: el estado no cambia
+      if (type != 'proximo') _recargarPedidoDelEvento(data);
     });
 
     // Escuchar eventos de ubicación (tracking en tiempo real)
@@ -750,20 +735,7 @@ class PedidoProvider with ChangeNotifier {
 
       debugPrint('📊 PedidoProvider: Evento venta recibido: $type');
 
-      switch (type) {
-        case 'estado_cambio':
-          _handleVentaEstadoCambio(data);
-          break;
-        case 'en_transito':
-          _handleVentaEnTransito(data);
-          break;
-        case 'entregada':
-          _handleVentaEntregada(data);
-          break;
-        case 'problema':
-          _handleVentaProblema(data);
-          break;
-      }
+      _recargarPedidoDelEvento(data);
     });
   }
 
@@ -808,8 +780,8 @@ class PedidoProvider with ChangeNotifier {
   }
 
   void _handleProformaRejected(Map<String, dynamic> data) {
-    // La proforma fue rechazada
-    final proformaId = data['proforma_id'] as int;
+    // La proforma fue rechazada; el servidor manda su id como 'id'
+    final proformaId = (data['proforma_id'] ?? data['id']) as int?;
     final motivo = data['motivo_rechazo'] as String?;
     debugPrint('❌ Proforma #$proformaId rechazada: $motivo');
 
@@ -819,7 +791,7 @@ class PedidoProvider with ChangeNotifier {
     if (index != -1) {
       _pedidos[index] = _pedidos[index].copyWith(
         estadoCodigo: 'RECHAZADA',
-        comentariosAprobacion: motivo,
+        observacionesRechazo: motivo,
       );
       notifyListeners();
     }
@@ -827,210 +799,42 @@ class PedidoProvider with ChangeNotifier {
     if (_pedidoActual?.id == proformaId) {
       _pedidoActual = _pedidoActual!.copyWith(
         estadoCodigo: 'RECHAZADA',
-        comentariosAprobacion: motivo,
+        observacionesRechazo: motivo,
       );
       notifyListeners();
     }
   }
 
-  void _handleProformaConverted(Map<String, dynamic> data) {
-    // La proforma fue convertida a venta
-    final proformaId = data['proforma_id'] as int?;
-    final ventaId = data['venta_id'] as int;
-    debugPrint('🔄 Proforma #$proformaId convertida a venta #$ventaId');
+  /// Recarga el pedido del que habla un evento (conversión, envío o venta), si
+  /// está en la lista o abierto. El id del pedido es el de la proforma, no el de la venta.
+  Future<void> _recargarPedidoDelEvento(Map<String, dynamic> data) async {
+    final ventaId = data['venta_id'];
+    final proformaId = data['proforma_id'];
+    // El detalle trae la venta pero no venta_id; la lista trae los dos
+    bool esDelEvento(Pedido p) =>
+        (proformaId != null && p.id == proformaId) ||
+        (ventaId != null && (p.venta?.id ?? p.ventaId) == ventaId);
 
-    // ✅ CORREGIDO: Recargar usando proformaId (pedido), no ventaId
-    // El pedido con ID=proformaId ahora tiene estadoCategoria='venta'
-    // loadPedido() luego llamará a loadVentaForPedido() para cargar los datos completos
-    if (proformaId != null) {
-      loadPedido(proformaId);
+    final id = [?_pedidoActual, ..._pedidos].where(esDelEvento).firstOrNull?.id;
+    if (id == null) return;
+
+    // Un cambio puede avisarse varias veces: vale solo la última respuesta
+    final consulta = ++_consultaRecarga;
+    _ultimaRecarga[id] = consulta;
+    final response = await _pedidoService.getPedido(id);
+    if (_ultimaRecarga[id] != consulta) return;
+    _ultimaRecarga.remove(id);
+
+    final pedido = response.data;
+    if (!response.success || pedido == null) {
+      debugPrint('⚠️ No se pudo recargar el pedido #$id: ${response.message}');
+      return;
     }
-  }
 
-  void _handleEnvioProgramado(Map<String, dynamic> data) {
-    // Envío fue programado
-    final ventaId = data['venta_id'] ?? data['proforma_id'] ?? data['envio_id'];
-    final fechaProgramada = data['fecha_programada'] as String?;
-    debugPrint('📅 Envío programado: $ventaId para $fechaProgramada');
-
-    // ✅ ACTUALIZADO: Usar código correcto para venta_logistica
-    // Actualizar pedido relacionado
-    if (ventaId != null) {
-      final index = _pedidos.indexWhere((p) => p.id == ventaId);
-      if (index != -1) {
-        _pedidos[index] = _pedidos[index].copyWith(
-          estadoCodigo: 'PROGRAMADO',
-          estadoCategoria: 'venta_logistica',
-        );
-        notifyListeners();
-      }
-
-      // Actualizar pedido actual si es el mismo
-      if (_pedidoActual?.id == ventaId) {
-        _pedidoActual = _pedidoActual!.copyWith(
-          estadoCodigo: 'PROGRAMADO',
-          estadoCategoria: 'venta_logistica',
-        );
-        notifyListeners();
-      }
-    }
-  }
-
-  void _handleEnvioEnPreparacion(Map<String, dynamic> data) {
-    final ventaId = data['venta_id'] ?? data['proforma_id'] ?? data['envio_id'];
-    debugPrint('📦 Envío en preparación: $ventaId');
-
-    // ✅ ACTUALIZADO: Usar código correcto EN_PREPARACION (no PREPARANDO)
-    // Actualizar estado del pedido
-    if (ventaId != null) {
-      final index = _pedidos.indexWhere((p) => p.id == ventaId);
-      if (index != -1) {
-        _pedidos[index] = _pedidos[index].copyWith(
-          estadoCodigo: 'EN_PREPARACION',
-          estadoCategoria: 'venta_logistica',
-        );
-        notifyListeners();
-      }
-
-      if (_pedidoActual?.id == ventaId) {
-        _pedidoActual = _pedidoActual!.copyWith(
-          estadoCodigo: 'EN_PREPARACION',
-          estadoCategoria: 'venta_logistica',
-        );
-        notifyListeners();
-      }
-    }
-  }
-
-  void _handleEnvioEnRuta(Map<String, dynamic> data) {
-    final ventaId = data['venta_id'] ?? data['proforma_id'] ?? data['envio_id'];
-    final choferId = data['chofer_id'] as int?;
-    final vehiculoPlaca = data['vehiculo_placa'] as String?;
-    debugPrint('🚛 Envío en ruta: $ventaId');
-
-    // ✅ ACTUALIZADO: Usar código correcto EN_TRANSITO (no EN_RUTA)
-    // Actualizar estado del pedido a EN_TRANSITO
-    if (ventaId != null) {
-      final index = _pedidos.indexWhere((p) => p.id == ventaId);
-      if (index != -1) {
-        _pedidos[index] = _pedidos[index].copyWith(
-          estadoCodigo: 'EN_TRANSITO',
-          estadoCategoria: 'venta_logistica',
-          choferId: choferId,
-        );
-        notifyListeners();
-      }
-
-      if (_pedidoActual?.id == ventaId) {
-        _pedidoActual = _pedidoActual!.copyWith(
-          estadoCodigo: 'EN_TRANSITO',
-          estadoCategoria: 'venta_logistica',
-          choferId: choferId,
-        );
-        notifyListeners();
-      }
-    }
-  }
-
-  void _handleChoferLlego(Map<String, dynamic> data) {
-    final ventaId = data['venta_id'] ?? data['proforma_id'] ?? data['envio_id'];
-    debugPrint('📍 Chofer llegó: $ventaId');
-
-    // ✅ ACTUALIZADO: Usar estado EN_TRANSITO para venta (LLEGO es para entrega)
-    // Actualizar estado - el chofer llegó al destino
-    if (ventaId != null) {
-      final index = _pedidos.indexWhere((p) => p.id == ventaId);
-      if (index != -1) {
-        _pedidos[index] = _pedidos[index].copyWith(
-          estadoCodigo: 'EN_TRANSITO',
-          estadoCategoria: 'venta_logistica',
-        );
-        notifyListeners();
-      }
-
-      if (_pedidoActual?.id == ventaId) {
-        _pedidoActual = _pedidoActual!.copyWith(
-          estadoCodigo: 'EN_TRANSITO',
-          estadoCategoria: 'venta_logistica',
-        );
-        notifyListeners();
-      }
-    }
-  }
-
-  void _handleEnvioProximo(Map<String, dynamic> data) {
-    final ventaId = data['venta_id'] ?? data['proforma_id'] ?? data['envio_id'];
-    final tiempoEstimado =
-        data['eta_minutos'] ?? data['tiempo_estimado_min'] as int?;
-    final distanciaKm = data['distancia_km'] as double?;
-    debugPrint(
-      '⏰ Envío próximo: $tiempoEstimado minutos, distancia: $distanciaKm km',
-    );
-
-    // Mostrar notificación urgente al usuario - solo actualizar display info
-    if (ventaId != null) {
-      final index = _pedidos.indexWhere((p) => p.id == ventaId);
-      if (index != -1) {
-        // No cambiar estado, solo guardar info de distancia/ETA para tracking
-        debugPrint('✅ Pedido $ventaId próximo a llegar');
-        notifyListeners();
-      }
-    }
-  }
-
-  void _handleEnvioEntregado(Map<String, dynamic> data) {
-    final ventaId = data['venta_id'] ?? data['proforma_id'] ?? data['envio_id'];
-    debugPrint('✅ Envío entregado: $ventaId');
-
-    // ✅ ACTUALIZADO: Usar código correcto ENTREGADA (no ENTREGADO)
-    // Actualizar estado del pedido a ENTREGADA
-    if (ventaId != null) {
-      final index = _pedidos.indexWhere((p) => p.id == ventaId);
-      if (index != -1) {
-        _pedidos[index] = _pedidos[index].copyWith(
-          estadoCodigo: 'ENTREGADA',
-          estadoCategoria: 'venta_logistica',
-        );
-        notifyListeners();
-      }
-
-      if (_pedidoActual?.id == ventaId) {
-        _pedidoActual = _pedidoActual!.copyWith(
-          estadoCodigo: 'ENTREGADA',
-          estadoCategoria: 'venta_logistica',
-        );
-        notifyListeners();
-      }
-    }
-  }
-
-  void _handleEntregaRechazada(Map<String, dynamic> data) {
-    final ventaId = data['venta_id'] ?? data['proforma_id'] ?? data['envio_id'];
-    final motivo = data['motivo'] as String?;
-    debugPrint('❌ Entrega rechazada: $ventaId - $motivo');
-
-    // ✅ ACTUALIZADO: Usar código correcto PROBLEMAS (no NOVEDAD)
-    // Actualizar estado del pedido con problemas
-    if (ventaId != null) {
-      final index = _pedidos.indexWhere((p) => p.id == ventaId);
-      if (index != -1) {
-        _pedidos[index] = _pedidos[index].copyWith(
-          estadoCodigo: 'PROBLEMAS',
-          estadoCategoria: 'venta_logistica',
-          comentariosAprobacion: motivo,
-        );
-        notifyListeners();
-      }
-
-      if (_pedidoActual?.id == ventaId) {
-        _pedidoActual = _pedidoActual!.copyWith(
-          estadoCodigo: 'PROBLEMAS',
-          estadoCategoria: 'venta_logistica',
-          comentariosAprobacion: motivo,
-        );
-        notifyListeners();
-      }
-    }
+    final index = _pedidos.indexWhere((p) => p.id == id);
+    if (index != -1) _pedidos[index] = pedido;
+    if (_pedidoActual?.id == id) _pedidoActual = pedido;
+    notifyListeners();
   }
 
   void _handleUbicacionActualizada(Map<String, dynamic> data) {
@@ -1043,126 +847,6 @@ class PedidoProvider with ChangeNotifier {
     // Sincronización adicional si es necesario
     // Por ahora solo registramos el evento
     notifyListeners();
-  }
-
-  void _handleVentaEstadoCambio(Map<String, dynamic> data) {
-    // La venta cambió de estado logístico
-    final ventaId = data['venta_id'] ?? data['venta_numero'];
-    final estadoNuevo = data['estado_nuevo'] as Map<String, dynamic>?;
-    final codigo = estadoNuevo?['codigo'] as String? ?? 'DESCONOCIDO';
-    final nombre = estadoNuevo?['nombre'] as String? ?? 'Estado desconocido';
-
-    debugPrint('📊 Venta #$ventaId cambió estado: $codigo - $nombre');
-
-    // Actualizar estado del pedido en la lista
-    if (ventaId != null) {
-      final index = _pedidos.indexWhere((p) => p.id == ventaId);
-      if (index != -1) {
-        // ✅ Usar datos dinámicos del estado directamente
-        _pedidos[index] = _pedidos[index].copyWith(
-          estadoCodigo: codigo,
-          estadoCategoria: estadoNuevo?['categoria'] ?? 'venta_logistica',
-          estadoData: estadoNuevo,
-        );
-        notifyListeners();
-      }
-
-      // Actualizar pedido actual si es el mismo
-      if (_pedidoActual?.id == ventaId) {
-        _pedidoActual = _pedidoActual!.copyWith(
-          estadoCodigo: codigo,
-          estadoCategoria: estadoNuevo?['categoria'] ?? 'venta_logistica',
-          estadoData: estadoNuevo,
-        );
-        notifyListeners();
-      }
-    }
-  }
-
-  void _handleVentaEnTransito(Map<String, dynamic> data) {
-    // La venta está en tránsito (chofer en ruta)
-    final ventaId = data['venta_id'] ?? data['venta_numero'];
-    final choferId = data['chofer_id'] as int?;
-    final vehiculoPlaca = data['vehiculo']?['placa'] as String?;
-
-    debugPrint(
-      '🚛 Venta #$ventaId en tránsito - Chofer: $choferId, Placa: $vehiculoPlaca',
-    );
-
-    // ✅ Actualizar estado del pedido a EN_RUTA (usando estadoCodigo)
-    if (ventaId != null) {
-      final index = _pedidos.indexWhere((p) => p.id == ventaId);
-      if (index != -1) {
-        _pedidos[index] = _pedidos[index].copyWith(
-          estadoCodigo: 'EN_RUTA',
-          choferId: choferId,
-        );
-        notifyListeners();
-      }
-
-      if (_pedidoActual?.id == ventaId) {
-        _pedidoActual = _pedidoActual!.copyWith(
-          estadoCodigo: 'EN_RUTA',
-          choferId: choferId,
-        );
-        notifyListeners();
-      }
-    }
-  }
-
-  void _handleVentaEntregada(Map<String, dynamic> data) {
-    // La venta fue entregada al cliente
-    final ventaId = data['venta_id'] ?? data['venta_numero'];
-    final fechaEntrega = data['fecha_entrega'] as String?;
-    final recibidoPor = data['recibido_por'] as String?;
-
-    debugPrint(
-      '✅ Venta #$ventaId entregada - Recibido por: $recibidoPor en $fechaEntrega',
-    );
-
-    // ✅ Actualizar estado del pedido a ENTREGADO (usando estadoCodigo)
-    if (ventaId != null) {
-      final index = _pedidos.indexWhere((p) => p.id == ventaId);
-      if (index != -1) {
-        _pedidos[index] = _pedidos[index].copyWith(estadoCodigo: 'ENTREGADO');
-        notifyListeners();
-      }
-
-      if (_pedidoActual?.id == ventaId) {
-        _pedidoActual = _pedidoActual!.copyWith(estadoCodigo: 'ENTREGADO');
-        notifyListeners();
-      }
-    }
-  }
-
-  void _handleVentaProblema(Map<String, dynamic> data) {
-    // Hubo un problema con la entrega
-    final ventaId = data['venta_id'] ?? data['venta_numero'];
-    final tipoProblema =
-        data['tipo_problema'] as String? ?? 'Problema desconocido';
-    final descripcion = data['descripcion'] as String?;
-
-    debugPrint('❌ Venta #$ventaId con problema: $tipoProblema - $descripcion');
-
-    // ✅ Actualizar estado del pedido a NOVEDAD (usando estadoCodigo)
-    if (ventaId != null) {
-      final index = _pedidos.indexWhere((p) => p.id == ventaId);
-      if (index != -1) {
-        _pedidos[index] = _pedidos[index].copyWith(
-          estadoCodigo: 'NOVEDAD',
-          comentariosAprobacion: '$tipoProblema: $descripcion',
-        );
-        notifyListeners();
-      }
-
-      if (_pedidoActual?.id == ventaId) {
-        _pedidoActual = _pedidoActual!.copyWith(
-          estadoCodigo: 'NOVEDAD',
-          comentariosAprobacion: '$tipoProblema: $descripcion',
-        );
-        notifyListeners();
-      }
-    }
   }
 
   /// ✅ NUEVO: Anular una proforma pendiente o aprobada

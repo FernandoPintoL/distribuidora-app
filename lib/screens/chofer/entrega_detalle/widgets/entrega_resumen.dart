@@ -1,16 +1,13 @@
 import 'package:flutter/material.dart';
 import '../../../../models/models.dart';
 import '../../../cliente/widgets/home/home_estilo.dart';
-import '../../../pedidos/widgets/entrega_piezas.dart' show BotonSuave;
-import '../../../pedidos/widgets/pedido_estado_etiqueta.dart';
 import '../../../pedidos/widgets/pedido_piezas.dart';
 import '../../../products/widgets/rangos_precio.dart';
 import '../../../reportes/widgets/reporte_ventas_piezas.dart' show montoTexto;
-import '../../../visitas/widgets/orden_piezas.dart';
 import '../../entregas_asignadas/widgets/entrega_ayudas.dart';
 import '../../widgets/prestamo_piezas.dart';
 
-/// Qué lleva la entrega, a dónde, en qué vehículo y cuánto falta.
+/// A dónde va la entrega, en qué vehículo y quién la lleva.
 class EntregaResumen extends StatelessWidget {
   final Entrega entrega;
 
@@ -39,14 +36,11 @@ class EntregaResumen extends StatelessWidget {
       color: HomeEstilo.textoSuave(context),
     );
     final ventas = entrega.ventasVigentes;
-    final asignada = entrega.fechaAsignacion?.toLocal();
-    final cerrada = entrega.fechaEntrega?.toLocal();
     final vehiculo = entrega.vehiculo;
     final capacidad = double.tryParse(vehiculo?.capacidadKg ?? '') ?? 0;
     final chofer = entrega.chofer?.nombreCompleto ?? '';
     final telefono = entrega.chofer?.telefono ?? '';
     final entregador = entrega.entregador ?? '';
-    final peso = entrega.pesoKg ?? 0;
     final localidades = _localidades;
     final observaciones = entrega.observaciones?.trim() ?? '';
 
@@ -56,28 +50,6 @@ class EntregaResumen extends StatelessWidget {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          Align(
-            alignment: Alignment.centerLeft,
-            child: EstadoEtiqueta(
-              entrega.estadoEntregaNombre ?? entrega.estadoLabel,
-              entrega.estadoEntregaColor ?? entrega.estadoColor,
-            ),
-          ),
-          const SizedBox(height: 8),
-          Text(
-            [
-              ventas.length == 1 ? '1 venta' : '${ventas.length} ventas',
-              if (peso > 0) '${peso.round()} kg',
-            ].join(' · '),
-            style: TextStyle(
-              fontSize: 22,
-              fontWeight: FontWeight.w700,
-              color: HomeEstilo.acento(context),
-            ),
-          ),
-          if (asignada != null)
-            Text('${diaRelativo(asignada)}, ${horaDe(asignada)}', style: suave),
-          const SizedBox(height: 4),
           if (localidades.isNotEmpty)
             PrestamoDato(
               Icons.location_on_outlined,
@@ -100,20 +72,7 @@ class EntregaResumen extends StatelessWidget {
           else
             ...EntregaPersonas.datos(entrega),
           if (telefono.isNotEmpty) PrestamoTelefono(telefono),
-          if (cerrada != null)
-            PrestamoDato(
-              Icons.check_circle_outline,
-              'Cerrada: ${diaRelativo(cerrada)}, ${horaDe(cerrada)}',
-              color: RangoEnCarrito.verde(context),
-            ),
           if (observaciones.isNotEmpty) _Observaciones(observaciones),
-          if (entrega.enCamino && ventas.isNotEmpty) ...[
-            const SizedBox(height: 14),
-            AvanceEntrega(
-              hechas: entrega.ventasAtendidas,
-              total: ventas.length,
-            ),
-          ],
           Divider(height: 24, color: HomeEstilo.borde(context)),
           Row(
             children: [
@@ -133,14 +92,6 @@ class EntregaResumen extends StatelessWidget {
               ),
             ],
           ),
-          if (ventas.any((venta) => venta.tieneMapa)) ...[
-            const SizedBox(height: 12),
-            BotonSuave(
-              Icons.map_outlined,
-              'Ver todas en el mapa',
-              onTap: () => verVentasEnMapa(context, ventas),
-            ),
-          ],
         ],
       ),
     );

@@ -56,6 +56,7 @@ class WebSocketConfig {
   static const String eventVentaEnTransito = 'venta.en_transito'; // Socket emite con guion bajo
   static const String eventVentaEntregada = 'venta.entregada';
   static const String eventVentaProblema = 'venta.problema';
+  static const String eventVentaActualizada = 'venta.actualizada'; // Venta creada o pago cambiado: solo para recargar
   static const String eventVentaPreparacionCarga = 'venta.preparacion-carga'; // Cambio: venta:preparacion-carga → venta.preparacion-carga
   static const String eventVentaListoParaEntrega = 'venta.listo-para-entrega'; // Cambio: venta:listo-para-entrega → venta.listo-para-entrega
 

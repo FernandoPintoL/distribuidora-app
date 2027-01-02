@@ -62,6 +62,7 @@ dependencies:
 
   # Mapas
   google_maps_flutter: ^2.12.3
+  google_maps_flutter_android: ^2.21.0
   flutter_map: ^8.2.1
 
   # UI y componentes

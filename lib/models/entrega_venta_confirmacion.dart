@@ -17,6 +17,7 @@ class EntregaVentaConfirmacion {
   final int tipoPagoId;
   final String? motivoNoPago;
   final int? confirmadoPor;
+  final String? confirmadoPorNombre;
   final DateTime? confirmadoEn;
   final DateTime? creadoEn;
   final String? fotoComprobante;
@@ -47,6 +48,7 @@ class EntregaVentaConfirmacion {
     required this.tipoPagoId,
     this.motivoNoPago,
     this.confirmadoPor,
+    this.confirmadoPorNombre,
     this.confirmadoEn,
     this.creadoEn,
     this.fotoComprobante,
@@ -147,6 +149,11 @@ class EntregaVentaConfirmacion {
       tipoPagoId: _parseInt(json['tipo_pago_id']),
       motivoNoPago: json['motivo_no_pago'] as String?,
       confirmadoPor: _extractIntFromValue(json['confirmado_por']),
+      // Según la consulta llega la persona o solo su número
+      confirmadoPorNombre: switch (json['confirmadoPor'] ?? json['confirmado_por']) {
+        {'name': final String nombre} => nombre,
+        _ => null,
+      },
       confirmadoEn: json['confirmado_en'] != null
           ? _parseUtcToLocal(json['confirmado_en'] as String)
           : null,
@@ -263,6 +270,7 @@ class EntregaVentaConfirmacion {
       tipoPagoId: tipoPagoId ?? this.tipoPagoId,
       motivoNoPago: motivoNoPago ?? this.motivoNoPago,
       confirmadoPor: confirmadoPor ?? this.confirmadoPor,
+      confirmadoPorNombre: confirmadoPorNombre,
       confirmadoEn: confirmadoEn ?? this.confirmadoEn,
       creadoEn: creadoEn ?? this.creadoEn,
       fotoComprobante: fotoComprobante ?? this.fotoComprobante,

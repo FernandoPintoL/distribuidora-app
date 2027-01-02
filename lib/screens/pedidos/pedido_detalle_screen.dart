@@ -3,17 +3,22 @@ import 'package:intl/intl.dart';
 import 'package:provider/provider.dart';
 import '../../models/models.dart';
 import '../../providers/providers.dart';
+import '../../services/role_based_router.dart';
 import '../../widgets/map_location_selector.dart';
+import '../../widgets/splash_carga.dart';
 import '../../widgets/widgets.dart';
 import '../cliente/widgets/home/home_estilo.dart';
 import '../products/widgets/catalogo_grilla.dart';
 import '../products/widgets/rangos_precio.dart';
 import '../ventas/venta_detalle_screen.dart';
+import 'helpers/estado_cliente.dart';
 import 'helpers/formatters.dart';
+import 'widgets/dialogs.dart';
 import 'widgets/entrega_piezas.dart';
 import 'widgets/pago_widget.dart';
 import 'widgets/pedido_estado_etiqueta.dart';
 import 'widgets/pedido_piezas.dart';
+import 'widgets/recorrido_pedido.dart';
 import 'widgets/resumen_piezas.dart';
 
 /// Detalle de un pedido: estado, entrega, productos y total.
@@ -30,11 +35,24 @@ class _PedidoDetalleScreenState extends State<PedidoDetalleScreen> {
   /// Se están trayendo los productos al carrito o extendiendo la reserva.
   bool _ocupado = false;
 
+  /// Se está anulando o rechazando.
+  bool _anulando = false;
+
   /// El cliente ya sabe quién es: sus datos solo le sirven al preventista.
   late final bool _esCliente =
       (context.read<AuthProvider>().user?.roles ?? const []).any(
         (rol) => rol.toLowerCase() == 'cliente',
       );
+
+  /// El cliente anula el suyo; preventistas y administradores rechazan. El
+  /// servidor aplica la misma regla.
+  late final bool _puedeAnular =
+      _esCliente ||
+      RoleBasedRouter.hasAnyRole(context.read<AuthProvider>().user, const [
+        'preventista',
+        'admin',
+        'Super Admin',
+      ]);
 
   @override
   void initState() {
@@ -107,6 +125,38 @@ class _PedidoDetalleScreenState extends State<PedidoDetalleScreen> {
     );
   }
 
+  Future<void> _anular() async {
+    final pedidos = context.read<PedidoProvider>();
+    final motivo = await pedirMotivo(
+      context,
+      titulo: _esCliente ? '¿Anular tu pedido?' : '¿Rechazar este pedido?',
+      texto: _esCliente
+          ? 'Ya no lo prepararemos. Si lo quieres de nuevo tendrás que hacer '
+                'otro pedido.'
+          : 'Se liberan los productos reservados y se avisa al cliente. No se '
+                'puede deshacer.',
+      accion: _esCliente ? 'Anular pedido' : 'Rechazar pedido',
+    );
+    if (motivo == null || !mounted) return;
+
+    setState(() => _anulando = true);
+    // Un mínimo a la vista: si responde al instante solo se vería un parpadeo
+    final (bien, _) = await (
+      pedidos.anularProforma(widget.pedidoId, motivo),
+      Future<void>.delayed(const Duration(milliseconds: 800)),
+    ).wait;
+    final error = pedidos.errorMessage;
+    // Aunque falle: pudo cambiar en el servidor (ya aprobado, por ejemplo)
+    if (mounted) await _cargar();
+    if (!mounted) return;
+    setState(() => _anulando = false);
+    _avisar(
+      bien
+          ? (_esCliente ? 'Pedido anulado' : 'Pedido rechazado')
+          : error ?? 'No se pudo completar. Intenta de nuevo',
+    );
+  }
+
   void _verVenta(int ventaId) => Navigator.push(
     context,
     MaterialPageRoute(builder: (_) => VentaDetalleScreen(ventaId: ventaId)),
@@ -119,7 +169,7 @@ class _PedidoDetalleScreenState extends State<PedidoDetalleScreen> {
     final actual = provider.pedidoActual;
     final pedido = actual?.id == widget.pedidoId ? actual : null;
 
-    return Scaffold(
+    final pantalla = Scaffold(
       appBar: CustomGradientAppBar(title: 'Pedido #${widget.pedidoId}'),
       body: pedido != null
           ? _buildDetalle(pedido)
@@ -138,6 +188,15 @@ class _PedidoDetalleScreenState extends State<PedidoDetalleScreen> {
             ),
       bottomNavigationBar: pedido == null ? null : _buildAcciones(pedido),
     );
+
+    return SplashEncima(
+      mensaje: !_anulando
+          ? null
+          : _esCliente
+          ? 'Anulando tu pedido…'
+          : 'Rechazando el pedido y avisando al cliente…',
+      child: pantalla,
+    );
   }
 
   Widget _buildDetalle(Pedido pedido) {
@@ -151,6 +210,17 @@ class _PedidoDetalleScreenState extends State<PedidoDetalleScreen> {
         physics: const AlwaysScrollableScrollPhysics(),
         padding: const EdgeInsets.all(16),
         children: [
+          if (_esCliente) ...[
+            RecorridoPedido(
+              estado: EstadoCliente.dePedido(pedido),
+              pedidoId: pedido.id,
+              pedidoFecha: pedido.fechaCreacion,
+              compraId: EstadoCliente.compraDe(pedido),
+              compraFecha: pedido.venta?.fecha,
+              retiro: pedido.tipoEntrega == 'PICKUP',
+            ),
+            const SizedBox(height: 12),
+          ],
           if (aviso != null) ...[aviso, const SizedBox(height: 12)],
           _buildDatos(pedido),
           if (!_esCliente && pedido.cliente != null) ...[
@@ -183,22 +253,41 @@ class _PedidoDetalleScreenState extends State<PedidoDetalleScreen> {
             descuento: pedido.descuento,
             total: pedido.total,
           ),
+          if (_puedeAnular && pedido.puedeAnularse) ...[
+            const SizedBox(height: 16),
+            TextButton.icon(
+              onPressed: _ocupado ? null : _anular,
+              style: TextButton.styleFrom(
+                minimumSize: const Size.fromHeight(48),
+                foregroundColor: PedidoAviso.rojo(context),
+              ),
+              icon: const Icon(Icons.cancel_outlined, size: 20),
+              label: Text(_esCliente ? 'Anular pedido' : 'Rechazar pedido'),
+            ),
+          ],
         ],
       ),
     );
   }
 
   Widget? _buildAviso(Pedido pedido) {
-    final rechazo = pedido.observacionesRechazo?.trim() ?? '';
+    final rechazo = pedido.motivoRechazo;
     if (pedido.estadoCodigo == 'RECHAZADA' || rechazo.isNotEmpty) {
       return PedidoAviso(
         icono: Icons.cancel_outlined,
-        titulo: 'Pedido rechazado',
+        titulo: _esCliente && EstadoCliente.compraDe(pedido) != null
+            ? 'Compra anulada'
+            : !pedido.anuladoPorCliente
+            ? 'Pedido rechazado'
+            : _esCliente
+            ? 'Anulaste este pedido'
+            : 'Anulado por el cliente',
         texto: rechazo.isEmpty ? 'No se indicó el motivo.' : rechazo,
         color: PedidoAviso.rojo(context),
       );
     }
-    if (pedido.estadoCodigo == 'PENDIENTE') {
+    // Al cliente se lo explica el recorrido
+    if (pedido.estadoCodigo == 'PENDIENTE' && !_esCliente) {
       return const PedidoAviso(
         texto:
             'Está pendiente de aprobación. Todavía se pueden cambiar los '
@@ -212,7 +301,8 @@ class _PedidoDetalleScreenState extends State<PedidoDetalleScreen> {
     final pago = PoliticaPago.nombres[pedido.politicaPago];
     final creador = pedido.usuarioCreador?.name;
     return PedidoDatos([
-      ('Estado', PedidoEstadoEtiqueta(pedido)),
+      // El cliente ya lo ve en el recorrido
+      if (!_esCliente) ('Estado', PedidoEstadoEtiqueta(pedido)),
       (
         'Hecho el',
         PedidoDatos.texto(
@@ -227,7 +317,8 @@ class _PedidoDetalleScreenState extends State<PedidoDetalleScreen> {
           PedidoDatos.texto(PedidosFormatters.dia(pedido.fechaVencimiento!)),
         ),
       if (pago != null) ('Pago', PedidoDatos.texto(pago)),
-      if (pedido.esVenta) ('Venta', PedidoDatos.texto('#${pedido.ventaId}')),
+      if (!_esCliente && pedido.esVenta)
+        ('Venta', PedidoDatos.texto('#${pedido.ventaId}')),
       if (!_esCliente) ...[
         if (pedido.preventista != null)
           ('Preventista', PedidoDatos.texto(pedido.preventista!)),
@@ -301,6 +392,9 @@ class _PedidoDetalleScreenState extends State<PedidoDetalleScreen> {
             onTap: () => _editar(pedido),
             secundaria: secundaria,
           )
-        : BarraAccion(texto: 'Ver la venta', onTap: () => _verVenta(ventaId!));
+        : BarraAccion(
+            texto: _esCliente ? 'Ver mi compra' : 'Ver la venta',
+            onTap: () => _verVenta(ventaId!),
+          );
   }
 }

@@ -1,9 +1,11 @@
 import 'package:flutter/widgets.dart';
+import 'package:google_maps_flutter/google_maps_flutter.dart' show LatLng;
 import 'dart:async';
 import '../models/entrega.dart';
 import '../models/estadisticas_chofer.dart';
 import '../models/api_response.dart';
 import '../models/producto_agrupado.dart';
+import '../models/recorrido.dart';
 import '../services/entrega_service.dart';
 import '../services/local_notification_service.dart';
 import '../services/pedido_service.dart' show PersonasParaFiltrar;
@@ -70,6 +72,13 @@ class EntregaProvider with ChangeNotifier {
   /// Una página de entregas; cada pantalla guarda las que muestra.
   Future<ApiResponse<PaginaEntregas>> obtenerEntregas(FiltroEntregas filtro) =>
       _entregaService.obtenerEntregas(filtro);
+
+  Future<ApiResponse<Recorrido>> obtenerRecorrido(
+    int entregaId, {
+    int? ventaId,
+  }) => _entregaService.obtenerRecorrido(entregaId, ventaId: ventaId);
+
+  Future<LatLng?> obtenerPuntoSalida() => _entregaService.obtenerPuntoSalida();
 
   Future<PersonasParaFiltrar?> personasParaFiltrar() =>
       _entregaService.getPersonasFiltro();
@@ -944,6 +953,12 @@ class EntregaProvider with ChangeNotifier {
     visitaId: visitaId,
     datos: datos,
   );
+
+  /// Elimina lo registrado en una visita.
+  Future<ApiResponse<void>> eliminarVisita({
+    required int ventaId,
+    required int visitaId,
+  }) => _entregaService.eliminarVisita(ventaId: ventaId, visitaId: visitaId);
 
   // Finalizar entrega (FASE 3: Entrega Completada)
   Future<bool> finalizarEntrega(

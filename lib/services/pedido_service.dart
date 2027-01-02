@@ -295,7 +295,8 @@ class PedidoService {
       }
 
       if (estado != null) {
-        queryParams['estado'] = estado;
+        // El cliente filtra por etapa del recorrido; el personal, por estado
+        queryParams[EtapaPedido.es(estado) ? 'etapa' : 'estado'] = estado;
       }
 
       // ✅ ACTUALIZADO: Solo agregar fechas si el usuario las proporciona explícitamente
@@ -359,6 +360,34 @@ class PedidoService {
         message: 'Error inesperado al obtener pedidos: ${e.toString()}',
         data: null,
       );
+    }
+  }
+
+  /// Los pedidos de un cliente que se entregan de hoy en adelante o debían
+  /// entregarse en los últimos 7 días, en cualquier estado. Más atrás hay
+  /// cientos ya entregados que nadie cerró.
+  /// Vacío si no tiene o no se pudieron traer.
+  Future<List<Pedido>> getPedidosPorRecibir(int clienteId) async {
+    final hoy = DateTime.now();
+    try {
+      final response = await _apiService.get(
+        '/proformas',
+        queryParameters: {
+          'cliente_id': clienteId,
+          'fecha_entrega_solicitada_desde': _formatearFecha(
+            DateTime(hoy.year, hoy.month, hoy.day - 7),
+          ),
+          'per_page': 50,
+        },
+      );
+      return PaginatedResponse<Pedido>.fromJson(
+            response.data,
+            (json) => Pedido.fromJson(json),
+          ).data?.data ??
+          const [];
+    } catch (e) {
+      debugPrint('No se pudieron traer los pedidos previos: $e');
+      return const [];
     }
   }
 

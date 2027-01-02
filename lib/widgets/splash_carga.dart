@@ -3,19 +3,81 @@ import 'package:flutter/services.dart';
 import '../config/app_colors.dart';
 import '../screens/cliente/widgets/home/home_cabecera.dart' show CamionReparto;
 
-/// Pantalla de carga mientras se restaura la sesión al abrir la app.
+/// Pantalla de carga al abrir la app (se restaura la sesión) y al iniciar sesión.
 ///
 /// Continúa la pantalla nativa (flutter_native_splash, ver pubspec.yaml):
 /// mismo azul y el logo en el mismo lugar y tamaño, para que el paso de una a
 /// otra no se note. Si se cambia el logo aquí, hay que regenerar la nativa.
 class SplashCarga extends StatefulWidget {
-  const SplashCarga({super.key});
+  const SplashCarga({super.key, this.mensaje = 'Preparando todo…'});
+
+  final String mensaje;
 
   /// Igual que la imagen nativa: 480 px a 4x.
   static const double tamanoLogo = 120;
 
+  /// Muestra el camión mientras dura [tarea]. Con "atrás" se deja de ver, pero
+  /// la tarea sigue: es para lo que se puede esperar sin quedarse mirando.
+  static Future<T> mientras<T>(
+    BuildContext context,
+    String mensaje,
+    Future<T> tarea,
+  ) async {
+    final navigator = Navigator.of(context);
+    final carga = PageRouteBuilder<void>(
+      transitionDuration: const Duration(milliseconds: 200),
+      reverseTransitionDuration: const Duration(milliseconds: 200),
+      pageBuilder: (_, _, _) => SplashCarga(mensaje: mensaje),
+      transitionsBuilder: (_, animacion, _, child) =>
+          FadeTransition(opacity: animacion, child: child),
+    );
+    navigator.push(carga);
+    try {
+      // Un mínimo a la vista: si termina al instante solo se vería un parpadeo
+      final (resultado, _) = await (
+        tarea,
+        Future<void>.delayed(const Duration(milliseconds: 800)),
+      ).wait;
+      return resultado;
+    } finally {
+      if (carga.isCurrent) {
+        navigator.pop();
+      } else if (carga.isActive) {
+        navigator.removeRoute(carga);
+      }
+    }
+  }
+
   @override
   State<SplashCarga> createState() => _SplashCargaState();
+}
+
+/// Tapa [child] con el camión mientras se envía algo; [mensaje] null = nada.
+class SplashEncima extends StatelessWidget {
+  const SplashEncima({super.key, required this.mensaje, required this.child});
+
+  final String? mensaje;
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) => PopScope(
+    // Ya se está enviando: salir no lo cancelaría
+    canPop: mensaje == null,
+    child: Stack(
+      children: [
+        child,
+        Positioned.fill(
+          child: AnimatedSwitcher(
+            duration: const Duration(milliseconds: 300),
+            child: switch (mensaje) {
+              final mensaje? => SplashCarga(mensaje: mensaje),
+              null => const SizedBox.shrink(),
+            },
+          ),
+        ),
+      ],
+    ),
+  );
 }
 
 class _SplashCargaState extends State<SplashCarga>
@@ -87,9 +149,13 @@ class _SplashCargaState extends State<SplashCarga>
                         const SizedBox(height: 32),
                         _buildPista(),
                         const SizedBox(height: 14),
-                        const Text(
-                          'Preparando todo…',
-                          style: TextStyle(color: Colors.white70, fontSize: 14),
+                        Text(
+                          widget.mensaje,
+                          textAlign: TextAlign.center,
+                          style: const TextStyle(
+                            color: Colors.white70,
+                            fontSize: 14,
+                          ),
                         ),
                       ],
                     ),

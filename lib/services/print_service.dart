@@ -288,7 +288,13 @@ class PrintService {
 
       // ✅ CORREGIDO: Crear nuevo Dio SIN baseUrl para evitar que agregue /api
       // El Dio del _apiService tiene baseUrl configurado, así que lo agrega siempre
-      final dio = Dio();
+      // Con límite de espera, como ApiService: sin él podía no terminar nunca
+      final dio = Dio(
+        BaseOptions(
+          connectTimeout: const Duration(seconds: 30),
+          receiveTimeout: const Duration(seconds: 60),
+        ),
+      );
 
       // ✅ CORREGIDO: Cargar token del almacenamiento con formato Bearer
       final authToken = await _getAuthToken();

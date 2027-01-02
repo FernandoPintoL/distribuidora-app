@@ -550,6 +550,27 @@ class PrestamosProvider extends ChangeNotifier {
     }
   }
 
+  /// Los préstamos de un cliente, también los de sus eventos; null si falló.
+  Future<({List<PrestamoCliente> clientes, List<PrestamoEvento> eventos})?>
+  prestamosDelCliente(int clienteId) async {
+    try {
+      final response = await _apiService.get('/clientes/$clienteId/prestamos');
+      final datos = response.data['data'] as Map<String, dynamic>;
+      return (
+        clientes: [
+          for (final p in datos['clientes'] as List)
+            PrestamoCliente.fromJson(p),
+        ],
+        eventos: [
+          for (final p in datos['eventos'] as List) PrestamoEvento.fromJson(p),
+        ],
+      );
+    } catch (e) {
+      debugPrint('❌ Error cargando los préstamos del cliente: $e');
+      return null;
+    }
+  }
+
   /// Limpiar errores
   void limpiarError() {
     _error = null;

@@ -58,6 +58,25 @@ class Pedido {
   final double total;
   final String? observaciones;
   final String? observacionesRechazo;
+
+  /// Con esto empieza el motivo si lo anuló el cliente (igual que
+  /// Proforma::ANULADO_POR_CLIENTE en el servidor).
+  static const _porCliente = 'Anulado por el cliente: ';
+
+  static bool esAnulacionDelCliente(String? motivo) =>
+      motivo?.startsWith(_porCliente) ?? false;
+
+  bool get anuladoPorCliente => esAnulacionDelCliente(observacionesRechazo);
+
+  /// Por qué se rechazó o se anuló.
+  String get motivoRechazo =>
+      (observacionesRechazo ?? '').replaceFirst(_porCliente, '').trim();
+
+  /// Todavía se puede anular o rechazar: aún no es venta.
+  bool get puedeAnularse =>
+      const {'BORRADOR', 'PENDIENTE', 'APROBADA'}.contains(estadoCodigo) &&
+      venta == null &&
+      ventaId == null;
   final int? monedaId; // ID de la moneda
 
   // Detalles del pedido (productos)
@@ -113,7 +132,7 @@ class Pedido {
   final String? tipoEntrega; // DELIVERY, PICKUP
   final String? politicaPago; // CONTRA_ENTREGA, CREDITO, etc
   final int? preventistaId; // ID del preventista asignado
-  final String? preventista; // Su nombre, o el del preventista del cliente
+  final String? preventista; // Su nombre, o el del creador si es preventista
   final bool requiereEnvio; // ¿Requiere envío?
   final bool coordinacionCompletada; // ¿Coordinación completada?
 

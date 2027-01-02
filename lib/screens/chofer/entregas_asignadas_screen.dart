@@ -8,15 +8,18 @@ import '../../widgets/widgets.dart';
 import '../cliente/widgets/home/filtro_chip.dart';
 import '../cliente/widgets/home/home_estilo.dart';
 import '../pedidos/widgets/entrega_piezas.dart' show BotonSuave;
+import '../pedidos/widgets/pedido_estado_etiqueta.dart' show EstadoEtiqueta;
 import '../pedidos/widgets/pedidos_filtros.dart';
 import '../products/widgets/catalogo_grilla.dart';
 import '../visitas/widgets/orden_hojas.dart';
 import '../visitas/widgets/orden_piezas.dart';
 import 'entregas_asignadas/widgets/entrega_card.dart';
+import 'ventas_mapa_screen.dart';
 import 'widgets/prestamo_piezas.dart' show avisarPrestamo;
 
-/// Las entregas del chofer, la última primero. A un administrador el servidor
-/// le da las de todos.
+/// Las entregas del chofer, la última primero; empieza con las de hoy. Al
+/// preventista el servidor le da también las que llevan sus ventas, y a un
+/// administrador, las de todos.
 class EntregasAsignadasScreen extends StatefulWidget {
   final bool showAppBar;
 
@@ -37,13 +40,13 @@ class EntregasAsignadasScreen extends StatefulWidget {
 class EntregasAsignadasScreenState extends State<EntregasAsignadasScreen> {
   static const _enCurso = FiltroEntregas.enCurso;
   static const _estados = [
+    ('Todas', null),
     ('En curso', _enCurso),
     ('Por cargar', 'PREPARACION_CARGA'),
     ('Listas', 'LISTO_PARA_ENTREGA'),
-    ('En camino', 'EN_TRANSITO'),
+    ('En tránsito', 'EN_TRANSITO'),
     ('Entregadas', 'ENTREGADO'),
     ('Canceladas', 'CANCELADA'),
-    ('Todas', null),
   ];
 
   final _busqueda = TextEditingController();
@@ -52,17 +55,36 @@ class EntregasAsignadasScreenState extends State<EntregasAsignadasScreen> {
   /// Lo que se buscó, que puede no ser aún lo escrito.
   String _buscado = '';
 
-  /// El que se eligió; adentro, null = todos. Sin elegir se ven las que están
-  /// en curso, y al buscar, las de cualquier estado.
-  ({String? codigo})? _estadoElegido;
-  DateTimeRange? _fechas;
+  /// null = todos.
+  String? _estado;
+
+  /// Las que se eligieron; adentro, null = todas. Sin elegir se ven las de
+  /// hoy, y al buscar, las de cualquier día.
+  ({DateTimeRange? rango})? _fechasElegidas;
   Localidad? _localidad;
   PedidosPersonas _quien = (preventista: null, creador: null);
 
   /// Para elegir preventista y creador; null = aún no se cargaron.
   PersonasParaFiltrar? _personas;
 
-  bool get _conPersonas => _quien.preventista != null || _quien.creador != null;
+  /// Muestra localidad, preventista y creador.
+  bool _verMas = false;
+
+  int get _filtrosDeMas =>
+      [_localidad, _quien.preventista, _quien.creador].nonNulls.length;
+
+  bool get _hayFiltros =>
+      _estado != null ||
+      _fechas != _dias(0, 0) ||
+      _buscado.isNotEmpty ||
+      _filtrosDeMas > 0;
+
+  /// Las de los últimos días que siguen en curso: no salen entre las de hoy.
+  int _anteriores = 0;
+
+  /// Cuándo se cargó la lista, para no mostrar como de hoy las de ayer.
+  DateTime _cargado = DateTime.now();
+  late final AppLifecycleListener _alVolver;
 
   /// null = cargando.
   List<Entrega>? _entregas;
@@ -79,6 +101,11 @@ class EntregasAsignadasScreenState extends State<EntregasAsignadasScreen> {
   @override
   void initState() {
     super.initState();
+    _alVolver = AppLifecycleListener(
+      onResume: () {
+        if (!DateUtils.isSameDay(_cargado, DateTime.now())) _filtrar(() {});
+      },
+    );
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (!mounted) return;
       // El detalle de la entrega usa los estados que quedan guardados
@@ -86,6 +113,7 @@ class EntregasAsignadasScreenState extends State<EntregasAsignadasScreen> {
       context.read<LocalidadProvider>().obtenerLocalidades();
       // Para mostrar los nombres de los filtros elegidos
       _cargarPersonas();
+      VentasMapaScreen.preparar();
     });
     _cargar();
   }
@@ -102,14 +130,23 @@ class EntregasAsignadasScreenState extends State<EntregasAsignadasScreen> {
 
   @override
   void dispose() {
+    _alVolver.dispose();
     _espera?.cancel();
     _busqueda.dispose();
     super.dispose();
   }
 
-  String? get _estado => _estadoElegido != null
-      ? _estadoElegido!.codigo
-      : (_buscado.isEmpty ? _enCurso : null);
+  static DateTimeRange _dias(int desde, int hasta) {
+    final hoy = DateUtils.dateOnly(DateTime.now());
+    return DateTimeRange(
+      start: DateUtils.addDaysToDate(hoy, desde),
+      end: DateUtils.addDaysToDate(hoy, hasta),
+    );
+  }
+
+  DateTimeRange? get _fechas => _fechasElegidas != null
+      ? _fechasElegidas!.rango
+      : (_buscado.isEmpty ? _dias(0, 0) : null);
 
   Future<ApiResponse<PaginaEntregas>> _pedir(int pagina) =>
       context.read<EntregaProvider>().obtenerEntregas(
@@ -130,6 +167,8 @@ class EntregasAsignadasScreenState extends State<EntregasAsignadasScreen> {
 
   Future<void> _cargar() async {
     final pedido = ++_pedido;
+    _cargado = DateTime.now();
+    _contarAnteriores();
     final respuesta = await _pedir(1);
     if (!mounted || pedido != _pedido) return;
     final pagina = respuesta.success ? respuesta.data : null;
@@ -148,6 +187,26 @@ class EntregasAsignadasScreenState extends State<EntregasAsignadasScreen> {
       _errorMas = false;
     });
   }
+
+  Future<void> _contarAnteriores() async {
+    final dias = _dias(-7, -1);
+    final respuesta = await context.read<EntregaProvider>().obtenerEntregas(
+      FiltroEntregas(
+        estado: _enCurso,
+        desde: dias.start,
+        hasta: dias.end,
+        porPagina: 1,
+      ),
+    );
+    // Si falla queda el número que había
+    final total = respuesta.success ? respuesta.data?.total : null;
+    if (mounted && total != null) setState(() => _anteriores = total);
+  }
+
+  void _verAnteriores() => _filtrar(() {
+    _estado = _enCurso;
+    _fechasElegidas = (rango: _dias(-7, -1));
+  });
 
   Future<void> _cargarMas() async {
     if (_cargandoMas || !_hayMas) return;
@@ -188,23 +247,22 @@ class EntregasAsignadasScreenState extends State<EntregasAsignadasScreen> {
     _cargar();
   }
 
-  void _quitarFiltros() => _filtrar(() {
+  void _limpiar() {
     _busqueda.clear();
-    _estadoElegido = null;
-    _fechas = null;
+    _estado = null;
+    _fechasElegidas = null;
     _localidad = null;
     _quien = (preventista: null, creador: null);
-  });
-
-  /// Muestra las que están en curso, sin otros filtros.
-  void verEnCurso() {
-    if (_estado != _enCurso ||
-        _fechas != null ||
-        _localidad != null ||
-        _conPersonas) {
-      _quitarFiltros();
-    }
   }
+
+  void _quitarFiltros() => _filtrar(_limpiar);
+
+  /// Muestra las que están en curso, de cualquier día.
+  void verEnCurso() => _filtrar(() {
+    _limpiar();
+    _estado = _enCurso;
+    _fechasElegidas = (rango: null);
+  });
 
   void _alEscribir(String texto) {
     setState(() {}); // el botón de borrar
@@ -214,43 +272,14 @@ class EntregasAsignadasScreenState extends State<EntregasAsignadasScreen> {
   }
 
   Future<void> _elegirFechas() async {
-    final hoy = DateUtils.dateOnly(DateTime.now());
-    final ayer = DateUtils.addDaysToDate(hoy, -1);
-    final rapidas = <(String, DateTimeRange?)>[
-      ('Todas las fechas', null),
-      ('Hoy', DateTimeRange(start: hoy, end: hoy)),
-      ('Ayer', DateTimeRange(start: ayer, end: ayer)),
-      (
-        'Últimos 7 días',
-        DateTimeRange(start: DateUtils.addDaysToDate(hoy, -6), end: hoy),
-      ),
-      (
-        'Este mes',
-        DateTimeRange(start: DateTime(hoy.year, hoy.month), end: hoy),
-      ),
-    ];
-    // Un rango imposible hace de "elegir otras"
-    final otras = DateTimeRange(start: DateTime(2000), end: DateTime(2000));
-    final opcion = await elegirOpcion<DateTimeRange?>(
-      context,
-      titulo: 'Fecha de la entrega',
-      opciones: [...rapidas, ('Otras fechas', otras)],
-      elegida: _fechas == null || rapidas.any((r) => r.$2 == _fechas)
-          ? _fechas
-          : otras,
+    final fechas = await showDateRangePicker(
+      context: context,
+      initialDateRange: _fechas,
+      firstDate: DateTime(2020),
+      lastDate: DateUtils.dateOnly(DateTime.now()),
     );
-    if (opcion == null || !mounted) return;
-    var fechas = opcion.valor;
-    if (fechas == otras) {
-      fechas = await showDateRangePicker(
-        context: context,
-        initialDateRange: _fechas,
-        firstDate: DateTime(2020),
-        lastDate: hoy,
-      );
-      if (fechas == null || !mounted) return;
-    }
-    _filtrar(() => _fechas = fechas);
+    if (fechas == null || !mounted) return;
+    _filtrar(() => _fechasElegidas = (rango: fechas));
   }
 
   Future<void> _elegirLocalidad() async {
@@ -299,34 +328,37 @@ class EntregasAsignadasScreenState extends State<EntregasAsignadasScreen> {
             padding: const EdgeInsets.fromLTRB(16, 16, 16, 12),
             sliver: SliverList.list(
               children: [
-                TextField(
-                  controller: _busqueda,
-                  focusNode: widget.busquedaFocus,
-                  textInputAction: TextInputAction.search,
-                  onChanged: _alEscribir,
-                  onSubmitted: (_) => _filtrar(() {}),
-                  decoration: InputDecoration(
-                    hintText: 'Cliente, entrega o venta',
-                    prefixIcon: const Icon(Icons.search),
-                    suffixIcon: _busqueda.text.isEmpty
-                        ? null
-                        : IconButton(
-                            onPressed: () => _filtrar(_busqueda.clear),
-                            tooltip: 'Borrar',
-                            icon: const Icon(Icons.close),
-                          ),
-                  ),
+                Row(
+                  children: [
+                    Expanded(
+                      child: TextField(
+                        controller: _busqueda,
+                        focusNode: widget.busquedaFocus,
+                        textInputAction: TextInputAction.search,
+                        onChanged: _alEscribir,
+                        onSubmitted: (_) => _filtrar(() {}),
+                        decoration: InputDecoration(
+                          hintText: 'Cliente, entrega o venta',
+                          prefixIcon: const Icon(Icons.search),
+                          suffixIcon: _busqueda.text.isEmpty
+                              ? null
+                              : IconButton(
+                                  onPressed: () => _filtrar(_busqueda.clear),
+                                  tooltip: 'Borrar',
+                                  icon: const Icon(Icons.close),
+                                ),
+                        ),
+                      ),
+                    ),
+                    const SizedBox(width: 8),
+                    _buildBotonFiltros(),
+                  ],
                 ),
                 const SizedBox(height: 12),
                 _buildFiltros(),
                 const SizedBox(height: 12),
-                Text(
-                  _titulo,
-                  style: const TextStyle(
-                    fontSize: 15,
-                    fontWeight: FontWeight.w700,
-                  ),
-                ),
+                _buildTitulo(),
+                if (!_hayFiltros && _anteriores > 0) _buildAnteriores(),
               ],
             ),
           ),
@@ -336,49 +368,124 @@ class EntregasAsignadasScreenState extends State<EntregasAsignadasScreen> {
     ),
   );
 
+  Widget _buildBotonFiltros() => IconButton.outlined(
+    onPressed: () => setState(() => _verMas = !_verMas),
+    isSelected: _verMas,
+    tooltip: _verMas ? 'Ocultar filtros' : 'Más filtros',
+    style: IconButton.styleFrom(minimumSize: const Size.square(48)),
+    icon: Badge.count(
+      count: _filtrosDeMas,
+      isLabelVisible: _filtrosDeMas > 0,
+      child: const Icon(Icons.tune),
+    ),
+  );
+
   Widget _buildFiltros() {
     Widget fila(List<Widget> chips) => SingleChildScrollView(
       scrollDirection: Axis.horizontal,
       clipBehavior: Clip.none,
       child: Row(children: chips),
     );
+    final rapidas = [
+      ('Hoy', _dias(0, 0)),
+      ('Ayer', _dias(-1, -1)),
+      ('7 días', _dias(-6, 0)),
+      ('Todas las fechas', null),
+    ];
+    final otras = !rapidas.any((r) => r.$2 == _fechas);
+    final colores = {
+      for (final estado
+          in context
+              .watch<EstadoLogisticoProvider>()
+              .obtenerEstadosPorCategoria('entrega'))
+        estado.codigo: EstadoEtiqueta.colorDe(estado.color),
+    };
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         fila([
+          for (final (nombre, rango) in rapidas)
+            FiltroChip(
+              nombre: nombre,
+              activo: rango == _fechas,
+              onTap: () => _filtrar(() => _fechasElegidas = (rango: rango)),
+            ),
+          FiltroChip(
+            nombre: otras ? _textoFechas : 'Otras fechas',
+            activo: otras,
+            icono: Icons.expand_more,
+            onTap: _elegirFechas,
+          ),
+        ]),
+        const SizedBox(height: 8),
+        fila([
           for (final (nombre, codigo) in _estados)
             FiltroChip(
               nombre: nombre,
               activo: codigo == _estado,
-              onTap: () => _filtrar(() => _estadoElegido = (codigo: codigo)),
+              color: colores[codigo],
+              onTap: () => _filtrar(() => _estado = codigo),
             ),
         ]),
-        const SizedBox(height: 8),
-        fila([
-          FiltroChip(
-            nombre: _textoFechas,
-            activo: _fechas != null,
-            icono: Icons.expand_more,
-            onTap: _elegirFechas,
+        if (_verMas) ...[
+          const SizedBox(height: 8),
+          Align(
+            alignment: Alignment.centerLeft,
+            child: FiltroChip(
+              nombre: _localidad?.nombre ?? 'Localidad',
+              activo: _localidad != null,
+              icono: Icons.expand_more,
+              onTap: _elegirLocalidad,
+            ),
           ),
-          FiltroChip(
-            nombre: _localidad?.nombre ?? 'Todas las localidades',
-            activo: _localidad != null,
-            icono: Icons.expand_more,
-            onTap: _elegirLocalidad,
+          const SizedBox(height: 6),
+          PersonasFiltro(
+            elegidas: _quien,
+            personas: _personas,
+            cargar: _cargarPersonas,
+            onCambio: (quien) => _filtrar(() => _quien = quien),
           ),
-        ]),
-        const SizedBox(height: 8),
-        PersonasFiltro(
-          elegidas: _quien,
-          personas: _personas,
-          cargar: _cargarPersonas,
-          onCambio: (quien) => _filtrar(() => _quien = quien),
-        ),
+        ],
       ],
     );
   }
+
+  Widget _buildTitulo() => Row(
+    children: [
+      Expanded(
+        child: Text(
+          _titulo,
+          style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w700),
+        ),
+      ),
+      if (_hayFiltros)
+        TextButton(
+          onPressed: _quitarFiltros,
+          style: TextButton.styleFrom(
+            foregroundColor: HomeEstilo.acento(context),
+          ),
+          child: const Text('Quitar filtros'),
+        ),
+      IconButton(
+        // Apagado mientras carga
+        onPressed: _entregas == null && _error == null
+            ? null
+            : () => _filtrar(() {}),
+        tooltip: 'Recargar',
+        icon: const Icon(Icons.refresh),
+      ),
+    ],
+  );
+
+  Widget _buildAnteriores() => Padding(
+    padding: const EdgeInsets.only(top: 8),
+    child: BotonSuave(
+      Icons.history,
+      '$_anteriores en curso de días anteriores',
+      onTap: _verAnteriores,
+    ),
+  );
 
   String get _textoFechas {
     final fechas = _fechas;
@@ -391,12 +498,13 @@ class EntregasAsignadasScreenState extends State<EntregasAsignadasScreen> {
         : 'Del ${dia(fechas.start)} al ${dia(fechas.end)}';
   }
 
-  /// "En curso · 12 entregas"
+  /// "Hoy · En curso · 12 entregas"
   String get _titulo {
-    final estado = _estados.firstWhere((e) => e.$2 == _estado).$1;
-    return _entregas == null
-        ? estado
-        : '$estado · $_total ${_total == 1 ? 'entrega' : 'entregas'}';
+    return [
+      _textoFechas,
+      if (_estado != null) _estados.firstWhere((e) => e.$2 == _estado).$1,
+      if (_entregas != null) '$_total ${_total == 1 ? 'entrega' : 'entregas'}',
+    ].join(' · ');
   }
 
   Widget _buildEntregas(BuildContext context) {
@@ -425,21 +533,34 @@ class EntregasAsignadasScreenState extends State<EntregasAsignadasScreen> {
       );
     }
     if (entregas.isEmpty) {
-      final sinFiltros =
-          _estado == _enCurso &&
-          _fechas == null &&
-          _localidad == null &&
-          !_conPersonas;
+      final (titulo, detalle, accion, onAccion) = !_hayFiltros
+          ? (
+              'Sin entregas para hoy',
+              'Aparecerán aquí cuando se asignen',
+              'Ver las que están en curso',
+              verEnCurso,
+            )
+          : _fechas != null
+          ? (
+              'Sin resultados',
+              'Ninguna entrega de esas fechas cumple lo que buscas',
+              'Buscar en todas las fechas',
+              () => _filtrar(() => _fechasElegidas = (rango: null)),
+            )
+          : (
+              'Sin resultados',
+              'Ninguna entrega cumple lo que buscas',
+              'Quitar filtros',
+              _quitarFiltros,
+            );
       return SliverFillRemaining(
         hasScrollBody: false,
         child: CatalogoMensaje(
           icono: Icons.local_shipping_outlined,
-          titulo: sinFiltros ? 'Sin entregas en curso' : 'Sin resultados',
-          detalle: sinFiltros
-              ? 'Aparecerán aquí cuando se asignen'
-              : 'Ninguna entrega cumple lo que buscas',
-          accion: sinFiltros ? 'Actualizar' : 'Quitar filtros',
-          onAccion: sinFiltros ? () => _filtrar(() {}) : _quitarFiltros,
+          titulo: titulo,
+          detalle: detalle,
+          accion: accion,
+          onAccion: onAccion,
         ),
       );
     }

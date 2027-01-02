@@ -6,6 +6,9 @@ class NavigationItem {
   /// Icono del item
   final IconData icon;
 
+  /// El mismo icono sin relleno, para cuando no está elegido
+  final IconData? outlinedIcon;
+
   /// Etiqueta/nombre del item
   final String label;
 
@@ -24,6 +27,7 @@ class NavigationItem {
 
   NavigationItem({
     required this.icon,
+    this.outlinedIcon,
     required this.label,
     this.route,
     this.screen,

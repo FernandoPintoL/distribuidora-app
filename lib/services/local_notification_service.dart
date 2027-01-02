@@ -2,6 +2,7 @@ import 'package:dio/dio.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter_local_notifications/flutter_local_notifications.dart';
 import '../config/app_urls.dart';
+import '../models/pedido.dart';
 import 'promocion_navegacion.dart';
 
 /// Servicio centralizado para manejar notificaciones locales (push)
@@ -699,9 +700,12 @@ class LocalNotificationService {
   }) async {
     await _showNotification(
       id: numero.hashCode,
-      title: '❌ Proforma Rechazada',
-      body:
-          'La proforma $numero fue rechazada${motivo != null ? ': $motivo' : ''}',
+      title: Pedido.esAnulacionDelCliente(motivo)
+          ? '❌ Pedido anulado'
+          : '❌ Proforma Rechazada',
+      body: Pedido.esAnulacionDelCliente(motivo)
+          ? '$numero. $motivo'
+          : 'La proforma $numero fue rechazada${motivo != null ? ': $motivo' : ''}',
       channelId: 'proformas',
       payload: 'proforma_$numero',
     );
@@ -935,7 +939,7 @@ class LocalNotificationService {
       id: envioId,
       title: '🚚 Envío En Ruta',
       body:
-          'El envío #$envioId está en camino${chofer != null ? ' - Chofer: $chofer' : ''}',
+          'El envío #$envioId está en tránsito${chofer != null ? ' - Chofer: $chofer' : ''}',
       channelId: 'cambio_estados',
       payload: 'envio_$envioId',
     );
